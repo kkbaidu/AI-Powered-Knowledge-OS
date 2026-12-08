@@ -18,7 +18,7 @@ export interface MemberChange {
 // You may only manage, or hand out, a role whose permissions are all ones you have. That
 // one rule stops an Admin from promoting anyone (themselves included) to Owner and from
 // touching an Owner, and it keeps working for custom roles because it never looks at names.
-function assertWithinOwnPermissions(actor: string[], role: string[]): void {
+export function assertWithinOwnPermissions(actor: string[], role: string[]): void {
   if (!role.every((permission) => actor.includes(permission))) {
     throw new PermissionError(
       "You cannot manage a role with more permissions than your own",
@@ -27,10 +27,27 @@ function assertWithinOwnPermissions(actor: string[], role: string[]): void {
   }
 }
 
-// Checks everything both operations share, then runs the change, all under the
-// organization's lock. The actor is read again here, after the lock: requireMembership ran
+// Locks the organization, then checks the actor. The order matters: requireMembership ran
 // earlier, and the actor may have been demoted or removed since. Without this, two Admins
 // demoting each other at the same moment would both succeed.
+export async function lockAsActor(
+  tx: Transaction,
+  organizationId: string,
+  actorId: string,
+  requiredPermission: PermissionName | null,
+): Promise<{ ownerId: string; permissions: string[] }> {
+  const organization = await lockOrganization(tx, organizationId);
+  const actor = await findMembership(tx, { organizationId, userId: actorId });
+  if (!organization || !actor || actor.status !== "active") {
+    throw new NotFoundError("Organization not found", "ORGANIZATION_NOT_FOUND");
+  }
+  if (requiredPermission && !actor.permissions.includes(requiredPermission)) {
+    throw new PermissionError(`Missing permission: ${requiredPermission}`, "PERMISSION_DENIED");
+  }
+  return { ownerId: organization.ownerId, permissions: actor.permissions };
+}
+
+// Checks everything both operations share, then runs the change, all under the lock.
 async function changeMember(
   db: Database,
   { organizationId, actorId, targetId }: MemberChange,
@@ -38,21 +55,14 @@ async function changeMember(
   apply: (tx: Transaction, actorPermissions: string[]) => Promise<void>,
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    const organization = await lockOrganization(tx, organizationId);
-    const actor = await findMembership(tx, { organizationId, userId: actorId });
-    if (!organization || !actor || actor.status !== "active") {
-      throw new NotFoundError("Organization not found", "ORGANIZATION_NOT_FOUND");
-    }
-    if (requiredPermission && !actor.permissions.includes(requiredPermission)) {
-      throw new PermissionError(`Missing permission: ${requiredPermission}`, "PERMISSION_DENIED");
-    }
+    const actor = await lockAsActor(tx, organizationId, actorId, requiredPermission);
 
     const target = await findMembership(tx, { organizationId, userId: targetId });
     if (!target) throw new NotFoundError("Member not found", "MEMBER_NOT_FOUND");
 
     // The person in owner_id always keeps their Owner membership, so an organization can
     // never end up with nobody in charge. Simpler and safer than counting Owners.
-    if (targetId === organization.ownerId) {
+    if (targetId === actor.ownerId) {
       throw new BusinessRuleError(
         "The organization's owner cannot be changed or removed",
         "ORGANIZATION_OWNER_PROTECTED",

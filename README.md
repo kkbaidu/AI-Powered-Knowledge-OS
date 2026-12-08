@@ -2,7 +2,7 @@
 
 A multi-tenant knowledge platform: upload documents, search them with hybrid retrieval, and chat with citations. Built as a learning project, so every non-obvious decision is written down as an ADR.
 
-**Status:** Foundation and authentication are done, and organizations have tenant isolation, permission checks and member management. Invitations are next. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
+**Status:** Foundation and authentication are done, and organizations have tenant isolation, permission checks, member management and invitations. Workspaces are next. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
 
 ## Stack
 
@@ -47,9 +47,9 @@ apps/api/src
   config.ts            Zod-validated environment, fails fast at boot
   app.ts, server.ts    Express wiring, graceful shutdown
   http/middleware/     requestId, httpLogger, validate, rateLimit, requireAuth, requireMembership, notFound, errorHandler
-  http/routes/         health, auth, organizations, members
+  http/routes/         health, auth, organizations, members, invitations
   auth/                passwords, tokens, sessions, auth service, rate limit policy
-  organizations/       organizations, membership lookup, member management
+  organizations/       organizations, membership lookup, member management, invitations
   db/                  Drizzle schema, seed, per-org role provisioning
   infra/               Postgres pool, Redis client, rate limiter
   types/errors.ts      AppError hierarchy (standard error codes)
@@ -69,6 +69,7 @@ Decisions and the reasoning behind them:
 - [ADR-005 Testing strategy and CI](docs/adr/005-testing-strategy-and-ci.md)
 - [ADR-006 Authentication](docs/adr/006-authentication.md)
 - [ADR-007 Organizations and access control](docs/adr/007-organizations.md)
+- [ADR-008 Invitations](docs/adr/008-invitations.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions
