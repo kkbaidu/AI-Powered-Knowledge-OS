@@ -5,7 +5,8 @@ Status: Accepted · Date: 2026-12-08
 ## Context
 Everything in Atlas belongs to an organization (the tenant), so creating one is the first
 step of tenancy. The second is making sure a request only ever reaches an organization
-the caller belongs to, and only does what their role allows. Invitations come next.
+the caller belongs to, and only does what their role allows. The third is managing who
+belongs. Invitations come next: until then, nothing in the API adds a second member.
 
 ## Endpoints
 
@@ -17,6 +18,9 @@ All under `/api/v1/organizations`, all requiring a live session.
 | `GET /` | any signed-in user | their own organizations, with their role in each |
 | `GET /:organizationId` | any active member | the organization, their role and permissions |
 | `PATCH /:organizationId` | `organization.update` | changes the name |
+| `GET /:organizationId/members` | any active member | members with email, role and status |
+| `PATCH /:organizationId/members/:userId` | `member.manage_roles` | changes a member's role |
+| `DELETE /:organizationId/members/:userId` | `member.remove`, or yourself | removes a member, or leaves |
 
 Creating one:
 
@@ -56,16 +60,33 @@ tenant even if a query forgot to. It is a strong second layer, but the tenant id
 set per transaction on pooled connections, and table owners bypass it by default. Revisit
 it when documents arrive, where one missed filter would leak real content.
 
+## Decisions: managing members
+
+| Decision | Why | Cost / when to change |
+|---|---|---|
+| You can only manage or hand out a role whose permissions you have yourself | One rule stops an Admin promoting anyone to Owner and stops them touching an Owner. It compares permissions, so it also covers custom roles | Admins can demote and remove each other, since they are equals |
+| The user in `owner_id` cannot be demoted, removed or leave | The organization always has someone in charge. Counting "the last Owner" would need care under concurrency; this is one comparison | Leaving needs an ownership transfer, which is not built yet |
+| Member changes lock the organization row, then re-read the actor's permissions | The middleware check happens earlier, so it can be out of date. Without the lock, two Admins demoting each other at once both succeed | Member changes in one organization run one at a time. They are rare, and reads are not blocked |
+| Permissions for these writes are checked in the service, not by `requirePermission` | The check has to happen under the same lock as the change | These routes look different from the usual chain |
+| No "add member by email" endpoint | It would skip the person's consent and reveal who has an account | Invitations need their own table and flow |
+
 ## Known limitations
 - No cap on organizations per user, so one account could claim many slugs. Add a per-user
   rate limit or quota before public launch.
 - No reserved slugs (`admin`, `api`, `login`). Needed before slugs appear in web app URLs.
 - A 409 reveals that a slug exists. Accepted: slugs are public identifiers.
 
-- `GET /` is not paginated. Fine while people belong to a handful of organizations.
-- Creating, renaming and access refusals are not written to an audit log yet.
+- The organization and member lists are not paginated. Members will need it first.
+- Every member, Viewers included, can see other members' email addresses.
+- No ownership transfer yet, so an owner cannot leave or delete their account.
+- No audit log yet. Member changes are written to the application log only.
 
 ## Interview notes
+- **How do you prevent privilege escalation?** You can never grant, or act on, more than you
+  hold. It is checked by comparing permission sets, not role names.
+- **What is a time-of-check to time-of-use bug?** Two Admins each pass the permission check,
+  then each demotes the other. Both checks were true when made and false when used. The fix
+  is to take the lock first, then check, then change.
 - **How do you know tenants are isolated?** A test signs in as the Owner of one
   organization and tries to read and rename another: both give 404 and nothing changes.
   Removing the user condition from the membership query makes that test fail.
