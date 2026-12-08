@@ -1,19 +1,18 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import request from "supertest";
-import { eq, inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import type { Redis } from "ioredis";
 import { config } from "../config.js";
 import { createApp } from "../app.js";
 import { createPostgresPool } from "../infra/postgres.js";
 import { createDb } from "../db/client.js";
-import { organizationMembers, organizations, permissions, roles, sessions, users } from "../db/schema/index.js";
+import { organizationMembers, organizations, permissions, roles, sessions } from "../db/schema/index.js";
 import { seedPermissions } from "../db/seed-permissions.js";
 import { DEFAULT_ROLES } from "../db/seed-data.js";
 import { assertDatabaseReady, unique } from "../test/integration.js";
 import { testAuthConfig } from "../test/auth.js";
 import { noopRateLimiter } from "../test/rateLimiter.js";
-import { signAccessToken } from "../auth/accessTokens.js";
-import { generateRefreshToken, hashRefreshToken } from "../auth/tokens.js";
+import { tenantFixtures } from "../test/tenants.js";
 import { createOrganization } from "./organizations.service.js";
 
 const pool = createPostgresPool(config.postgres);
@@ -21,25 +20,7 @@ const db = createDb(pool);
 const redis = { ping: async () => "PONG", on: () => undefined } as unknown as Redis;
 const app = createApp({ auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: pool, redis });
 
-const createdUserIds: string[] = [];
-
-async function signedInUser() {
-  const [user] = await db
-    .insert(users)
-    .values({ email: `${unique("org")}@example.com`, status: "active" })
-    .returning();
-  createdUserIds.push(user!.id);
-  const [session] = await db
-    .insert(sessions)
-    .values({
-      userId: user!.id,
-      refreshTokenHash: hashRefreshToken(generateRefreshToken()),
-      expiresAt: new Date(Date.now() + 86_400_000),
-    })
-    .returning();
-  const token = await signAccessToken({ userId: user!.id, sessionId: session!.id }, testAuthConfig);
-  return { userId: user!.id, sessionId: session!.id, token };
-}
+const { signedInUser, cleanup } = tenantFixtures(db);
 
 const create = (token: string | undefined, body: object) => {
   const req = request(app).post("/api/v1/organizations");
@@ -52,10 +33,7 @@ beforeAll(async () => {
   await seedPermissions(db);
 });
 afterAll(async () => {
-  if (createdUserIds.length > 0) {
-    await db.delete(organizations).where(inArray(organizations.ownerId, createdUserIds));
-    await db.delete(users).where(inArray(users.id, createdUserIds));
-  }
+  await cleanup();
   await pool.end();
 });
 

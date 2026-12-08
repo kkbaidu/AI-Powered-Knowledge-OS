@@ -1,70 +1,28 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import express from "express";
 import request from "supertest";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Redis } from "ioredis";
 import { config } from "../config.js";
 import { createApp } from "../app.js";
 import { createPostgresPool } from "../infra/postgres.js";
 import { createDb } from "../db/client.js";
-import { organizationMembers, organizations, rolePermissions, roles, sessions, users } from "../db/schema/index.js";
+import { organizationMembers, organizations, rolePermissions, sessions } from "../db/schema/index.js";
 import { seedPermissions } from "../db/seed-permissions.js";
 import { DEFAULT_ROLES } from "../db/seed-data.js";
-import { assertDatabaseReady, unique } from "../test/integration.js";
+import { assertDatabaseReady } from "../test/integration.js";
 import { testAuthConfig } from "../test/auth.js";
 import { noopRateLimiter } from "../test/rateLimiter.js";
-import { signAccessToken } from "../auth/accessTokens.js";
-import { generateRefreshToken, hashRefreshToken } from "../auth/tokens.js";
+import { tenantFixtures } from "../test/tenants.js";
 import { errorHandler } from "../http/middleware/errorHandler.js";
 import { requirePermission } from "../http/middleware/requireMembership.js";
-import { createOrganization } from "./organizations.service.js";
 
 const pool = createPostgresPool(config.postgres);
 const db = createDb(pool);
 const redis = { ping: async () => "PONG", on: () => undefined } as unknown as Redis;
 const app = createApp({ auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: pool, redis });
 
-const createdUserIds: string[] = [];
-
-async function signedInUser() {
-  const [user] = await db
-    .insert(users)
-    .values({ email: `${unique("access")}@example.com`, status: "active" })
-    .returning();
-  createdUserIds.push(user!.id);
-  const [session] = await db
-    .insert(sessions)
-    .values({
-      userId: user!.id,
-      refreshTokenHash: hashRefreshToken(generateRefreshToken()),
-      expiresAt: new Date(Date.now() + 86_400_000),
-    })
-    .returning();
-  const token = await signAccessToken({ userId: user!.id, sessionId: session!.id }, testAuthConfig);
-  return { userId: user!.id, sessionId: session!.id, token };
-}
-
-async function orgOwnedByNewUser(name = "Acme") {
-  const owner = await signedInUser();
-  const { organization } = await createOrganization(db, owner.userId, { name, slug: unique("acme") });
-  return { owner, orgId: organization.id };
-}
-
-async function roleId(orgId: string, name: string) {
-  const [role] = await db
-    .select()
-    .from(roles)
-    .where(and(eq(roles.organizationId, orgId), eq(roles.name, name)));
-  return role!.id;
-}
-
-async function addMember(orgId: string, role: string) {
-  const user = await signedInUser();
-  await db
-    .insert(organizationMembers)
-    .values({ organizationId: orgId, userId: user.userId, roleId: await roleId(orgId, role) });
-  return user;
-}
+const { signedInUser, orgOwnedByNewUser, roleId, addMember, cleanup } = tenantFixtures(db);
 
 const isMember = (orgId: string, userId: string) =>
   and(eq(organizationMembers.organizationId, orgId), eq(organizationMembers.userId, userId));
@@ -81,10 +39,7 @@ beforeAll(async () => {
   await seedPermissions(db);
 });
 afterAll(async () => {
-  if (createdUserIds.length > 0) {
-    await db.delete(organizations).where(inArray(organizations.ownerId, createdUserIds));
-    await db.delete(users).where(inArray(users.id, createdUserIds));
-  }
+  await cleanup();
   await pool.end();
 });
 

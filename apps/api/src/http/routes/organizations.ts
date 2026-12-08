@@ -16,6 +16,7 @@ import {
   requirePermission,
 } from "../middleware/requireMembership.js";
 import { validate, type Validated } from "../middleware/validate.js";
+import { membersRouter } from "./members.js";
 
 export interface OrganizationsRouterDeps {
   db: Database;
@@ -65,6 +66,8 @@ export function organizationsRouter({ db, auth }: OrganizationsRouterDeps): Rout
       res.status(200).json({ success: true, data: { organization: toPublicOrganization(organization) } });
     },
   );
+
+  router.use("/:organizationId/members", requireMembership(db), membersRouter(db));
 
   return router;
 }

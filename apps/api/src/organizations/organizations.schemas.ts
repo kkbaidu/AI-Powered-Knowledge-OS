@@ -22,3 +22,7 @@ export type CreateOrganizationInput = z.output<typeof createOrganizationBody>;
 
 // Only the name can change. Changing a slug would break every saved link to the organization.
 export const updateOrganizationBody = z.object({ name });
+
+// Roles are named, not referenced by id: names are unique within an organization, and the
+// lookup is always scoped to it.
+export const changeMemberRoleBody = z.object({ role: z.string().min(1).max(100) });

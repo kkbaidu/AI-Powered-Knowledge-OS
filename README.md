@@ -2,7 +2,7 @@
 
 A multi-tenant knowledge platform: upload documents, search them with hybrid retrieval, and chat with citations. Built as a learning project, so every non-obvious decision is written down as an ADR.
 
-**Status:** Foundation and authentication are done, and organizations have tenant isolation and permission checks. Inviting members is next. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
+**Status:** Foundation and authentication are done, and organizations have tenant isolation, permission checks and member management. Invitations are next. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
 
 ## Stack
 
@@ -47,9 +47,9 @@ apps/api/src
   config.ts            Zod-validated environment, fails fast at boot
   app.ts, server.ts    Express wiring, graceful shutdown
   http/middleware/     requestId, httpLogger, validate, rateLimit, requireAuth, requireMembership, notFound, errorHandler
-  http/routes/         health, auth, organizations
+  http/routes/         health, auth, organizations, members
   auth/                passwords, tokens, sessions, auth service, rate limit policy
-  organizations/       create, list, read and rename; membership lookup
+  organizations/       organizations, membership lookup, member management
   db/                  Drizzle schema, seed, per-org role provisioning
   infra/               Postgres pool, Redis client, rate limiter
   types/errors.ts      AppError hierarchy (standard error codes)
