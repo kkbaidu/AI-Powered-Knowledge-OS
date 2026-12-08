@@ -47,7 +47,7 @@ flowchart TB
 
 ## 2. Data Model — ER Diagram
 
-### 2a. Implemented: identity domain (migrations `0000`–`0002`)
+### 2a. Implemented: identity domain (migrations `0000`–`0003`)
 
 Source of truth: `apps/api/src/db/schema/identity.ts`. Table names are plural (`user` is a reserved word in Postgres). Relationship labels show the foreign key's `ON DELETE` behavior.
 
@@ -59,6 +59,9 @@ erDiagram
     organizations ||--o{ organization_members : "has (CASCADE)"
     organizations ||--o{ roles : "defines (CASCADE)"
     roles ||--o{ organization_members : "assigned to (RESTRICT)"
+    organizations ||--o{ organization_invitations : "invites to (CASCADE)"
+    roles ||--o{ organization_invitations : "offered in (CASCADE)"
+    users ||--o{ organization_invitations : "sends (CASCADE)"
     roles ||--o{ role_permissions : "grants (CASCADE)"
     permissions ||--o{ role_permissions : "granted via (CASCADE)"
 
@@ -102,6 +105,17 @@ erDiagram
         timestamptz created_at
         timestamptz updated_at
     }
+    organization_invitations {
+        uuid id PK
+        uuid organization_id FK
+        text email "unique per organization"
+        uuid role_id FK "with organization_id: role must be from the same org"
+        text token_hash UK "SHA-256, never the raw token"
+        uuid invited_by FK
+        timestamptz expires_at
+        timestamptz created_at
+        timestamptz updated_at
+    }
     roles {
         uuid id PK
         uuid organization_id FK
@@ -128,6 +142,7 @@ Constraints and indexes not visible in the diagram:
 | `users` | unique index on `lower(email)` | `A@x.com` and `a@x.com` are one account; lookups must use `lower(email) = $1` |
 | `sessions` | unique `refresh_token_hash`; indexes on `previous_token_hash`, `user_id`, `expires_at` | refresh lookup, reuse detection, "revoke all my sessions", expired-session cleanup |
 | `organization_members` | unique `(organization_id, user_id)`; indexes on `user_id`, `role_id`; composite FK `(role_id, organization_id)` to `roles (id, organization_id)` | one membership per org; "which orgs is this user in"; a role from another organization is rejected |
+| `organization_invitations` | unique `token_hash`; unique `(organization_id, email)`; same composite role FK as members; indexes on `role_id`, `invited_by` | accept looks up by hash; one pending invitation per person |
 | `roles` | unique `(organization_id, name)`; unique `(id, organization_id)` | role names are unique within an organization; target for the composite FK above |
 | `role_permissions` | composite PK `(role_id, permission_id)`; index on `permission_id` | no duplicate grants; "which roles have permission X" |
 
@@ -264,7 +279,7 @@ flowchart LR
     Json --> Router{"Route match<br/>/api/v1/*"}
     Router -->|"GET /health/live"| Live["Liveness<br/>no dependency checks"]
     Router -->|"GET /health/ready, /health"| Ready["Readiness<br/>Postgres + Redis, 2s timeout each<br/>503 once shutting down"]
-    Router -->|"/auth/*, /organizations/*"| Feature["Feature routes<br/>per-route middleware, see 4b"]
+    Router -->|"/auth/*, /organizations/*, /invitations/accept"| Feature["Feature routes<br/>per-route middleware, see 4b"]
     Router -->|no match| NF["notFound<br/>creates NotFoundError"]
 
     Json -.->|"malformed or oversize body"| EH

@@ -6,7 +6,7 @@ Status: Accepted · Date: 2026-12-08
 Everything in Atlas belongs to an organization (the tenant), so creating one is the first
 step of tenancy. The second is making sure a request only ever reaches an organization
 the caller belongs to, and only does what their role allows. The third is managing who
-belongs. Invitations come next: until then, nothing in the API adds a second member.
+belongs. Adding people is covered by ADR-008 (invitations).
 
 ## Endpoints
 
@@ -68,7 +68,7 @@ it when documents arrive, where one missed filter would leak real content.
 | The user in `owner_id` cannot be demoted, removed or leave | The organization always has someone in charge. Counting "the last Owner" would need care under concurrency; this is one comparison | Leaving needs an ownership transfer, which is not built yet |
 | Member changes lock the organization row, then re-read the actor's permissions | The middleware check happens earlier, so it can be out of date. Without the lock, two Admins demoting each other at once both succeed | Member changes in one organization run one at a time. They are rare, and reads are not blocked |
 | Permissions for these writes are checked in the service, not by `requirePermission` | The check has to happen under the same lock as the change | These routes look different from the usual chain |
-| No "add member by email" endpoint | It would skip the person's consent and reveal who has an account | Invitations need their own table and flow |
+| No "add member by email" endpoint | It would skip the person's consent and reveal who has an account | Invitations need their own table and flow (ADR-008) |
 
 ## Known limitations
 - No cap on organizations per user, so one account could claim many slugs. Add a per-user

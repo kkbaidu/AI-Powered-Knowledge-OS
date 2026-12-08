@@ -186,3 +186,41 @@ export const organizationMembers = pgTable(
     }).onDelete("restrict"),
   ],
 );
+
+/* ───────────── organization_invitations ───────────── */
+// Holds pending invitations only: accepting or revoking one deletes its row.
+export const organizationInvitations = pgTable(
+  "organization_invitations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    // normalised (trimmed, lowercase) by the request schema
+    email: text("email").notNull(),
+    // foreign key declared below, together with organization_id
+    roleId: uuid("role_id").notNull(),
+    // SHA-256 of the invitation token; the raw token is never stored
+    tokenHash: text("token_hash").notNull(),
+    // an invitation is only as good as its inviter, so it goes when they do
+    invitedBy: uuid("invited_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("org_invitations_token_hash_uq").on(t.tokenHash),
+    // one pending invitation per person: inviting again replaces the old one
+    uniqueIndex("org_invitations_org_email_uq").on(t.organizationId, t.email),
+    // FK cascade performance
+    index("org_invitations_role_id_idx").on(t.roleId),
+    index("org_invitations_invited_by_idx").on(t.invitedBy),
+    // Same tenant rule as organization_members: the role must be from this organization.
+    foreignKey({
+      name: "org_invitations_role_same_org_fk",
+      columns: [t.roleId, t.organizationId],
+      foreignColumns: [roles.id, roles.organizationId],
+    }).onDelete("cascade"),
+  ],
+);
