@@ -10,10 +10,15 @@ const slug = z
   .max(50)
   .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "must be lowercase letters, digits and single hyphens");
 
+const name = z.string().trim().min(1).max(100);
+
 // No ownerId here: the owner is always the authenticated caller, never client input.
 export const createOrganizationBody = z.object({
-  name: z.string().trim().min(1).max(100),
+  name,
   slug,
 });
 
 export type CreateOrganizationInput = z.output<typeof createOrganizationBody>;
+
+// Only the name can change. Changing a slug would break every saved link to the organization.
+export const updateOrganizationBody = z.object({ name });

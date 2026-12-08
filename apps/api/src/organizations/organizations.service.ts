@@ -5,13 +5,21 @@ import {
   findRoleIdByName,
   insertMember,
   insertOrganizationIfSlugFree,
+  type Organization,
 } from "./organizations.repository.js";
 import type { CreateOrganizationInput } from "./organizations.schemas.js";
 
 const OWNER_ROLE = "Owner";
 
+// What may leave the service; a new column stays private until it is added here.
+export type PublicOrganization = Pick<Organization, "id" | "name" | "slug" | "createdAt">;
+
+export function toPublicOrganization(org: Organization): PublicOrganization {
+  return { id: org.id, name: org.name, slug: org.slug, createdAt: org.createdAt };
+}
+
 export interface CreatedOrganization {
-  organization: { id: string; name: string; slug: string; createdAt: Date };
+  organization: PublicOrganization;
   // The caller's role in the new organization.
   role: string;
 }
@@ -42,7 +50,6 @@ export async function createOrganization(
     // the membership's role, so the owner needs a membership like everyone else.
     await insertMember(tx, { organizationId: organization.id, userId, roleId });
 
-    const { id, name, slug, createdAt } = organization;
-    return { organization: { id, name, slug, createdAt }, role: OWNER_ROLE };
+    return { organization: toPublicOrganization(organization), role: OWNER_ROLE };
   });
 }

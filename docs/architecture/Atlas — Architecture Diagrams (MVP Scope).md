@@ -264,7 +264,7 @@ flowchart LR
     Json --> Router{"Route match<br/>/api/v1/*"}
     Router -->|"GET /health/live"| Live["Liveness<br/>no dependency checks"]
     Router -->|"GET /health/ready, /health"| Ready["Readiness<br/>Postgres + Redis, 2s timeout each<br/>503 once shutting down"]
-    Router -->|"/auth/*, POST /organizations"| Feature["Feature routes<br/>per-route middleware, see 4b"]
+    Router -->|"/auth/*, /organizations/*"| Feature["Feature routes<br/>per-route middleware, see 4b"]
     Router -->|no match| NF["notFound<br/>creates NotFoundError"]
 
     Json -.->|"malformed or oversize body"| EH
@@ -279,7 +279,7 @@ flowchart LR
     class ReqId,Log,Json,Router,Live,Ready,Feature,NF,EH built;
 ```
 
-Per-route middleware (not in the global chain): `validate({ body, params, query })` runs Zod, collects every issue into one `ValidationError`, and exposes parsed values as `res.locals.validated`. Register, login and organization creation use it.
+Per-route middleware (not in the global chain): `validate({ body, params, query })` runs Zod, collects every issue into one `ValidationError`, and exposes parsed values as `res.locals.validated`. Register, login and the organization write routes use it.
 
 Every error response, from any stage, has the same shape:
 
@@ -289,7 +289,7 @@ Every error response, from any stage, has the same shape:
 
 `details` appears only for validation errors. Status codes: 401 `AUTH_ERROR`, 403 `PERMISSION_ERROR`, 404 `RESOURCE_NOT_FOUND` / `ROUTE_NOT_FOUND`, 409 `BUSINESS_RULE_ERROR`, 413 `PAYLOAD_TOO_LARGE`, 429 `RATE_LIMITED` (with `Retry-After`), 422 `VALIDATION_ERROR` / `MALFORMED_JSON`, 500 `INTERNAL_ERROR`, 502 `AI_PROVIDER_ERROR`.
 
-### 4b. Full chain: rate limiting and auth built, RBAC planned
+### 4b. Full chain: workspace checks still planned
 
 ```mermaid
 flowchart LR
@@ -297,7 +297,7 @@ flowchart LR
     ReqId --> Log[Structured Logger]
     Log --> RateLimit["Rate Limiter<br/>(Redis sliding window)"]
     RateLimit --> AuthMW["Auth Middleware<br/>Bearer JWT, optional session check"]
-    AuthMW --> OrgMW["Org Membership Check<br/>(planned)"]
+    AuthMW --> OrgMW["Org Membership + Permission Check<br/>requireMembership, requirePermission"]
     OrgMW --> WsMW["Workspace Permission Check<br/>(planned)"]
     WsMW --> Validate[Zod Validation]
     Validate --> Controller[Route Handler]
@@ -309,8 +309,8 @@ flowchart LR
 
     classDef built fill:#e6f4ea,stroke:#2e7d32,color:#111;
     classDef planned fill:#fff8e1,stroke:#f9a825,stroke-dasharray: 4 3,color:#111;
-    class ReqId,Log,Validate,ErrorHandler,Repo,DB,RateLimit,AuthMW,Service,Controller built;
-    class OrgMW,WsMW planned;
+    class ReqId,Log,Validate,ErrorHandler,Repo,DB,RateLimit,AuthMW,OrgMW,Service,Controller built;
+    class WsMW planned;
 ```
 
 Today these are mounted per route, not globally. `/auth/register` and `/auth/login` run validation first (the per-account limit is keyed on the normalised email) and the rate limiter second, before any password hashing. Protected routes mount `requireAuth`, optionally with `checkSession` for instant revocation. A single global order comes when more modules exist.
