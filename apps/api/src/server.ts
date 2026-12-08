@@ -5,11 +5,13 @@ import { createApp } from "./app.js";
 import { createPostgresPool } from "./infra/postgres.js";
 import { createRedisClient } from "./infra/redis.js";
 import { createRedisRateLimiter } from "./infra/rateLimiter.js";
+import { createDocumentQueue } from "./infra/documentQueue.js";
 import { createS3Storage } from "./infra/storage.js";
 
 async function main() {
   const pgPool = createPostgresPool(config.postgres);
   const redis = createRedisClient(config.redis);
+  const documentQueue = createDocumentQueue(config.redis);
 
   let shuttingDown = false;
   const app = createApp({
@@ -18,6 +20,7 @@ async function main() {
     auth: config.auth,
     rateLimiter: createRedisRateLimiter(redis),
     storage: createS3Storage(config.minio),
+    documentQueue,
     trustProxyHops: config.trustProxyHops,
     isShuttingDown: () => shuttingDown,
   });
@@ -35,6 +38,7 @@ async function main() {
       logger.info("HTTP server closed, no longer accepting connections");
       await pgPool.end();
       redis.disconnect();
+      await documentQueue.close();
       logger.info("Connections closed. Exiting.");
       process.exit(0);
     });

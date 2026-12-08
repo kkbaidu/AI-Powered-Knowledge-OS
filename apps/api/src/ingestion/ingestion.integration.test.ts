@@ -1,0 +1,197 @@
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
+import { asc, eq } from "drizzle-orm";
+import { Queue } from "bullmq";
+import { config } from "../config.js";
+import { createDb } from "../db/client.js";
+import { documentChunks, documents } from "../db/schema/index.js";
+import { seedPermissions } from "../db/seed-permissions.js";
+import { deleteDocument, uploadDocument } from "../documents/documents.service.js";
+import { createDocumentQueue } from "../infra/documentQueue.js";
+import { createPostgresPool } from "../infra/postgres.js";
+import { noopDocumentQueue } from "../test/documentQueue.js";
+import { pdf } from "../test/files.js";
+import { assertDatabaseReady, expectPgError, unique } from "../test/integration.js";
+import { createMemoryStorage } from "../test/storage.js";
+import { tenantFixtures } from "../test/tenants.js";
+import { createWorkspace } from "../workspaces/workspaces.service.js";
+import { createDocumentWorker } from "./documentWorker.js";
+import { UnprocessableFileError } from "./extract.js";
+import { MAX_ATTEMPTS, processDocument } from "./processDocument.js";
+import { sweepUnfinished } from "./sweep.js";
+
+const pool = createPostgresPool(config.postgres);
+const db = createDb(pool);
+const storage = createMemoryStorage();
+const { orgOwnedByNewUser, cleanup } = tenantFixtures(db);
+
+async function uploaded(name = "notes.md", content: Buffer | string = "# Auth\n\nUses PKCE.") {
+  const { owner, orgId } = await orgOwnedByNewUser();
+  const workspace = await createWorkspace(db, orgId, owner.userId, { name: "Docs", visibility: "organization" });
+  const deps = { db, storage, documentQueue: noopDocumentQueue };
+  return uploadDocument(deps, workspace, owner.userId, { name, content: Buffer.from(content as string) });
+}
+const load = async (id: string) => (await db.select().from(documents).where(eq(documents.id, id)))[0];
+const chunksOf = (id: string) =>
+  db.select().from(documentChunks).where(eq(documentChunks.documentId, id)).orderBy(asc(documentChunks.position));
+
+beforeAll(async () => {
+  await assertDatabaseReady(pool);
+  await seedPermissions(db);
+});
+afterAll(async () => {
+  await cleanup();
+  await pool.end();
+});
+
+describe("processDocument", () => {
+  it("turns a file into chunks, and running it again changes nothing", async () => {
+    const doc = await uploaded("a.pdf", pdf("Hello from page one"));
+
+    await processDocument({ db, storage }, doc.id);
+    await processDocument({ db, storage }, doc.id);
+
+    expect(await load(doc.id)).toMatchObject({ status: "ready", failureReason: null, processingAttempts: 1 });
+    expect(await chunksOf(doc.id)).toMatchObject([
+      { content: "Hello from page one", page: 1, position: 0, workspaceId: doc.workspaceId },
+    ]);
+  });
+
+  it("fails a file that can never work at once, with a reason", async () => {
+    const doc = await uploaded("a.pdf", "%PDF-1.4 junk");
+    await processDocument({ db, storage }, doc.id);
+    expect(await load(doc.id)).toMatchObject({
+      status: "failed",
+      failureReason: "unreadable_file",
+      processingAttempts: 1,
+    });
+  });
+
+  it("asks for a retry when the problem may pass, and gives up after the last attempt", async () => {
+    const doc = await uploaded();
+    const extract = vi.fn().mockRejectedValue(new Error("down"));
+
+    for (let i = 1; i < MAX_ATTEMPTS; i++) {
+      await expect(processDocument({ db, storage, extract }, doc.id)).rejects.toThrow("down");
+      expect((await load(doc.id))!.status).toBe("processing");
+    }
+    await processDocument({ db, storage, extract }, doc.id);
+    expect(await load(doc.id)).toMatchObject({ status: "failed", failureReason: "processing_error" });
+  });
+
+  it("gives up on a file whose attempts all crashed the worker, without opening it again", async () => {
+    const doc = await uploaded();
+    await db
+      .update(documents)
+      .set({ status: "processing", processingAttempts: MAX_ATTEMPTS })
+      .where(eq(documents.id, doc.id));
+    const extract = vi.fn();
+
+    await processDocument({ db, storage, extract }, doc.id);
+
+    expect(extract).not.toHaveBeenCalled();
+    expect((await load(doc.id))!.status).toBe("failed");
+  });
+
+  it.each([
+    ["result", async () => [{ text: "old" }]],
+    ["failure", async () => Promise.reject(new UnprocessableFileError("no_text"))],
+  ])("ignores the late %s of a worker that was replaced", async (_label, lateOutcome) => {
+    const doc = await uploaded();
+    // While the first worker is busy, a second one takes the document over and is still running.
+    let finishSecond = () => {};
+    let second = Promise.resolve();
+    await processDocument(
+      {
+        db,
+        storage,
+        extract: async () => {
+          await new Promise<void>((secondIsRunning) => {
+            second = processDocument(
+              {
+                db,
+                storage,
+                extract: () =>
+                  new Promise((resolve) => {
+                    finishSecond = () => resolve([{ text: "new" }]);
+                    secondIsRunning();
+                  }),
+              },
+              doc.id,
+            );
+          });
+          return lateOutcome();
+        },
+      },
+      doc.id,
+    );
+    expect((await load(doc.id))!.status).toBe("processing");
+
+    finishSecond();
+    await second;
+    expect((await load(doc.id))!.status).toBe("ready");
+    expect((await chunksOf(doc.id)).map((c) => c.content)).toEqual(["new"]);
+  });
+
+  it("saves nothing for a document deleted while it was being processed", async () => {
+    const doc = await uploaded();
+    const extract = async () => {
+      await deleteDocument({ db, storage }, doc.workspaceId, doc.id);
+      return [{ text: "x" }];
+    };
+    await processDocument({ db, storage, extract }, doc.id);
+    expect(await chunksOf(doc.id)).toEqual([]);
+  });
+});
+
+describe("document_chunks", () => {
+  it("go away with their document, and cannot claim another workspace", async () => {
+    const doc = await uploaded();
+    const other = await uploaded();
+    await processDocument({ db, storage }, doc.id);
+    const [chunk] = await chunksOf(doc.id);
+
+    const move = db.update(documentChunks).set({ workspaceId: other.workspaceId });
+    expect(await expectPgError(async () => move.where(eq(documentChunks.id, chunk!.id)))).toBe("23503");
+
+    await deleteDocument({ db, storage }, doc.workspaceId, doc.id);
+    expect(await chunksOf(doc.id)).toEqual([]);
+  });
+});
+
+describe("queue, worker and sweep (real Redis)", () => {
+  it("retries through the queue until the document is ready", async () => {
+    const name = unique("test-documents");
+    const queue = createDocumentQueue(config.redis, name);
+    const doc = await uploaded();
+    const extract = vi.fn().mockRejectedValueOnce(new Error("down")).mockResolvedValue([{ text: "ok" }]);
+    const worker = createDocumentWorker(config.redis, { db, storage, extract }, { name, retryDelaysMs: [50] });
+
+    await queue.add(doc.id);
+    await vi.waitFor(async () => expect((await load(doc.id))!.status).toBe("ready"), { timeout: 10_000, interval: 50 });
+
+    expect((await load(doc.id))!.processingAttempts).toBe(2);
+    await worker.close();
+    await queue.close();
+  });
+
+  it("queues forgotten documents once, and leaves recent and finished ones alone", async () => {
+    const name = unique("test-documents");
+    const queue = createDocumentQueue(config.redis, name);
+    const raw = new Queue(name, { connection: config.redis });
+    const [lost, recent, finished] = [await uploaded(), await uploaded(), await uploaded()];
+    const longAgo = new Date(Date.now() - 3_600_000);
+    await db.update(documents).set({ updatedAt: longAgo }).where(eq(documents.id, lost.id));
+    await db.update(documents).set({ updatedAt: longAgo, status: "ready" }).where(eq(documents.id, finished.id));
+
+    await sweepUnfinished(db, queue);
+    await sweepUnfinished(db, queue);
+
+    const ids = (await raw.getWaiting()).map((job) => job.id);
+    expect(ids.filter((id) => id === lost.id)).toHaveLength(1);
+    expect(ids).not.toContain(recent.id);
+    expect(ids).not.toContain(finished.id);
+    await raw.obliterate({ force: true });
+    await raw.close();
+    await queue.close();
+  });
+});

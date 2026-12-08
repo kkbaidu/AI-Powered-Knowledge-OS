@@ -43,6 +43,13 @@
       "when": 1796750134708,
       "tag": "0005_documents",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796757464947,
+      "tag": "0006_document_chunks",
+      "breakpoints": true
     }
   ]
 }

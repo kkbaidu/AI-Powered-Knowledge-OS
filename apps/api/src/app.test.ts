@@ -4,6 +4,7 @@ import type { Pool } from "pg";
 import type { Redis } from "ioredis";
 import { AUTH_BODY_LIMIT, createApp } from "./app.js";
 import { testAuthConfig } from "./test/auth.js";
+import { noopDocumentQueue } from "./test/documentQueue.js";
 import { createMemoryStorage } from "./test/storage.js";
 import { noopRateLimiter } from "./test/rateLimiter.js";
 
@@ -25,7 +26,7 @@ function fakeRedis(overrides: Partial<Redis> = {}): Redis {
 
 describe("GET /api/v1/health/ready", () => {
   it("returns 200 when postgres and redis are both reachable", async () => {
-    const app = createApp({ storage: createMemoryStorage(), auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: fakePool(), redis: fakeRedis() });
+    const app = createApp({ storage: createMemoryStorage(), documentQueue: noopDocumentQueue, auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: fakePool(), redis: fakeRedis() });
 
     const res = await request(app).get("/api/v1/health/ready");
 
@@ -41,7 +42,7 @@ describe("GET /api/v1/health/ready", () => {
     const brokenRedis = fakeRedis({
       ping: vi.fn().mockRejectedValue(new Error("ECONNREFUSED")),
     });
-    const app = createApp({ storage: createMemoryStorage(), auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: fakePool(), redis: brokenRedis });
+    const app = createApp({ storage: createMemoryStorage(), documentQueue: noopDocumentQueue, auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: fakePool(), redis: brokenRedis });
 
     const res = await request(app).get("/api/v1/health/ready");
 
@@ -57,7 +58,7 @@ describe("GET /api/v1/health/ready", () => {
     const brokenPool = fakePool({
       query: vi.fn().mockRejectedValue(new Error("connection terminated")),
     });
-    const app = createApp({ storage: createMemoryStorage(), auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: brokenPool, redis: fakeRedis() });
+    const app = createApp({ storage: createMemoryStorage(), documentQueue: noopDocumentQueue, auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: brokenPool, redis: fakeRedis() });
 
     const res = await request(app).get("/api/v1/health/ready");
 
@@ -66,7 +67,7 @@ describe("GET /api/v1/health/ready", () => {
   });
 
   it("returns the standard 404 shape for an unknown route", async () => {
-    const app = createApp({ storage: createMemoryStorage(), auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: fakePool(), redis: fakeRedis() });
+    const app = createApp({ storage: createMemoryStorage(), documentQueue: noopDocumentQueue, auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: fakePool(), redis: fakeRedis() });
 
     const res = await request(app).get("/api/v1/nonsense");
 
@@ -80,7 +81,7 @@ describe("GET /api/v1/health/ready", () => {
 describe("health liveness and readiness", () => {
   it("liveness stays 200 even when every dependency is down", async () => {
     const app = createApp({
-      storage: createMemoryStorage(),
+      storage: createMemoryStorage(), documentQueue: noopDocumentQueue,
       auth: testAuthConfig, rateLimiter: noopRateLimiter,
       pgPool: fakePool({ query: vi.fn().mockRejectedValue(new Error("down")) }),
       redis: fakeRedis({ ping: vi.fn().mockRejectedValue(new Error("down")) }),
@@ -95,7 +96,7 @@ describe("health liveness and readiness", () => {
   it("liveness never touches dependencies", async () => {
     const pool = fakePool();
     const redis = fakeRedis();
-    const app = createApp({ storage: createMemoryStorage(), auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: pool, redis });
+    const app = createApp({ storage: createMemoryStorage(), documentQueue: noopDocumentQueue, auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: pool, redis });
 
     await request(app).get("/api/v1/health/live");
 
@@ -105,7 +106,7 @@ describe("health liveness and readiness", () => {
 
   it("readiness reports 503 when a dependency hangs, instead of hanging itself", async () => {
     const hangingRedis = fakeRedis({ ping: vi.fn().mockReturnValue(new Promise(() => undefined)) });
-    const app = createApp({ storage: createMemoryStorage(), auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: fakePool(), redis: hangingRedis, checkTimeoutMs: 50 });
+    const app = createApp({ storage: createMemoryStorage(), documentQueue: noopDocumentQueue, auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: fakePool(), redis: hangingRedis, checkTimeoutMs: 50 });
 
     const res = await request(app).get("/api/v1/health/ready");
 
@@ -114,7 +115,7 @@ describe("health liveness and readiness", () => {
   });
 
   it("readiness returns 503 shutting_down once shutdown has started", async () => {
-    const app = createApp({ storage: createMemoryStorage(), auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: fakePool(), redis: fakeRedis(), isShuttingDown: () => true });
+    const app = createApp({ storage: createMemoryStorage(), documentQueue: noopDocumentQueue, auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: fakePool(), redis: fakeRedis(), isShuttingDown: () => true });
 
     const res = await request(app).get("/api/v1/health/ready");
 
@@ -123,7 +124,7 @@ describe("health liveness and readiness", () => {
   });
 
   it("keeps /health as an alias of readiness", async () => {
-    const app = createApp({ storage: createMemoryStorage(), auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: fakePool(), redis: fakeRedis() });
+    const app = createApp({ storage: createMemoryStorage(), documentQueue: noopDocumentQueue, auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: fakePool(), redis: fakeRedis() });
     const res = await request(app).get("/api/v1/health");
     expect(res.status).toBe(200);
     expect(res.body.status).toBe("ready");
@@ -133,7 +134,7 @@ describe("health liveness and readiness", () => {
 
 describe("request body limits", () => {
   const app = () =>
-    createApp({ storage: createMemoryStorage(), auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: fakePool(), redis: fakeRedis() });
+    createApp({ storage: createMemoryStorage(), documentQueue: noopDocumentQueue, auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: fakePool(), redis: fakeRedis() });
 
   it("rejects an oversized body on the unauthenticated auth routes with 413", async () => {
     const body = { email: "a@example.com", password: "x", padding: "a".repeat(5000) };
