@@ -6,6 +6,7 @@ import { notFound } from "./http/middleware/notFound.js";
 import type { Config } from "./config.js";
 import { healthRouter, type HealthDeps } from "./http/routes/health.js";
 import { authRouter } from "./http/routes/auth.js";
+import { organizationsRouter } from "./http/routes/organizations.js";
 import { createDb } from "./db/client.js";
 import type { RateLimiter } from "./infra/rateLimiter.js";
 import type { AuthRateLimits } from "./auth/rateLimitPolicy.js";
@@ -50,6 +51,7 @@ export function createApp(deps: AppDependencies): Express {
       rateLimiter: deps.rateLimiter,
       ...(deps.rateLimits ? { rateLimits: deps.rateLimits } : {}),
     }));
+  app.use("/api/v1/organizations", organizationsRouter({ db, auth: deps.auth }));
 
   app.use(notFound);
   app.use(errorHandler);

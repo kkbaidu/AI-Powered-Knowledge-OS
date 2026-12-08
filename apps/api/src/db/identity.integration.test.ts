@@ -200,6 +200,31 @@ describe("organizations and membership", () => {
     expect(code).toBe(FK_VIOLATION);
   });
 
+  it("refuses a membership whose role belongs to another organization", async () => {
+    const owner = await createUser();
+    const orgA = await createOrg(owner.id);
+    const orgB = await createOrg(owner.id);
+    await provisionDefaultRoles(db, orgA.id);
+    await provisionDefaultRoles(db, orgB.id);
+    const [roleA] = await db.select().from(roles).where(eq(roles.organizationId, orgA.id));
+    const [roleB] = await db.select().from(roles).where(eq(roles.organizationId, orgB.id));
+
+    const insertCode = await expectPgError(() =>
+      db.insert(organizationMembers).values({ organizationId: orgA.id, userId: owner.id, roleId: roleB!.id }),
+    );
+    expect(insertCode).toBe(FK_VIOLATION);
+
+    // Changing the role of an existing member must be guarded too, not only joining.
+    const [member] = await db
+      .insert(organizationMembers)
+      .values({ organizationId: orgA.id, userId: owner.id, roleId: roleA!.id })
+      .returning();
+    const updateCode = await expectPgError(() =>
+      db.update(organizationMembers).set({ roleId: roleB!.id }).where(eq(organizationMembers.id, member!.id)),
+    );
+    expect(updateCode).toBe(FK_VIOLATION);
+  });
+
   it("deleting an organization removes its roles, role permissions and memberships (CASCADE)", async () => {
     const owner = await createUser();
     const org = await createOrg(owner.id);

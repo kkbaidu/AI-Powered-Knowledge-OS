@@ -1,0 +1,70 @@
+import { Router } from "express";
+import type { Config } from "../../config.js";
+import type { Database } from "../../db/client.js";
+import {
+  findOrganizationById,
+  listOrganizationsForUser,
+  updateOrganizationName,
+} from "../../organizations/organizations.repository.js";
+import { createOrganizationBody, updateOrganizationBody } from "../../organizations/organizations.schemas.js";
+import { createOrganization, toPublicOrganization } from "../../organizations/organizations.service.js";
+import { getAuth, requireAuth } from "../middleware/requireAuth.js";
+import {
+  getMembership,
+  organizationNotFound,
+  requireMembership,
+  requirePermission,
+} from "../middleware/requireMembership.js";
+import { validate, type Validated } from "../middleware/validate.js";
+
+export interface OrganizationsRouterDeps {
+  db: Database;
+  auth: Config["auth"];
+}
+
+export function organizationsRouter({ db, auth }: OrganizationsRouterDeps): Router {
+  const router = Router();
+
+  // Every route here touches tenant data, so all of them use the session-checked mode: a
+  // logged-out or suspended user is refused at once, for one extra indexed read. It runs
+  // before validation, so an anonymous caller learns nothing about the expected body.
+  router.use(requireAuth({ auth, db }, { checkSession: true }));
+
+  router.post("/", validate({ body: createOrganizationBody }), async (_req, res) => {
+    const { body } = res.locals.validated as Validated<{ body: typeof createOrganizationBody }>;
+    const data = await createOrganization(db, getAuth(res).userId, body);
+    res.status(201).json({ success: true, data });
+  });
+
+  router.get("/", async (_req, res) => {
+    const organizations = await listOrganizationsForUser(db, getAuth(res).userId);
+    res.status(200).json({ success: true, data: { organizations } });
+  });
+
+  // Any active member may read. The permissions let a client hide what the user cannot do;
+  // the server still checks every request.
+  router.get("/:organizationId", requireMembership(db), async (_req, res) => {
+    const { organizationId, role, permissions } = getMembership(res);
+    const organization = await findOrganizationById(db, organizationId);
+    if (!organization) throw organizationNotFound(); // deleted since the membership check
+    res.status(200).json({
+      success: true,
+      data: { organization: toPublicOrganization(organization), role, permissions: [...permissions] },
+    });
+  });
+
+  router.patch(
+    "/:organizationId",
+    requireMembership(db),
+    requirePermission("organization.update"),
+    validate({ body: updateOrganizationBody }),
+    async (_req, res) => {
+      const { body } = res.locals.validated as Validated<{ body: typeof updateOrganizationBody }>;
+      const organization = await updateOrganizationName(db, getMembership(res).organizationId, body.name);
+      if (!organization) throw organizationNotFound(); // deleted since the membership check
+      res.status(200).json({ success: true, data: { organization: toPublicOrganization(organization) } });
+    },
+  );
+
+  return router;
+}

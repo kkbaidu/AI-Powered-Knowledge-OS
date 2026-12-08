@@ -47,7 +47,7 @@ flowchart TB
 
 ## 2. Data Model — ER Diagram
 
-### 2a. Implemented: identity domain (migrations `0000`–`0001`)
+### 2a. Implemented: identity domain (migrations `0000`–`0002`)
 
 Source of truth: `apps/api/src/db/schema/identity.ts`. Table names are plural (`user` is a reserved word in Postgres). Relationship labels show the foreign key's `ON DELETE` behavior.
 
@@ -96,7 +96,7 @@ erDiagram
         uuid id PK
         uuid organization_id FK
         uuid user_id FK
-        uuid role_id FK
+        uuid role_id FK "with organization_id: role must be from the same org"
         member_status status "active | suspended"
         timestamptz joined_at
         timestamptz created_at
@@ -127,8 +127,8 @@ Constraints and indexes not visible in the diagram:
 |---|---|---|
 | `users` | unique index on `lower(email)` | `A@x.com` and `a@x.com` are one account; lookups must use `lower(email) = $1` |
 | `sessions` | unique `refresh_token_hash`; indexes on `previous_token_hash`, `user_id`, `expires_at` | refresh lookup, reuse detection, "revoke all my sessions", expired-session cleanup |
-| `organization_members` | unique `(organization_id, user_id)`; indexes on `user_id`, `role_id` | one membership per org; "which orgs is this user in" |
-| `roles` | unique `(organization_id, name)` | role names are unique within an organization |
+| `organization_members` | unique `(organization_id, user_id)`; indexes on `user_id`, `role_id`; composite FK `(role_id, organization_id)` to `roles (id, organization_id)` | one membership per org; "which orgs is this user in"; a role from another organization is rejected |
+| `roles` | unique `(organization_id, name)`; unique `(id, organization_id)` | role names are unique within an organization; target for the composite FK above |
 | `role_permissions` | composite PK `(role_id, permission_id)`; index on `permission_id` | no duplicate grants; "which roles have permission X" |
 
 `ON DELETE` summary: **CASCADE** where a child has no meaning without its parent (sessions, memberships, roles, join rows). **RESTRICT** where deletion must be a conscious act (a user who owns an organization; a role that members still hold).
@@ -260,23 +260,26 @@ Order matters: the request ID exists before logging, logging wraps everything af
 flowchart LR
     Req[Incoming Request] --> ReqId["requestId<br/>accept safe X-Request-Id or generate UUID<br/>set X-Request-Id header"]
     ReqId --> Log["httpLogger (pino-http)<br/>binds reqId to req.log<br/>redacts secrets, no headers/bodies"]
-    Log --> Json["express.json<br/>1 MB limit"]
+    Log --> Json["express.json<br/>4 KB limit on /auth, 1 MB elsewhere"]
     Json --> Router{"Route match<br/>/api/v1/*"}
     Router -->|"GET /health/live"| Live["Liveness<br/>no dependency checks"]
     Router -->|"GET /health/ready, /health"| Ready["Readiness<br/>Postgres + Redis, 2s timeout each<br/>503 once shutting down"]
+    Router -->|"/auth/*, /organizations/*"| Feature["Feature routes<br/>per-route middleware, see 4b"]
     Router -->|no match| NF["notFound<br/>creates NotFoundError"]
 
     Json -.->|"malformed or oversize body"| EH
     Live --> Res[Response]
     Ready --> Res
+    Feature --> Res
+    Feature -.->|"thrown error"| EH
     NF --> EH["errorHandler<br/>AppError to standard shape<br/>unknown errors to generic 500"]
     EH --> Res
 
     classDef built fill:#e6f4ea,stroke:#2e7d32,color:#111;
-    class ReqId,Log,Json,Router,Live,Ready,NF,EH built;
+    class ReqId,Log,Json,Router,Live,Ready,Feature,NF,EH built;
 ```
 
-Per-route middleware (not in the global chain): `validate({ body, params, query })` runs Zod, collects every issue into one `ValidationError`, and exposes parsed values as `res.locals.validated`. It is built and tested but not yet attached to a route (first use: Day 3 auth endpoints).
+Per-route middleware (not in the global chain): `validate({ body, params, query })` runs Zod, collects every issue into one `ValidationError`, and exposes parsed values as `res.locals.validated`. Register, login and the organization write routes use it.
 
 Every error response, from any stage, has the same shape:
 
@@ -286,7 +289,7 @@ Every error response, from any stage, has the same shape:
 
 `details` appears only for validation errors. Status codes: 401 `AUTH_ERROR`, 403 `PERMISSION_ERROR`, 404 `RESOURCE_NOT_FOUND` / `ROUTE_NOT_FOUND`, 409 `BUSINESS_RULE_ERROR`, 413 `PAYLOAD_TOO_LARGE`, 429 `RATE_LIMITED` (with `Retry-After`), 422 `VALIDATION_ERROR` / `MALFORMED_JSON`, 500 `INTERNAL_ERROR`, 502 `AI_PROVIDER_ERROR`.
 
-### 4b. Full chain: rate limiting and auth built, RBAC planned
+### 4b. Full chain: workspace checks still planned
 
 ```mermaid
 flowchart LR
@@ -294,11 +297,11 @@ flowchart LR
     ReqId --> Log[Structured Logger]
     Log --> RateLimit["Rate Limiter<br/>(Redis sliding window)"]
     RateLimit --> AuthMW["Auth Middleware<br/>Bearer JWT, optional session check"]
-    AuthMW --> OrgMW["Org Membership Check<br/>(planned)"]
+    AuthMW --> OrgMW["Org Membership + Permission Check<br/>requireMembership, requirePermission"]
     OrgMW --> WsMW["Workspace Permission Check<br/>(planned)"]
     WsMW --> Validate[Zod Validation]
     Validate --> Controller[Route Handler]
-    Controller --> Service["Service Layer<br/>(planned)"]
+    Controller --> Service["Service Layer"]
     Service --> Repo["Data Access Layer<br/>(Drizzle)"]
     Repo --> DB[(Postgres)]
     Controller --> ErrorHandler[Centralized Error Handler]
@@ -306,8 +309,8 @@ flowchart LR
 
     classDef built fill:#e6f4ea,stroke:#2e7d32,color:#111;
     classDef planned fill:#fff8e1,stroke:#f9a825,stroke-dasharray: 4 3,color:#111;
-    class ReqId,Log,Validate,ErrorHandler,Repo,DB,RateLimit,AuthMW built;
-    class OrgMW,WsMW,Service,Controller planned;
+    class ReqId,Log,Validate,ErrorHandler,Repo,DB,RateLimit,AuthMW,OrgMW,Service,Controller built;
+    class WsMW planned;
 ```
 
 Today these are mounted per route, not globally. `/auth/register` and `/auth/login` run validation first (the per-account limit is keyed on the normalised email) and the rate limiter second, before any password hashing. Protected routes mount `requireAuth`, optionally with `checkSession` for instant revocation. A single global order comes when more modules exist.
