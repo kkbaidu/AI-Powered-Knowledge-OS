@@ -2,7 +2,7 @@
 
 A multi-tenant knowledge platform: upload documents, search them with hybrid retrieval, and chat with citations. Built as a learning project, so every non-obvious decision is written down as an ADR.
 
-**Status:** Phase 0 complete (foundation). Identity schema, RBAC data model, request pipeline and CI are done. Authentication endpoints are next. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
+**Status:** Foundation and authentication are done, and users can create organizations. Membership and permission checks are next. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
 
 ## Stack
 
@@ -46,10 +46,12 @@ curl localhost:4000/api/v1/health/ready       # Postgres and Redis reachable
 apps/api/src
   config.ts            Zod-validated environment, fails fast at boot
   app.ts, server.ts    Express wiring, graceful shutdown
-  http/middleware/     requestId, httpLogger, validate, notFound, errorHandler
-  http/routes/         health (liveness and readiness)
+  http/middleware/     requestId, httpLogger, validate, rateLimit, requireAuth, notFound, errorHandler
+  http/routes/         health, auth, organizations
+  auth/                passwords, tokens, sessions, auth service, rate limit policy
+  organizations/       organization creation
   db/                  Drizzle schema, seed, per-org role provisioning
-  infra/               Postgres pool, Redis client
+  infra/               Postgres pool, Redis client, rate limiter
   types/errors.ts      AppError hierarchy (standard error codes)
 apps/api/drizzle/      generated SQL migrations (committed)
 docs/adr/              architecture decision records
@@ -65,6 +67,8 @@ Decisions and the reasoning behind them:
 - [ADR-003 Config and error handling](docs/adr/003-config-and-error-handling.md)
 - [ADR-004 Observability and request pipeline](docs/adr/004-observability-and-request-pipeline.md)
 - [ADR-005 Testing strategy and CI](docs/adr/005-testing-strategy-and-ci.md)
+- [ADR-006 Authentication](docs/adr/006-authentication.md)
+- [ADR-007 Organizations](docs/adr/007-organizations.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

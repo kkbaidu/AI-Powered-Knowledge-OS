@@ -260,23 +260,26 @@ Order matters: the request ID exists before logging, logging wraps everything af
 flowchart LR
     Req[Incoming Request] --> ReqId["requestId<br/>accept safe X-Request-Id or generate UUID<br/>set X-Request-Id header"]
     ReqId --> Log["httpLogger (pino-http)<br/>binds reqId to req.log<br/>redacts secrets, no headers/bodies"]
-    Log --> Json["express.json<br/>1 MB limit"]
+    Log --> Json["express.json<br/>4 KB limit on /auth, 1 MB elsewhere"]
     Json --> Router{"Route match<br/>/api/v1/*"}
     Router -->|"GET /health/live"| Live["Liveness<br/>no dependency checks"]
     Router -->|"GET /health/ready, /health"| Ready["Readiness<br/>Postgres + Redis, 2s timeout each<br/>503 once shutting down"]
+    Router -->|"/auth/*, POST /organizations"| Feature["Feature routes<br/>per-route middleware, see 4b"]
     Router -->|no match| NF["notFound<br/>creates NotFoundError"]
 
     Json -.->|"malformed or oversize body"| EH
     Live --> Res[Response]
     Ready --> Res
+    Feature --> Res
+    Feature -.->|"thrown error"| EH
     NF --> EH["errorHandler<br/>AppError to standard shape<br/>unknown errors to generic 500"]
     EH --> Res
 
     classDef built fill:#e6f4ea,stroke:#2e7d32,color:#111;
-    class ReqId,Log,Json,Router,Live,Ready,NF,EH built;
+    class ReqId,Log,Json,Router,Live,Ready,Feature,NF,EH built;
 ```
 
-Per-route middleware (not in the global chain): `validate({ body, params, query })` runs Zod, collects every issue into one `ValidationError`, and exposes parsed values as `res.locals.validated`. It is built and tested but not yet attached to a route (first use: Day 3 auth endpoints).
+Per-route middleware (not in the global chain): `validate({ body, params, query })` runs Zod, collects every issue into one `ValidationError`, and exposes parsed values as `res.locals.validated`. Register, login and organization creation use it.
 
 Every error response, from any stage, has the same shape:
 
@@ -298,7 +301,7 @@ flowchart LR
     OrgMW --> WsMW["Workspace Permission Check<br/>(planned)"]
     WsMW --> Validate[Zod Validation]
     Validate --> Controller[Route Handler]
-    Controller --> Service["Service Layer<br/>(planned)"]
+    Controller --> Service["Service Layer"]
     Service --> Repo["Data Access Layer<br/>(Drizzle)"]
     Repo --> DB[(Postgres)]
     Controller --> ErrorHandler[Centralized Error Handler]
@@ -306,8 +309,8 @@ flowchart LR
 
     classDef built fill:#e6f4ea,stroke:#2e7d32,color:#111;
     classDef planned fill:#fff8e1,stroke:#f9a825,stroke-dasharray: 4 3,color:#111;
-    class ReqId,Log,Validate,ErrorHandler,Repo,DB,RateLimit,AuthMW built;
-    class OrgMW,WsMW,Service,Controller planned;
+    class ReqId,Log,Validate,ErrorHandler,Repo,DB,RateLimit,AuthMW,Service,Controller built;
+    class OrgMW,WsMW planned;
 ```
 
 Today these are mounted per route, not globally. `/auth/register` and `/auth/login` run validation first (the per-account limit is keyed on the normalised email) and the rate limiter second, before any password hashing. Protected routes mount `requireAuth`, optionally with `checkSession` for instant revocation. A single global order comes when more modules exist.
