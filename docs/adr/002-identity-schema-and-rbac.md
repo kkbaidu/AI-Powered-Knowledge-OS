@@ -1,6 +1,6 @@
 # ADR-002: Identity schema and RBAC data model
 
-Status: Accepted · Date: 2026-10-16
+Status: Accepted · Date: 2026-10-16 · Amended: 2026-12-08 (membership role must match its organization)
 
 ## Context
 Day 2 delivers the identity domain: `users`, `sessions`, `organizations`, `roles`,
@@ -29,12 +29,40 @@ so the schema must already support refresh-token rotation and per-organization r
 | `organizations.owner_id` | RESTRICT | Deleting an owner is a conscious act: transfer ownership first. |
 | `roles.organization_id` | CASCADE | Roles belong to the org. |
 | `organization_members.organization_id` / `.user_id` | CASCADE | A membership means nothing without either side. |
-| `organization_members.role_id` | RESTRICT | A role cannot be deleted while members hold it. |
+| `organization_members.(role_id, organization_id)` | RESTRICT | A role cannot be deleted while members hold it. |
 | `role_permissions.*` | CASCADE | Pure join rows. |
 
 CASCADE is dangerous where deletion should be deliberate: one `DELETE` can silently
 remove large subtrees (a deleted org takes its roles, memberships, and later its
 documents). It is used here only where the child has no independent meaning.
+
+## Amendment (2026-12-08): a membership's role must belong to the same organization
+
+**Problem.** `organization_members.role_id` originally referenced `roles.id` alone. That
+proves the role exists, not that it belongs to the membership's organization, so a member
+of org A could be given a role defined by org B. Org B's admins could then change what
+that person may do inside org A. No endpoint creates memberships yet, so it was never
+reachable through the API.
+
+**Decision.** A composite foreign key: `(role_id, organization_id)` references
+`roles (id, organization_id)`. Postgres now rejects a mismatch on insert and on update.
+
+**Why the database and not the service.** A service check protects only the code paths
+that remember to call it. The constraint also covers future endpoints, scripts and manual
+SQL, and has no gap between checking and writing.
+
+**Cost.** One extra unique constraint on `roles (id, organization_id)`. It is logically
+redundant (`id` is already unique), but a foreign key target must be declared unique.
+
+**Alternative.** A trigger could enforce the same rule, but it is more code and easy to
+get wrong under concurrency. It would be worth it for a rule a key cannot express.
+
+**Migration note.** drizzle-kit generated the foreign key before the unique constraint it
+depends on, so `0002` was reordered by hand. Review generated SQL before applying it.
+
+**Interview question.** "How do you enforce tenant isolation?" Scope every query by
+organization, and where a row links two tenant-owned rows, make the tenant id part of the
+foreign key so a cross-tenant link cannot be stored.
 
 ## Known limitations / follow-ups
 - `updated_at` is maintained by Drizzle (`$onUpdate`), not a DB trigger.

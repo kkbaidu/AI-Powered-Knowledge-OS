@@ -15,6 +15,13 @@
       "when": 1792126268540,
       "tag": "0001_identity_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796743577013,
+      "tag": "0002_membership_role_same_org",
+      "breakpoints": true
     }
   ]
 }
