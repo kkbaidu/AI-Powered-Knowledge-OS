@@ -11,6 +11,7 @@ import { createDb } from "../db/client.js";
 import { sessions, users } from "../db/schema/index.js";
 import { assertDatabaseReady, unique } from "../test/integration.js";
 import { testAuthConfig } from "../test/auth.js";
+import { createMemoryStorage } from "../test/storage.js";
 import { hashPassword } from "./passwords.js";
 import type { AuthRateLimits } from "./rateLimitPolicy.js";
 
@@ -28,9 +29,9 @@ const limits: AuthRateLimits = {
 
 const base = { auth: testAuthConfig, pgPool: pool, redis, rateLimits: limits };
 // One trusted proxy hop: tests choose the client address through X-Forwarded-For.
-const app = createApp({ ...base, rateLimiter: createRedisRateLimiter(redis, { prefix: PREFIX }), trustProxyHops: 1 });
+const app = createApp({ storage: createMemoryStorage(), ...base, rateLimiter: createRedisRateLimiter(redis, { prefix: PREFIX }), trustProxyHops: 1 });
 // No trusted proxy: X-Forwarded-For must be ignored.
-const untrustedApp = createApp({ ...base, rateLimiter: createRedisRateLimiter(redis, { prefix: `${PREFIX}u:` }), trustProxyHops: 0 });
+const untrustedApp = createApp({ storage: createMemoryStorage(), ...base, rateLimiter: createRedisRateLimiter(redis, { prefix: `${PREFIX}u:` }), trustProxyHops: 0 });
 
 const PASSWORD = "correct-horse-battery";
 const createdUserIds: string[] = [];
@@ -217,6 +218,7 @@ describe("when Redis is unavailable", () => {
       maxRetriesPerRequest: 0,
     });
     const brokenApp = createApp({
+      storage: createMemoryStorage(),
       ...base,
       rateLimiter: createRedisRateLimiter(deadRedis, { prefix: PREFIX }),
       trustProxyHops: 1,
