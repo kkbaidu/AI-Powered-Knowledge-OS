@@ -47,9 +47,9 @@ flowchart TB
 
 ## 2. Data Model — ER Diagram
 
-### 2a. Implemented: identity domain (migrations `0000`–`0003`)
+### 2a. Implemented: identity and workspace domains (migrations `0000`–`0004`)
 
-Source of truth: `apps/api/src/db/schema/identity.ts`. Table names are plural (`user` is a reserved word in Postgres). Relationship labels show the foreign key's `ON DELETE` behavior.
+Source of truth: `apps/api/src/db/schema/`. Table names are plural (`user` is a reserved word in Postgres). Relationship labels show the foreign key's `ON DELETE` behavior.
 
 ```mermaid
 erDiagram
@@ -62,6 +62,9 @@ erDiagram
     organizations ||--o{ organization_invitations : "invites to (CASCADE)"
     roles ||--o{ organization_invitations : "offered in (CASCADE)"
     users ||--o{ organization_invitations : "sends (CASCADE)"
+    organizations ||--o{ workspaces : "owns (CASCADE)"
+    workspaces ||--o{ workspace_members : "has (CASCADE)"
+    organization_members ||--o{ workspace_members : "added as (CASCADE)"
     roles ||--o{ role_permissions : "grants (CASCADE)"
     permissions ||--o{ role_permissions : "granted via (CASCADE)"
 
@@ -129,6 +132,22 @@ erDiagram
         text name UK "resource.action, e.g. document.read"
         text description
     }
+    workspaces {
+        uuid id PK
+        uuid organization_id FK
+        text name "not unique, on purpose"
+        workspace_visibility visibility "organization | private"
+        timestamptz archived_at "null = in use"
+        uuid created_by FK "SET NULL"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    workspace_members {
+        uuid workspace_id PK, FK
+        uuid user_id PK, FK "with organization_id: an organization membership"
+        uuid organization_id FK
+        timestamptz created_at
+    }
     role_permissions {
         uuid role_id PK, FK
         uuid permission_id PK, FK
@@ -152,23 +171,15 @@ Constraints and indexes not visible in the diagram:
 
 ```mermaid
 erDiagram
-    organizations ||--o{ WORKSPACE : owns
-    WORKSPACE ||--o{ WORKSPACE_MEMBER : has
-    WORKSPACE ||--o{ DOCUMENT : contains
+    workspaces ||--o{ DOCUMENT : contains
     DOCUMENT ||--o{ DOCUMENT_VERSION : has
     DOCUMENT_VERSION ||--o{ CHUNK : split_into
     CHUNK ||--o| EMBEDDING : has
-    WORKSPACE ||--o{ CONVERSATION : has
+    workspaces ||--o{ CONVERSATION : has
     CONVERSATION ||--o{ MESSAGE : contains
     MESSAGE ||--o{ CITATION : cites
     CITATION }o--|| CHUNK : references
 
-    WORKSPACE {
-        uuid id PK
-        uuid organization_id FK
-        string name
-        string visibility
-    }
     DOCUMENT {
         uuid id PK
         uuid workspace_id FK
@@ -304,7 +315,7 @@ Every error response, from any stage, has the same shape:
 
 `details` appears only for validation errors. Status codes: 401 `AUTH_ERROR`, 403 `PERMISSION_ERROR`, 404 `RESOURCE_NOT_FOUND` / `ROUTE_NOT_FOUND`, 409 `BUSINESS_RULE_ERROR`, 413 `PAYLOAD_TOO_LARGE`, 429 `RATE_LIMITED` (with `Retry-After`), 422 `VALIDATION_ERROR` / `MALFORMED_JSON`, 500 `INTERNAL_ERROR`, 502 `AI_PROVIDER_ERROR`.
 
-### 4b. Full chain: workspace checks still planned
+### 4b. Full chain
 
 ```mermaid
 flowchart LR
@@ -313,7 +324,7 @@ flowchart LR
     Log --> RateLimit["Rate Limiter<br/>(Redis sliding window)"]
     RateLimit --> AuthMW["Auth Middleware<br/>Bearer JWT, optional session check"]
     AuthMW --> OrgMW["Org Membership + Permission Check<br/>requireMembership, requirePermission"]
-    OrgMW --> WsMW["Workspace Permission Check<br/>(planned)"]
+    OrgMW --> WsMW["Workspace Visibility Check<br/>requireWorkspace"]
     WsMW --> Validate[Zod Validation]
     Validate --> Controller[Route Handler]
     Controller --> Service["Service Layer"]
@@ -323,9 +334,7 @@ flowchart LR
     ErrorHandler --> Res[Response]
 
     classDef built fill:#e6f4ea,stroke:#2e7d32,color:#111;
-    classDef planned fill:#fff8e1,stroke:#f9a825,stroke-dasharray: 4 3,color:#111;
-    class ReqId,Log,Validate,ErrorHandler,Repo,DB,RateLimit,AuthMW,OrgMW,Service,Controller built;
-    class WsMW planned;
+    class ReqId,Log,Validate,ErrorHandler,Repo,DB,RateLimit,AuthMW,OrgMW,WsMW,Service,Controller built;
 ```
 
 Today these are mounted per route, not globally. `/auth/register` and `/auth/login` run validation first (the per-account limit is keyed on the normalised email) and the rate limiter second, before any password hashing. Protected routes mount `requireAuth`, optionally with `checkSession` for instant revocation. A single global order comes when more modules exist.
@@ -360,6 +369,8 @@ flowchart TD
 
 ## 6. RAG Retrieval & Chat Flow
 
+Both searches include the caller's visibility rule (`visibleTo`) in their SQL, so hidden chunks are never read. Filtering the results afterwards would be too late (see ADR-009).
+
 ```mermaid
 flowchart TD
     Q[User question] --> PermCheck[Check workspace permission]
@@ -367,14 +378,13 @@ flowchart TD
     Embed --> Hybrid[Hybrid Search]
 
     subgraph Hybrid["Hybrid Search"]
-        Vec[pgvector similarity search]
-        Kw[Postgres full-text search]
+        Vec["pgvector similarity search<br/>WHERE visible to caller"]
+        Kw["Postgres full-text search<br/>WHERE visible to caller"]
         Vec --> Merge[Weighted merge + rank]
         Kw --> Merge
     end
 
-    Merge --> PermFilter[Filter results by permission]
-    PermFilter --> TopN[Top-N chunks]
+    Merge --> TopN[Top-N chunks]
     TopN --> Context[Assemble context:<br/>system + history + chunks + question]
     Context --> LLM[Call Gemini]
     LLM --> Stream[Stream tokens to client]

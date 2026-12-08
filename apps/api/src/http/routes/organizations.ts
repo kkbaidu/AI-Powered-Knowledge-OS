@@ -18,6 +18,7 @@ import {
 import { validate, type Validated } from "../middleware/validate.js";
 import { invitationsRouter } from "./invitations.js";
 import { membersRouter } from "./members.js";
+import { workspacesRouter } from "./workspaces.js";
 
 export interface OrganizationsRouterDeps {
   db: Database;
@@ -70,6 +71,7 @@ export function organizationsRouter({ db, auth }: OrganizationsRouterDeps): Rout
 
   router.use("/:organizationId/members", requireMembership(db), membersRouter(db));
   router.use("/:organizationId/invitations", requireMembership(db), invitationsRouter(db));
+  router.use("/:organizationId/workspaces", requireMembership(db), workspacesRouter(db));
 
   return router;
 }
