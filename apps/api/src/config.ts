@@ -18,6 +18,12 @@ const envSchema = z.object({
   MINIO_PORT: z.coerce.number().int().positive(),
   MINIO_HOST: z.string().default("localhost"),
 
+  // How many reverse proxies / load balancers sit in front of the API. Controls which
+  // X-Forwarded-For entry is believed as the client IP (rate limiting depends on it).
+  // 0 = none: the header is ignored, so clients cannot spoof their IP. Set it to the real
+  // hop count in production, otherwise every client appears to share the proxy's address.
+  TRUST_PROXY_HOPS: z.coerce.number().int().nonnegative().default(0),
+
   // No default on purpose: a built-in secret would be a known secret. HS256 needs a
   // key at least as long as the hash output (32 bytes) to be as strong as it claims.
   JWT_ACCESS_SECRET: z.string().min(32, "must be at least 32 characters"),
@@ -25,6 +31,10 @@ const envSchema = z.object({
   // (verified without a DB hit); refresh tokens are long because they are revocable.
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(15 * 60),
   REFRESH_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(30 * 24 * 60 * 60),
+  // After a refresh token is rotated, presenting the OLD one within this many seconds is
+  // treated as a benign race (two tabs, a retry) and rejected without revoking the
+  // session. Later than that it is treated as theft. 0 disables the grace period.
+  REFRESH_REUSE_GRACE_SECONDS: z.coerce.number().int().nonnegative().default(10),
 }).refine((e) => e.REFRESH_TOKEN_TTL_SECONDS > e.ACCESS_TOKEN_TTL_SECONDS, {
   path: ["REFRESH_TOKEN_TTL_SECONDS"],
   message: "must be longer than ACCESS_TOKEN_TTL_SECONDS",
@@ -53,6 +63,7 @@ export function parseConfig(env: NodeJS.ProcessEnv) {
     env: e.NODE_ENV,
     port: e.PORT,
     isProduction: e.NODE_ENV === "production",
+    trustProxyHops: e.TRUST_PROXY_HOPS,
 
     postgres: Object.freeze({
       host: e.POSTGRES_HOST,
@@ -78,6 +89,10 @@ export function parseConfig(env: NodeJS.ProcessEnv) {
       accessTokenSecret: e.JWT_ACCESS_SECRET,
       accessTokenTtlSeconds: e.ACCESS_TOKEN_TTL_SECONDS,
       refreshTokenTtlSeconds: e.REFRESH_TOKEN_TTL_SECONDS,
+      refreshReuseGraceSeconds: e.REFRESH_REUSE_GRACE_SECONDS,
+      // Secure cookies are only sent over HTTPS, so they are off outside production
+      // (local development runs on plain http://localhost).
+      secureCookies: e.NODE_ENV === "production",
     }),
   });
 }

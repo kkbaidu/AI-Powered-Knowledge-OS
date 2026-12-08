@@ -225,16 +225,27 @@ sequenceDiagram
     A-->>C: 401 Unauthorized
 
     C->>A: POST /auth/refresh (cookie: refresh_token)
-    A->>DB: hash token, look up session
-    alt token matches current hash
-        DB-->>A: session valid
-        A->>DB: rotate: store new hash, keep previous hash
-        A-->>C: new access_token + new refresh_token
-    else token matches a PREVIOUS (already-rotated) hash
-        DB-->>A: reuse detected
-        A->>DB: revoke entire session
-        A-->>C: 401 — force re-login
+    A->>DB: hash token, atomic UPDATE ... WHERE refresh_token_hash = hash<br/>AND NOT revoked AND not expired (rotate in one statement)
+    alt a row was updated (token was the current one)
+        DB-->>A: session with new hash, old hash moved to previous_token_hash
+        A-->>C: new access_token + new refresh_token (cookie re-issued)
+    else no row updated
+        A->>DB: find session by previous_token_hash
+        alt not found, or session revoked or expired
+            A-->>C: 401 INVALID_REFRESH_TOKEN (cookie cleared)
+        else rotated less than the grace period ago (two tabs, retry)
+            A-->>C: 401 REFRESH_TOKEN_ROTATED (session kept, retry with the new cookie)
+        else rotated longer ago: reuse, assume theft
+            A->>DB: revoke entire session
+            A-->>C: 401 REFRESH_TOKEN_REUSED (cookie cleared, force re-login)
+        end
     end
+
+    Note over C,A: Logout
+    C->>A: POST /auth/logout (cookie: refresh_token)
+    A->>DB: revoke the session whose current or previous hash matches
+    A-->>C: 204 (cookie cleared, even if the token was unknown)
+    Note over C,A: The access token already issued stays valid until it expires (stateless)
 ```
 
 ---
@@ -273,16 +284,16 @@ Every error response, from any stage, has the same shape:
 { "success": false, "error": { "code": "DOCUMENT_NOT_FOUND", "message": "Document does not exist", "details": [] } }
 ```
 
-`details` appears only for validation errors. Status codes: 401 `AUTH_ERROR`, 403 `PERMISSION_ERROR`, 404 `RESOURCE_NOT_FOUND` / `ROUTE_NOT_FOUND`, 409 `BUSINESS_RULE_ERROR`, 413 `PAYLOAD_TOO_LARGE`, 422 `VALIDATION_ERROR` / `MALFORMED_JSON`, 500 `INTERNAL_ERROR`, 502 `AI_PROVIDER_ERROR`.
+`details` appears only for validation errors. Status codes: 401 `AUTH_ERROR`, 403 `PERMISSION_ERROR`, 404 `RESOURCE_NOT_FOUND` / `ROUTE_NOT_FOUND`, 409 `BUSINESS_RULE_ERROR`, 413 `PAYLOAD_TOO_LARGE`, 429 `RATE_LIMITED` (with `Retry-After`), 422 `VALIDATION_ERROR` / `MALFORMED_JSON`, 500 `INTERNAL_ERROR`, 502 `AI_PROVIDER_ERROR`.
 
-### 4b. Planned: full chain once auth and RBAC land
+### 4b. Full chain: rate limiting and auth built, RBAC planned
 
 ```mermaid
 flowchart LR
     Req[Incoming Request] --> ReqId[Request ID]
     ReqId --> Log[Structured Logger]
-    Log --> RateLimit["Rate Limiter<br/>(planned)"]
-    RateLimit --> AuthMW["Auth Middleware<br/>verify JWT (planned)"]
+    Log --> RateLimit["Rate Limiter<br/>(Redis sliding window)"]
+    RateLimit --> AuthMW["Auth Middleware<br/>Bearer JWT, optional session check"]
     AuthMW --> OrgMW["Org Membership Check<br/>(planned)"]
     OrgMW --> WsMW["Workspace Permission Check<br/>(planned)"]
     WsMW --> Validate[Zod Validation]
@@ -295,9 +306,11 @@ flowchart LR
 
     classDef built fill:#e6f4ea,stroke:#2e7d32,color:#111;
     classDef planned fill:#fff8e1,stroke:#f9a825,stroke-dasharray: 4 3,color:#111;
-    class ReqId,Log,Validate,ErrorHandler,Repo,DB built;
-    class RateLimit,AuthMW,OrgMW,WsMW,Service,Controller planned;
+    class ReqId,Log,Validate,ErrorHandler,Repo,DB,RateLimit,AuthMW built;
+    class OrgMW,WsMW,Service,Controller planned;
 ```
+
+Today these are mounted per route, not globally. `/auth/register` and `/auth/login` run validation first (the per-account limit is keyed on the normalised email) and the rate limiter second, before any password hashing. Protected routes mount `requireAuth`, optionally with `checkSession` for instant revocation. A single global order comes when more modules exist.
 
 ---
 
