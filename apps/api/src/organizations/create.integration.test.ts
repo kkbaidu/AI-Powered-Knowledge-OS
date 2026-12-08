@@ -11,6 +11,7 @@ import { seedPermissions } from "../db/seed-permissions.js";
 import { DEFAULT_ROLES } from "../db/seed-data.js";
 import { assertDatabaseReady, unique } from "../test/integration.js";
 import { testAuthConfig } from "../test/auth.js";
+import { createMemoryStorage } from "../test/storage.js";
 import { noopRateLimiter } from "../test/rateLimiter.js";
 import { tenantFixtures } from "../test/tenants.js";
 import { createOrganization } from "./organizations.service.js";
@@ -18,7 +19,7 @@ import { createOrganization } from "./organizations.service.js";
 const pool = createPostgresPool(config.postgres);
 const db = createDb(pool);
 const redis = { ping: async () => "PONG", on: () => undefined } as unknown as Redis;
-const app = createApp({ auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: pool, redis });
+const app = createApp({ storage: createMemoryStorage(), auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: pool, redis });
 
 const { signedInUser, cleanup } = tenantFixtures(db);
 

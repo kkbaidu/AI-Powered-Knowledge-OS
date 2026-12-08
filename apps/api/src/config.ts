@@ -17,6 +17,7 @@ const envSchema = z.object({
   MINIO_ROOT_PASSWORD: z.string().min(1),
   MINIO_PORT: z.coerce.number().int().positive(),
   MINIO_HOST: z.string().default("localhost"),
+  MINIO_BUCKET: z.string().min(3).default("atlas-documents"),
 
   // How many reverse proxies / load balancers sit in front of the API. Controls which
   // X-Forwarded-For entry is believed as the client IP (rate limiting depends on it).
@@ -83,6 +84,7 @@ export function parseConfig(env: NodeJS.ProcessEnv) {
       port: e.MINIO_PORT,
       rootUser: e.MINIO_ROOT_USER,
       rootPassword: e.MINIO_ROOT_PASSWORD,
+      bucket: e.MINIO_BUCKET,
     }),
 
     auth: Object.freeze({

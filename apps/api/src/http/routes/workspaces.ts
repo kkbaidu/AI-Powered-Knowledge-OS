@@ -1,6 +1,6 @@
 import { Router, type Request } from "express";
 import { z } from "zod";
-import type { Database } from "../../db/client.js";
+import type { DocumentDeps } from "../../documents/documents.service.js";
 import {
   deleteWorkspaceMember,
   listWorkspaceMembers,
@@ -18,6 +18,7 @@ import { getAuth } from "../middleware/requireAuth.js";
 import { getMembership, requirePermission } from "../middleware/requireMembership.js";
 import { getViewer, getWorkspace, requireWorkspace } from "../middleware/requireWorkspace.js";
 import { validate, type Validated } from "../middleware/validate.js";
+import { documentsRouter } from "./documents.js";
 
 function targetUserId(req: Request): string {
   const id = z.uuid().safeParse(req.params.userId);
@@ -27,7 +28,7 @@ function targetUserId(req: Request): string {
 
 // Mounted at /organizations/:organizationId/workspaces, behind requireAuth and
 // requireMembership.
-export function workspacesRouter(db: Database): Router {
+export function workspacesRouter({ db, storage }: DocumentDeps): Router {
   const router = Router();
   const canManage = requirePermission("workspace.manage");
   router.use(requirePermission("workspace.read"));
@@ -80,6 +81,8 @@ export function workspacesRouter(db: Database): Router {
     req.log.info({ workspaceId: workspace.id, userId }, "Workspace member removed");
     res.status(204).end();
   });
+
+  router.use("/:workspaceId/documents", documentsRouter({ db, storage }));
 
   return router;
 }

@@ -69,7 +69,7 @@ jobs:
       - name: Unit tests
         run: pnpm --filter @atlas/api test
 
-  # Runs the real migrations and real queries against Postgres (with pgvector) and Redis.
+  # Runs the real migrations and real queries against Postgres (with pgvector), Redis and MinIO.
   # This is the only place that proves the schema, constraints, seed and health checks work.
   integration:
     name: Integration tests (Postgres + Redis)
@@ -96,6 +96,18 @@ jobs:
           - 6379:6379
         options: >-
           --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      minio:
+        image: bitnamilegacy/minio:latest
+        env:
+          MINIO_ROOT_USER: test
+          MINIO_ROOT_PASSWORD: testtesttest
+        ports:
+          - 9000:9000
+        options: >-
+          --health-cmd "mc ready local"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
