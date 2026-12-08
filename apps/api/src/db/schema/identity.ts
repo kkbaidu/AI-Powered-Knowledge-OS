@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  foreignKey,
   index,
   inet,
   pgEnum,
@@ -8,6 +9,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -125,7 +127,12 @@ export const roles = pgTable(
     isDefault: boolean("is_default").notNull().default(false),
     ...timestamps,
   },
-  (t) => [uniqueIndex("roles_org_name_uq").on(t.organizationId, t.name)],
+  (t) => [
+    uniqueIndex("roles_org_name_uq").on(t.organizationId, t.name),
+    // id is already unique; this pair exists only so organization_members can
+    // reference it (a foreign key target must be declared unique)
+    unique("roles_id_org_uq").on(t.id, t.organizationId),
+  ],
 );
 
 /* ───────────── role_permissions (many-to-many) ───────────── */
@@ -157,10 +164,8 @@ export const organizationMembers = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    // RESTRICT: a role cannot be deleted while members still hold it
-    roleId: uuid("role_id")
-      .notNull()
-      .references(() => roles.id, { onDelete: "restrict" }),
+    // foreign key declared below, together with organization_id
+    roleId: uuid("role_id").notNull(),
     status: memberStatus("status").notNull().default("active"),
     joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
     ...timestamps,
@@ -171,5 +176,13 @@ export const organizationMembers = pgTable(
     // "which orgs does this user belong to" (the unique index leads with org)
     index("org_members_user_id_idx").on(t.userId),
     index("org_members_role_id_idx").on(t.roleId),
+    // Tenant isolation: the role must belong to the SAME organization as the
+    // membership. A foreign key on role_id alone would accept any org's role.
+    // RESTRICT: a role cannot be deleted while members still hold it.
+    foreignKey({
+      name: "org_members_role_same_org_fk",
+      columns: [t.roleId, t.organizationId],
+      foreignColumns: [roles.id, roles.organizationId],
+    }).onDelete("restrict"),
   ],
 );
