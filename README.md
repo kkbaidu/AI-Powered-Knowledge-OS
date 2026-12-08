@@ -2,7 +2,7 @@
 
 A multi-tenant knowledge platform: upload documents, search them with hybrid retrieval, and chat with citations. Built as a learning project, so every non-obvious decision is written down as an ADR.
 
-**Status:** Foundation and authentication are done, and organizations have tenant isolation, permission checks, member management and invitations. Workspaces are next. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
+**Status:** Foundation and authentication are done, and organizations have tenant isolation, permission checks, member management, invitations and workspaces. Document upload is next. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
 
 ## Stack
 
@@ -46,10 +46,11 @@ curl localhost:4000/api/v1/health/ready       # Postgres and Redis reachable
 apps/api/src
   config.ts            Zod-validated environment, fails fast at boot
   app.ts, server.ts    Express wiring, graceful shutdown
-  http/middleware/     requestId, httpLogger, validate, rateLimit, requireAuth, requireMembership, notFound, errorHandler
-  http/routes/         health, auth, organizations, members, invitations
+  http/middleware/     requestId, httpLogger, validate, rateLimit, requireAuth, requireMembership, requireWorkspace, notFound, errorHandler
+  http/routes/         health, auth, organizations, members, invitations, workspaces
   auth/                passwords, tokens, sessions, auth service, rate limit policy
   organizations/       organizations, membership lookup, member management, invitations
+  workspaces/          workspaces and the rule for who can see them
   db/                  Drizzle schema, seed, per-org role provisioning
   infra/               Postgres pool, Redis client, rate limiter
   types/errors.ts      AppError hierarchy (standard error codes)
@@ -70,6 +71,7 @@ Decisions and the reasoning behind them:
 - [ADR-006 Authentication](docs/adr/006-authentication.md)
 - [ADR-007 Organizations and access control](docs/adr/007-organizations.md)
 - [ADR-008 Invitations](docs/adr/008-invitations.md)
+- [ADR-009 Workspaces](docs/adr/009-workspaces.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

@@ -16,7 +16,7 @@ import {
 
 // timestamptz everywhere: stored as a UTC instant, rendered per client timezone.
 // NOTE: $onUpdate is applied by Drizzle only; raw SQL updates bypass it.
-const timestamps = {
+export const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()
