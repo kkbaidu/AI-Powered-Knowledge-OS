@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, type SQL } from "drizzle-orm";
 import type { DbExecutor, Transaction } from "../db/client.js";
 import {
   organizationMembers,
@@ -52,21 +52,32 @@ export async function lockOrganization(
   return row ?? null;
 }
 
-export async function findRoleWithPermissions(
-  executor: DbExecutor,
-  organizationId: string,
-  name: string,
-): Promise<{ id: string; permissions: string[] } | null> {
+export interface RoleWithPermissions {
+  id: string;
+  name: string;
+  permissions: string[];
+}
+
+async function findRole(executor: DbExecutor, where: SQL | undefined): Promise<RoleWithPermissions | null> {
   const rows = await executor
-    .select({ id: roles.id, permission: permissions.name })
+    .select({ id: roles.id, name: roles.name, permission: permissions.name })
     .from(roles)
     .leftJoin(rolePermissions, eq(rolePermissions.roleId, roles.id))
     .leftJoin(permissions, eq(permissions.id, rolePermissions.permissionId))
-    .where(and(eq(roles.organizationId, organizationId), eq(roles.name, name)));
+    .where(where);
   const [first] = rows;
   if (!first) return null;
-  return { id: first.id, permissions: rows.flatMap((r) => (r.permission ? [r.permission] : [])) };
+  return {
+    id: first.id,
+    name: first.name,
+    permissions: rows.flatMap((r) => (r.permission ? [r.permission] : [])),
+  };
 }
+
+export const findRoleWithPermissions = (executor: DbExecutor, organizationId: string, name: string) =>
+  findRole(executor, and(eq(roles.organizationId, organizationId), eq(roles.name, name)));
+
+export const findRoleById = (executor: DbExecutor, id: string) => findRole(executor, eq(roles.id, id));
 
 export async function updateMemberRole(
   executor: DbExecutor,

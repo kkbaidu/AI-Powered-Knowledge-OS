@@ -12,7 +12,7 @@ export const PASSWORD_MAX_LENGTH = 128;
 // sees a trimmed lowercase email. The DB also enforces case-insensitive uniqueness
 // (lower(email) unique index); this keeps stored values consistent with that.
 // 254 is the maximum length of a valid email address (RFC 5321).
-const email = z.string().trim().toLowerCase().pipe(z.email().max(254));
+export const email = z.string().trim().toLowerCase().pipe(z.email().max(254));
 
 const password = z
   .string()
