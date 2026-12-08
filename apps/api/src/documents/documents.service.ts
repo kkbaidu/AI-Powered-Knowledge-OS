@@ -1,0 +1,94 @@
+import { createHash, randomUUID } from "node:crypto";
+import type { Database } from "../db/client.js";
+import type { FileStorage } from "../infra/storage.js";
+import { logger } from "../logger.js";
+import { BusinessRuleError, NotFoundError } from "../types/errors.js";
+import type { Workspace } from "../workspaces/workspaces.repository.js";
+import { deleteDocumentRow, insertDocumentIfNew, type Document } from "./documents.repository.js";
+import { detectMimeType } from "./fileTypes.js";
+
+export interface DocumentDeps {
+  db: Database;
+  storage: FileStorage;
+}
+
+export type PublicDocument = Pick<
+  Document,
+  "id" | "name" | "mimeType" | "sizeBytes" | "status" | "uploadedBy" | "createdAt"
+>;
+
+export function toPublicDocument(d: Document): PublicDocument {
+  return {
+    id: d.id,
+    name: d.name,
+    mimeType: d.mimeType,
+    sizeBytes: d.sizeBytes,
+    status: d.status,
+    uploadedBy: d.uploadedBy,
+    createdAt: d.createdAt,
+  };
+}
+
+export const documentNotFound = () => new NotFoundError("Document not found", "DOCUMENT_NOT_FOUND");
+
+// A leftover file is invisible and harmless, so failing to remove one is logged and never
+// turned into an error for the user.
+async function removeFile(storage: FileStorage, storageKey: string): Promise<void> {
+  try {
+    await storage.delete(storageKey);
+  } catch (err) {
+    logger.error({ err, storageKey }, "Orphaned file left in storage");
+  }
+}
+
+// File first, then the row. Postgres and S3 cannot share a transaction, so one of them can
+// be left behind if we crash in between. A file without a row is wasted space; a row
+// without a file would be a document that fails every time someone opens it.
+export async function uploadDocument(
+  { db, storage }: DocumentDeps,
+  workspace: Workspace,
+  userId: string,
+  file: { name: string; content: Buffer },
+): Promise<Document> {
+  const mimeType = detectMimeType(file.name, file.content);
+  const id = randomUUID();
+  const { id: workspaceId, organizationId } = workspace;
+  // Built only from ids we generated, so a file name can never steer where a file is stored.
+  const storageKey = `${organizationId}/${workspaceId}/${id}`;
+
+  await storage.put(storageKey, file.content, mimeType);
+
+  let document: Document | null;
+  try {
+    document = await insertDocumentIfNew(db, {
+      id,
+      organizationId,
+      workspaceId,
+      name: file.name,
+      mimeType,
+      sizeBytes: file.content.length,
+      checksum: createHash("sha256").update(file.content).digest("hex"),
+      storageKey,
+      uploadedBy: userId,
+    });
+  } catch (err) {
+    await removeFile(storage, storageKey);
+    throw err;
+  }
+  if (!document) {
+    await removeFile(storage, storageKey);
+    throw new BusinessRuleError("This file is already in the workspace", "DOCUMENT_ALREADY_EXISTS");
+  }
+  return document;
+}
+
+// Row first, for the same reason: the document disappears for users before its file does.
+export async function deleteDocument(
+  { db, storage }: DocumentDeps,
+  workspaceId: string,
+  id: string,
+): Promise<void> {
+  const deleted = await deleteDocumentRow(db, workspaceId, id);
+  if (!deleted) throw documentNotFound();
+  await removeFile(storage, deleted.storageKey);
+}

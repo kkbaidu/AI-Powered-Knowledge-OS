@@ -47,7 +47,7 @@ flowchart TB
 
 ## 2. Data Model — ER Diagram
 
-### 2a. Implemented: identity and workspace domains (migrations `0000`–`0004`)
+### 2a. Implemented: identity, workspaces and documents (migrations `0000`–`0005`)
 
 Source of truth: `apps/api/src/db/schema/`. Table names are plural (`user` is a reserved word in Postgres). Relationship labels show the foreign key's `ON DELETE` behavior.
 
@@ -64,6 +64,8 @@ erDiagram
     users ||--o{ organization_invitations : "sends (CASCADE)"
     organizations ||--o{ workspaces : "owns (CASCADE)"
     workspaces ||--o{ workspace_members : "has (CASCADE)"
+    workspaces ||--o{ documents : "contains (CASCADE)"
+    users ||--o{ documents : "uploads (SET NULL)"
     organization_members ||--o{ workspace_members : "added as (CASCADE)"
     roles ||--o{ role_permissions : "grants (CASCADE)"
     permissions ||--o{ role_permissions : "granted via (CASCADE)"
@@ -142,6 +144,20 @@ erDiagram
         timestamptz created_at
         timestamptz updated_at
     }
+    documents {
+        uuid id PK
+        uuid organization_id FK
+        uuid workspace_id FK
+        text name "original file name"
+        text mime_type "decided by the server"
+        integer size_bytes
+        text checksum "SHA-256, unique per workspace"
+        text storage_key "generated ids only"
+        document_status status "uploaded | processing | ready | failed"
+        uuid uploaded_by FK
+        timestamptz created_at
+        timestamptz updated_at
+    }
     workspace_members {
         uuid workspace_id PK, FK
         uuid user_id PK, FK "with organization_id: an organization membership"
@@ -171,8 +187,7 @@ Constraints and indexes not visible in the diagram:
 
 ```mermaid
 erDiagram
-    workspaces ||--o{ DOCUMENT : contains
-    DOCUMENT ||--o{ DOCUMENT_VERSION : has
+    documents ||--o{ DOCUMENT_VERSION : has
     DOCUMENT_VERSION ||--o{ CHUNK : split_into
     CHUNK ||--o| EMBEDDING : has
     workspaces ||--o{ CONVERSATION : has
@@ -180,13 +195,6 @@ erDiagram
     MESSAGE ||--o{ CITATION : cites
     CITATION }o--|| CHUNK : references
 
-    DOCUMENT {
-        uuid id PK
-        uuid workspace_id FK
-        string title
-        string status
-        uuid owner_id FK
-    }
     DOCUMENT_VERSION {
         uuid id PK
         uuid document_id FK
@@ -343,11 +351,13 @@ Today these are mounted per route, not globally. `/auth/register` and `/auth/log
 
 ## 5. Document Ingestion Pipeline
 
+Upload is built (ADR-010); everything from the job queue on is planned.
+
 ```mermaid
 flowchart TD
-    Upload[User requests upload] --> SignedUrl[API issues signed S3 URL]
-    SignedUrl --> DirectUpload[Browser uploads directly to S3]
-    DirectUpload --> DBRecord[API creates Document row<br/>status = UPLOADING]
+    Upload[User uploads a file] --> Check[API checks access, size and content]
+    Check --> StoreFile[API stores the file in S3]
+    StoreFile --> DBRecord[API creates document row<br/>status = uploaded]
     DBRecord --> Enqueue[Enqueue DocumentUploaded job]
     Enqueue --> Worker[BullMQ Worker picks up job]
 

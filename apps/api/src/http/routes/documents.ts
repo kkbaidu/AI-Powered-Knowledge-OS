@@ -1,0 +1,101 @@
+import { pipeline } from "node:stream/promises";
+import express, { Router, type Request } from "express";
+import { z } from "zod";
+import { findDocument, listDocuments, type Document } from "../../documents/documents.repository.js";
+import {
+  deleteDocument,
+  documentNotFound,
+  toPublicDocument,
+  uploadDocument,
+  type DocumentDeps,
+} from "../../documents/documents.service.js";
+import { parseFileName } from "../../documents/fileTypes.js";
+import { BusinessRuleError, ValidationError } from "../../types/errors.js";
+import { getAuth } from "../middleware/requireAuth.js";
+import { requirePermission } from "../middleware/requireMembership.js";
+import { getWorkspace } from "../middleware/requireWorkspace.js";
+
+export const MAX_FILE_SIZE = "20mb";
+
+function documentId(req: Request): string {
+  const id = z.uuid().safeParse(req.params.documentId);
+  if (!id.success) throw documentNotFound();
+  return id.data;
+}
+
+// Mounted at .../workspaces/:workspaceId/documents, behind requireWorkspace.
+export function documentsRouter(deps: DocumentDeps): Router {
+  const { db, storage } = deps;
+  const router = Router();
+  router.use(requirePermission("document.read"));
+
+  async function loadDocument(req: Request, workspaceId: string): Promise<Document> {
+    const document = await findDocument(db, workspaceId, documentId(req));
+    if (!document) throw documentNotFound();
+    return document;
+  }
+
+  // The request body is the file itself. It is read into memory only after every access
+  // check has passed, so nobody without permission can make the server buffer 20 MB.
+  router.post(
+    "/",
+    requirePermission("document.create"),
+    (req, res, next) => {
+      if (getWorkspace(res).archivedAt) {
+        throw new BusinessRuleError("This workspace is archived", "WORKSPACE_ARCHIVED");
+      }
+      res.locals.fileName = parseFileName(req.get("x-file-name"));
+      next();
+    },
+    express.raw({ type: () => true, limit: MAX_FILE_SIZE }),
+    async (req, res) => {
+      const content: unknown = req.body;
+      // Not a Buffer: there was no body, or it was sent as application/json and parsed.
+      if (!Buffer.isBuffer(content) || content.length === 0) {
+        throw new ValidationError(
+          "Send the file as the request body, with Content-Type application/octet-stream",
+          undefined,
+          "FILE_MISSING",
+        );
+      }
+      const document = await uploadDocument(deps, getWorkspace(res), getAuth(res).userId, {
+        name: res.locals.fileName as string,
+        content,
+      });
+      req.log.info({ documentId: document.id, sizeBytes: document.sizeBytes }, "Document uploaded");
+      res.status(201).json({ success: true, data: { document: toPublicDocument(document) } });
+    },
+  );
+
+  router.get("/", async (_req, res) => {
+    const documents = await listDocuments(db, getWorkspace(res).id);
+    res.status(200).json({ success: true, data: { documents: documents.map(toPublicDocument) } });
+  });
+
+  router.get("/:documentId", async (req, res) => {
+    const document = await loadDocument(req, getWorkspace(res).id);
+    res.status(200).json({ success: true, data: { document: toPublicDocument(document) } });
+  });
+
+  router.get("/:documentId/content", async (req, res) => {
+    const document = await loadDocument(req, getWorkspace(res).id);
+    const file = await storage.get(document.storageKey);
+    res.attachment(document.name); // download, never render: uploads are untrusted
+    res.set({
+      "Content-Type": document.mimeType,
+      "Content-Length": String(document.sizeBytes),
+      "X-Content-Type-Options": "nosniff", // the browser must not guess another type
+      "Cache-Control": "private, no-store",
+    });
+    await pipeline(file, res);
+  });
+
+  router.delete("/:documentId", requirePermission("document.delete"), async (req, res) => {
+    const id = documentId(req);
+    await deleteDocument(deps, getWorkspace(res).id, id);
+    req.log.info({ documentId: id }, "Document deleted");
+    res.status(204).end();
+  });
+
+  return router;
+}
