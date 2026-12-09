@@ -6,7 +6,7 @@ export const GEMINI_CHAT_MODEL = "gemini-3.5-flash-lite";
 const API_URL = "https://generativelanguage.googleapis.com/v1beta";
 
 export class ChatModelError extends Error {
-  constructor(readonly reason: "unavailable" | "rate_limited" | "blocked" | "bad_response", detail: string) {
+  constructor(readonly reason: "unavailable" | "rate_limited" | "blocked" | "incomplete" | "bad_response", detail: string) {
     super(`Gemini chat failed (${reason}): ${detail.slice(0, 200)}`);
     this.name = "ChatModelError";
   }
@@ -17,6 +17,7 @@ const streamEvent = z.object({
     .array(
       z.object({
         content: z.object({ parts: z.array(z.object({ text: z.string().optional(), thought: z.boolean().optional() })) }).optional(),
+        finishReason: z.string().optional(),
       }),
     )
     .optional(),
@@ -74,6 +75,7 @@ export function createGeminiChat({
       }
 
       let usage: ChatEvent | undefined;
+      let finishReason: string | undefined;
       for await (const data of serverSentEvents(res.body)) {
         let event;
         try {
@@ -87,6 +89,7 @@ export function createGeminiChat({
           .map((part) => part.text ?? "")
           .join("");
         if (text) yield { type: "text", text };
+        finishReason = event.candidates?.[0]?.finishReason ?? finishReason;
         if (event.usageMetadata) {
           const u = event.usageMetadata;
           usage = {
@@ -95,6 +98,12 @@ export function createGeminiChat({
             outputTokens: (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0),
           };
         }
+      }
+      // Only STOP means the answer is whole. Without this check a dropped connection, the
+      // output limit or a safety filter would leave half an answer saved as complete.
+      if (!finishReason) throw new ChatModelError("incomplete", "the stream ended without a finish reason");
+      if (finishReason !== "STOP") {
+        throw new ChatModelError(finishReason === "MAX_TOKENS" ? "incomplete" : "blocked", finishReason);
       }
       if (usage) yield usage; // the last event has the totals
     },

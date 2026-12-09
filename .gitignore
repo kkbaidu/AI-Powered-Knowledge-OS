@@ -13,3 +13,4 @@ coverage/
 # Redis local dump and Office lock files
 dump.rdb
 ~$*
+.eval-cache/

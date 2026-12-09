@@ -38,8 +38,8 @@ CI section and "which database does it use" found the Stack section, by meaning 
 "ADR-006" was found both ways. About 450 ms per search, nearly all of it Gemini.
 
 ## Known limitations
-- Vector search always returns the nearest chunks, even unrelated ones. A distance cutoff
-  needs measurements: that is the retrieval evaluation step.
+- Vector search always returns the nearest chunks, even unrelated ones. ADR-015 measured a
+  distance cutoff and decided against one for now.
 - Duplicate content in several workspaces shows up several times.
 - No pagination, highlighting or reranking.
 
