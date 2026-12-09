@@ -1,7 +1,9 @@
 import { Router } from "express";
 import type { Config } from "../../config.js";
 import type { Database } from "../../db/client.js";
+import type { EmbeddingProvider } from "../../ai/embeddings.js";
 import type { DocumentQueue } from "../../infra/documentQueue.js";
+import type { RateLimiter } from "../../infra/rateLimiter.js";
 import type { FileStorage } from "../../infra/storage.js";
 import {
   findOrganizationById,
@@ -20,6 +22,7 @@ import {
 import { validate, type Validated } from "../middleware/validate.js";
 import { invitationsRouter } from "./invitations.js";
 import { membersRouter } from "./members.js";
+import { searchRouter } from "./search.js";
 import { workspacesRouter } from "./workspaces.js";
 
 export interface OrganizationsRouterDeps {
@@ -27,9 +30,12 @@ export interface OrganizationsRouterDeps {
   auth: Config["auth"];
   storage: FileStorage;
   documentQueue: DocumentQueue;
+  rateLimiter: RateLimiter;
+  embedder?: EmbeddingProvider;
 }
 
-export function organizationsRouter({ db, auth, storage, documentQueue }: OrganizationsRouterDeps): Router {
+export function organizationsRouter(deps: OrganizationsRouterDeps): Router {
+  const { db, auth, storage, documentQueue, rateLimiter, embedder } = deps;
   const router = Router();
 
   // Every route here touches tenant data, so all of them use the session-checked mode: a
@@ -76,6 +82,11 @@ export function organizationsRouter({ db, auth, storage, documentQueue }: Organi
   router.use("/:organizationId/members", requireMembership(db), membersRouter(db));
   router.use("/:organizationId/invitations", requireMembership(db), invitationsRouter(db));
   router.use("/:organizationId/workspaces", requireMembership(db), workspacesRouter({ db, storage, documentQueue }));
+  router.use(
+    "/:organizationId/search",
+    requireMembership(db),
+    searchRouter({ db, rateLimiter, ...(embedder ? { embedder } : {}) }),
+  );
 
   return router;
 }
