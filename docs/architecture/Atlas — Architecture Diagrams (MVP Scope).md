@@ -47,7 +47,7 @@ flowchart TB
 
 ## 2. Data Model — ER Diagram
 
-### 2a. Implemented: identity, workspaces and documents (migrations `0000`–`0005`)
+### 2a. Implemented: identity, workspaces and documents (migrations `0000`–`0006`)
 
 Source of truth: `apps/api/src/db/schema/`. Table names are plural (`user` is a reserved word in Postgres). Relationship labels show the foreign key's `ON DELETE` behavior.
 
@@ -66,6 +66,7 @@ erDiagram
     workspaces ||--o{ workspace_members : "has (CASCADE)"
     workspaces ||--o{ documents : "contains (CASCADE)"
     users ||--o{ documents : "uploads (SET NULL)"
+    documents ||--o{ document_chunks : "split into (CASCADE)"
     organization_members ||--o{ workspace_members : "added as (CASCADE)"
     roles ||--o{ role_permissions : "grants (CASCADE)"
     permissions ||--o{ role_permissions : "granted via (CASCADE)"
@@ -154,9 +155,22 @@ erDiagram
         text checksum "SHA-256, unique per workspace"
         text storage_key "generated ids only"
         document_status status "uploaded | processing | ready | failed"
+        document_failure_reason failure_reason "null unless failed"
+        integer processing_attempts
         uuid uploaded_by FK
         timestamptz created_at
         timestamptz updated_at
+    }
+    document_chunks {
+        uuid id PK
+        uuid document_id FK "with workspace_id and organization_id"
+        uuid workspace_id FK
+        uuid organization_id FK
+        integer position "unique per document"
+        text content
+        text section "heading path, or null"
+        integer page "PDFs only"
+        timestamptz created_at
     }
     workspace_members {
         uuid workspace_id PK, FK
@@ -187,27 +201,12 @@ Constraints and indexes not visible in the diagram:
 
 ```mermaid
 erDiagram
-    documents ||--o{ DOCUMENT_VERSION : has
-    DOCUMENT_VERSION ||--o{ CHUNK : split_into
-    CHUNK ||--o| EMBEDDING : has
+    document_chunks ||--o| EMBEDDING : has
     workspaces ||--o{ CONVERSATION : has
     CONVERSATION ||--o{ MESSAGE : contains
     MESSAGE ||--o{ CITATION : cites
-    CITATION }o--|| CHUNK : references
+    CITATION }o--|| document_chunks : references
 
-    DOCUMENT_VERSION {
-        uuid id PK
-        uuid document_id FK
-        int version_number
-        string file_key
-    }
-    CHUNK {
-        uuid id PK
-        uuid document_version_id FK
-        text content
-        int position
-        int token_count
-    }
     EMBEDDING {
         uuid id PK
         uuid chunk_id FK
@@ -351,28 +350,30 @@ Today these are mounted per route, not globally. `/auth/register` and `/auth/log
 
 ## 5. Document Ingestion Pipeline
 
-Upload is built (ADR-010); everything from the job queue on is planned.
+Built up to storing chunks (ADR-010, ADR-011). Embeddings, the search index and notifications are planned; until then a document is `ready` once its chunks are stored.
 
 ```mermaid
 flowchart TD
     Upload[User uploads a file] --> Check[API checks access, size and content]
     Check --> StoreFile[API stores the file in S3]
     StoreFile --> DBRecord[API creates document row<br/>status = uploaded]
-    DBRecord --> Enqueue[Enqueue DocumentUploaded job]
+    DBRecord --> Enqueue[Add job to the queue]
+    Sweep[Every minute: find unfinished documents] -.lost job.-> Enqueue
     Enqueue --> Worker[BullMQ Worker picks up job]
 
-    Worker --> Extract[Extract text<br/>status = PROCESSING]
+    Worker --> Extract[Extract text in a separate process<br/>status = processing]
     Extract --> Clean[Clean / normalize text]
-    Clean --> Chunk[Semantic chunking]
-    Chunk --> Embed[Generate embeddings via Gemini]
+    Clean --> Chunk[Split by heading, paragraph, sentence]
+    Chunk --> Embed["Generate embeddings via Gemini (planned)"]
     Embed --> Store[Store chunks + vectors in Postgres]
-    Store --> Index[Update search index]
-    Index --> Ready[status = READY]
-    Ready --> Notify[Notify user via WebSocket/poll]
+    Store --> Index["Update search index (planned)"]
+    Index --> Ready[status = ready]
+    Ready --> Notify["Notify user (planned; poll for now)"]
 
-    Extract -.failure.-> Retry{Retry count < 3?}
-    Retry -->|yes| Extract
-    Retry -->|no| Failed[status = FAILED]
+    Extract -.file cannot be read.-> Failed[status = failed]
+    Extract -.temporary problem.-> Retry{Fewer than 4 attempts?}
+    Retry -->|yes, after 10 s, 1 min, 10 min| Extract
+    Retry -->|no| Failed
 ```
 
 ---

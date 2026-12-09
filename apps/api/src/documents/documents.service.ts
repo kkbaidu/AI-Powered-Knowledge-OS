@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Database } from "../db/client.js";
+import type { DocumentQueue } from "../infra/documentQueue.js";
 import type { FileStorage } from "../infra/storage.js";
 import { logger } from "../logger.js";
 import { BusinessRuleError, NotFoundError } from "../types/errors.js";
@@ -10,11 +11,12 @@ import { detectMimeType } from "./fileTypes.js";
 export interface DocumentDeps {
   db: Database;
   storage: FileStorage;
+  documentQueue: DocumentQueue;
 }
 
 export type PublicDocument = Pick<
   Document,
-  "id" | "name" | "mimeType" | "sizeBytes" | "status" | "uploadedBy" | "createdAt"
+  "id" | "name" | "mimeType" | "sizeBytes" | "status" | "failureReason" | "uploadedBy" | "createdAt"
 >;
 
 export function toPublicDocument(d: Document): PublicDocument {
@@ -24,6 +26,7 @@ export function toPublicDocument(d: Document): PublicDocument {
     mimeType: d.mimeType,
     sizeBytes: d.sizeBytes,
     status: d.status,
+    failureReason: d.failureReason,
     uploadedBy: d.uploadedBy,
     createdAt: d.createdAt,
   };
@@ -45,7 +48,7 @@ async function removeFile(storage: FileStorage, storageKey: string): Promise<voi
 // be left behind if we crash in between. A file without a row is wasted space; a row
 // without a file would be a document that fails every time someone opens it.
 export async function uploadDocument(
-  { db, storage }: DocumentDeps,
+  { db, storage, documentQueue }: DocumentDeps,
   workspace: Workspace,
   userId: string,
   file: { name: string; content: Buffer },
@@ -79,12 +82,18 @@ export async function uploadDocument(
     await removeFile(storage, storageKey);
     throw new BusinessRuleError("This file is already in the workspace", "DOCUMENT_ALREADY_EXISTS");
   }
+
+  // Not awaited: the upload has succeeded whether or not Redis is up. If this fails, the
+  // worker's sweep finds the row, which still says `uploaded` (see ingestion/sweep.ts).
+  documentQueue.add(id).catch((err: unknown) => {
+    logger.error({ err, documentId: id }, "Could not queue document; the sweep will pick it up");
+  });
   return document;
 }
 
 // Row first, for the same reason: the document disappears for users before its file does.
 export async function deleteDocument(
-  { db, storage }: DocumentDeps,
+  { db, storage }: Pick<DocumentDeps, "db" | "storage">,
   workspaceId: string,
   id: string,
 ): Promise<void> {

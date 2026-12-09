@@ -2,11 +2,11 @@
 
 A multi-tenant knowledge platform: upload documents, search them with hybrid retrieval, and chat with citations. Built as a learning project, so every non-obvious decision is written down as an ADR.
 
-**Status:** Foundation and authentication are done, and organizations have tenant isolation, permission checks, member management, invitations, workspaces and document upload. Text extraction is next. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
+**Status:** Foundation and authentication are done, and organizations have tenant isolation, permission checks, member management, invitations, workspaces and document upload. A background worker extracts each document's text and splits it into chunks. Embeddings and search are next. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
 
 ## Stack
 
-Node 22 · TypeScript · Express 5 · PostgreSQL 16 + pgvector · Drizzle ORM · Redis · Zod · pino · Vitest · pnpm workspaces · GitHub Actions
+Node 22 · TypeScript · Express 5 · PostgreSQL 16 + pgvector · Drizzle ORM · Redis + BullMQ · MinIO (S3) · Zod · pino · Vitest · pnpm workspaces · GitHub Actions
 
 ## Quick start
 
@@ -19,7 +19,7 @@ docker compose up -d postgres redis minio
 pnpm --filter @atlas/api db:migrate           # creates the schema and enables pgvector
 pnpm --filter @atlas/api db:seed              # seeds the permission catalogue (idempotent)
 pnpm --filter @atlas/api storage:init         # creates the document bucket (safe to repeat)
-pnpm dev                                      # API on http://localhost:4000
+pnpm dev                                      # API on http://localhost:4000, and the worker
 ```
 
 Check it is up:
@@ -33,7 +33,8 @@ curl localhost:4000/api/v1/health/ready       # Postgres and Redis reachable
 
 | Script | What it does |
 |---|---|
-| `dev` | API with hot reload |
+| `dev` / `dev:worker` | API / background worker with hot reload (`pnpm dev` at the root runs both) |
+| `start` / `start:worker` | run the built API / worker |
 | `lint` / `typecheck` / `build` | static checks (typecheck includes test files) |
 | `test` | unit tests, no services needed |
 | `test:integration` | tests against real Postgres, Redis and MinIO (needs the Quick start steps above) |
@@ -48,14 +49,16 @@ curl localhost:4000/api/v1/health/ready       # Postgres and Redis reachable
 apps/api/src
   config.ts            Zod-validated environment, fails fast at boot
   app.ts, server.ts    Express wiring, graceful shutdown
+  worker.ts            second process: document processing
   http/middleware/     requestId, httpLogger, validate, rateLimit, requireAuth, requireMembership, requireWorkspace, notFound, errorHandler
   http/routes/         health, auth, organizations, members, invitations, workspaces, documents
   auth/                passwords, tokens, sessions, auth service, rate limit policy
   organizations/       organizations, membership lookup, member management, invitations
   workspaces/          workspaces and the rule for who can see them
   documents/           upload, file type checks, download, delete
+  ingestion/           text extraction, chunking, retries, sweep for lost jobs
   db/                  Drizzle schema, seed, per-org role provisioning
-  infra/               Postgres pool, Redis client, rate limiter, file storage (S3)
+  infra/               Postgres pool, Redis client, rate limiter, file storage (S3), document queue
   types/errors.ts      AppError hierarchy (standard error codes)
 apps/api/drizzle/      generated SQL migrations (committed)
 docs/adr/              architecture decision records
@@ -76,6 +79,7 @@ Decisions and the reasoning behind them:
 - [ADR-008 Invitations](docs/adr/008-invitations.md)
 - [ADR-009 Workspaces](docs/adr/009-workspaces.md)
 - [ADR-010 Document upload and storage](docs/adr/010-document-upload.md)
+- [ADR-011 Document processing](docs/adr/011-document-processing.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

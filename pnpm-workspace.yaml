@@ -4,3 +4,4 @@ packages:
   - "packages/*"
 allowBuilds:
   esbuild: false
+  msgpackr-extract: false # optional speed-up for BullMQ, which works without it

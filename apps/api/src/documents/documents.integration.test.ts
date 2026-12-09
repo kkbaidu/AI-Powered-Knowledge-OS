@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import type { Redis } from "ioredis";
 import { config } from "../config.js";
 import { createApp } from "../app.js";
+import type { DocumentQueue } from "../infra/documentQueue.js";
 import { createPostgresPool } from "../infra/postgres.js";
 import { createDb } from "../db/client.js";
 import { documents, workspaces } from "../db/schema/index.js";
@@ -20,7 +21,8 @@ const pool = createPostgresPool(config.postgres);
 const db = createDb(pool);
 const redis = { ping: async () => "PONG", on: () => undefined } as unknown as Redis;
 const storage = createMemoryStorage();
-const app = createApp({ auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: pool, redis, storage });
+const documentQueue = { add: vi.fn<DocumentQueue["add"]>(async () => undefined) };
+const app = createApp({ documentQueue, auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: pool, redis, storage });
 const { orgOwnedByNewUser, addMember, cleanup } = tenantFixtures(db);
 
 async function setup(visibility: "organization" | "private" = "organization") {
@@ -63,9 +65,11 @@ describe("uploading", () => {
       mimeType: "text/plain",
       sizeBytes: 6,
       status: "uploaded",
+      failureReason: null,
       uploadedBy: owner.userId,
       createdAt: expect.any(String),
     });
+    expect(documentQueue.add).toHaveBeenCalledWith(doc.id);
     expect(filesIn(workspace.id)).toEqual([`${orgId}/${workspace.id}/${doc.id}`]);
 
     expect((await get(owner.token, base)).body.data.documents).toEqual([doc]);
@@ -137,11 +141,23 @@ describe("when one of the two stores fails", () => {
     expect((await get(owner.token, base)).body.data.documents).toEqual([]);
   });
 
+  it("accepts the upload even if the queue is down", async () => {
+    const { owner, base } = await setup();
+    documentQueue.add.mockRejectedValueOnce(new Error("redis down"));
+    expect((await upload(owner.token, base)).status).toBe(201);
+  });
+
+  it("does not wait for a queue that hangs", async () => {
+    const { owner, base } = await setup();
+    documentQueue.add.mockReturnValueOnce(new Promise(() => undefined));
+    expect((await upload(owner.token, base)).status).toBe(201);
+  });
+
   it("removes the file again if the record cannot be saved", async () => {
     const { workspace } = await setup();
     const nobody = crypto.randomUUID(); // violates the uploaded_by foreign key
     const code = await expectPgError(() =>
-      uploadDocument({ db, storage }, workspace, nobody, { name: "a.txt", content: Buffer.from("x") }),
+      uploadDocument({ db, storage, documentQueue }, workspace, nobody, { name: "a.txt", content: Buffer.from("x") }),
     );
     expect(code).toBe("23503");
     expect(filesIn(workspace.id)).toEqual([]);

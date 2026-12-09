@@ -28,7 +28,8 @@ function targetUserId(req: Request): string {
 
 // Mounted at /organizations/:organizationId/workspaces, behind requireAuth and
 // requireMembership.
-export function workspacesRouter({ db, storage }: DocumentDeps): Router {
+export function workspacesRouter(deps: DocumentDeps): Router {
+  const { db } = deps;
   const router = Router();
   const canManage = requirePermission("workspace.manage");
   router.use(requirePermission("workspace.read"));
@@ -82,7 +83,7 @@ export function workspacesRouter({ db, storage }: DocumentDeps): Router {
     res.status(204).end();
   });
 
-  router.use("/:workspaceId/documents", documentsRouter({ db, storage }));
+  router.use("/:workspaceId/documents", documentsRouter(deps));
 
   return router;
 }

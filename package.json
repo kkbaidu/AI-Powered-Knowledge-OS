@@ -5,7 +5,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "dev": "pnpm --parallel --filter './apps/*' dev",
+    "dev": "pnpm --parallel --filter './apps/*' run '/^dev/'",
     "build": "pnpm --recursive --filter './apps/*' build",
     "lint": "pnpm --recursive lint",
     "test": "pnpm --recursive test"

@@ -1,9 +1,29 @@
-import { foreignKey, index, integer, pgEnum, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import {
+  foreignKey,
+  index,
+  integer,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { timestamps, users } from "./identity.js";
 import { workspaces } from "./workspaces.js";
 
 // uploaded: stored, waiting for processing. The rest are set by the ingestion worker.
 export const documentStatus = pgEnum("document_status", ["uploaded", "processing", "ready", "failed"]);
+
+// Why processing gave up. A code, not an error message: messages can contain internals.
+export const documentFailureReason = pgEnum("document_failure_reason", [
+  "unreadable_file", // corrupt, password-protected, or not really this type
+  "no_text", // nothing to extract, e.g. a scanned PDF
+  "too_much_text",
+  "processing_error", // kept failing for another reason
+]);
 
 /* ───────────── documents ───────────── */
 export const documents = pgTable(
@@ -21,6 +41,10 @@ export const documents = pgTable(
     checksum: text("checksum").notNull(),
     storageKey: text("storage_key").notNull(),
     status: documentStatus("status").notNull().default("uploaded"),
+    failureReason: documentFailureReason("failure_reason"),
+    // Counts every start, including ones where the worker crashed. Also identifies an
+    // attempt, so a worker that has been replaced cannot save its result.
+    processingAttempts: integer("processing_attempts").notNull().default(0),
     // SET NULL: the document outlives the person who uploaded it
     uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
     ...timestamps,
@@ -30,10 +54,41 @@ export const documents = pgTable(
     // Also serves "list this workspace's documents".
     uniqueIndex("documents_workspace_checksum_uq").on(t.workspaceId, t.checksum),
     index("documents_uploaded_by_idx").on(t.uploadedBy),
+    // for the sweep that finds unfinished documents; finished ones are not in it
+    index("documents_unfinished_idx").on(t.updatedAt).where(sql`${t.status} in ('uploaded', 'processing')`),
+    // target for composite foreign keys (see roles_id_org_uq)
+    unique("documents_id_workspace_org_uq").on(t.id, t.workspaceId, t.organizationId),
     foreignKey({
       name: "documents_workspace_same_org_fk",
       columns: [t.workspaceId, t.organizationId],
       foreignColumns: [workspaces.id, workspaces.organizationId],
+    }).onDelete("cascade"),
+  ],
+);
+
+/* ───────────── document_chunks ───────────── */
+// The pieces of text that search finds and the AI reads and cites.
+export const documentChunks = pgTable(
+  "document_chunks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    documentId: uuid("document_id").notNull(),
+    // Repeated from the document so search can filter by workspace without a join.
+    workspaceId: uuid("workspace_id").notNull(),
+    organizationId: uuid("organization_id").notNull(),
+    position: integer("position").notNull(), // 0, 1, 2... within the document
+    content: text("content").notNull(),
+    section: text("section"), // "Authentication > OAuth"; null when there are no headings
+    page: integer("page"), // where the chunk starts; only PDFs have pages
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("document_chunks_document_position_uq").on(t.documentId, t.position),
+    index("document_chunks_workspace_id_idx").on(t.workspaceId),
+    foreignKey({
+      name: "document_chunks_document_same_workspace_fk",
+      columns: [t.documentId, t.workspaceId, t.organizationId],
+      foreignColumns: [documents.id, documents.workspaceId, documents.organizationId],
     }).onDelete("cascade"),
   ],
 );

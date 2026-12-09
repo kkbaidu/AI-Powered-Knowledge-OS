@@ -10,6 +10,7 @@ import { organizationMembers, permissions, rolePermissions, roles } from "../db/
 import { seedPermissions } from "../db/seed-permissions.js";
 import { assertDatabaseReady } from "../test/integration.js";
 import { testAuthConfig } from "../test/auth.js";
+import { noopDocumentQueue } from "../test/documentQueue.js";
 import { createMemoryStorage } from "../test/storage.js";
 import { noopRateLimiter } from "../test/rateLimiter.js";
 import { tenantFixtures } from "../test/tenants.js";
@@ -17,7 +18,7 @@ import { tenantFixtures } from "../test/tenants.js";
 const pool = createPostgresPool(config.postgres);
 const db = createDb(pool);
 const redis = { ping: async () => "PONG", on: () => undefined } as unknown as Redis;
-const app = createApp({ storage: createMemoryStorage(), auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: pool, redis });
+const app = createApp({ storage: createMemoryStorage(), documentQueue: noopDocumentQueue, auth: testAuthConfig, rateLimiter: noopRateLimiter, pgPool: pool, redis });
 const { signedInUser, orgOwnedByNewUser, addMember, cleanup } = tenantFixtures(db);
 
 const url = (orgId: string, userId = "") => `/api/v1/organizations/${orgId}/members/${userId}`;
