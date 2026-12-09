@@ -19,6 +19,35 @@ describe("markdown", () => {
     ]);
   });
 
+  it("uses a bold lead-in as a subheading of the current section", () => {
+    const text = "# ADR\n## Decisions\n**Request IDs.** Run first.\n\n**Health.**\n- live\n- ready\n\n**Status:** done\n## Notes\nq";
+    expect(parseMarkdown(text)).toEqual([
+      { text: "Request IDs", section: "ADR > Decisions > Request IDs" },
+      { text: "Run first.", section: "ADR > Decisions > Request IDs" },
+      { text: "Health", section: "ADR > Decisions > Health" },
+      { text: "- live\n- ready", section: "ADR > Decisions > Health" },
+      { text: "Status", section: "ADR > Decisions > Status" },
+      { text: "done", section: "ADR > Decisions > Status" },
+      { text: "Notes", section: "ADR > Notes" }, // a real heading ends the lead-in's section
+      { text: "q", section: "ADR > Notes" },
+    ]);
+    expect(parseMarkdown("**Config.** x")).toEqual([
+      { text: "Config", section: "Config" },
+      { text: "x", section: "Config" },
+    ]);
+  });
+
+  it("leaves ordinary bold text alone", () => {
+    for (const text of [
+      "**Important** step first.",
+      "Run **this.** now",
+      "- **Prisma**: rejected.",
+      `**${"A very long bold sentence that keeps going ".repeat(3)}.** x`,
+    ]) {
+      expect(parseMarkdown(text), text).toEqual([{ text }]);
+    }
+  });
+
   it("keeps a heading that has nothing under it", () => {
     expect(parseMarkdown("# A\n# B").map((b) => b.text)).toEqual(["A", "B"]);
   });

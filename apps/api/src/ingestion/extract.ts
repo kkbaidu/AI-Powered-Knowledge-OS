@@ -60,12 +60,26 @@ export function parsePlainText(text: string): Block[] {
   return outline.finish();
 }
 
+// A paragraph that opens with a short bold phrase ("**Health.** The probe...") is used as a
+// subheading: many documents mark their sections that way instead of with headings, and
+// without it a whole "Decisions" section about five subjects becomes one blurred chunk.
+// Short only, so ordinary emphasis at the start of a paragraph is left alone.
+// It must end in "." or ":" or stand on its own line: "**Health.** ...", "**Status:** ...".
+const LEAD_IN = /^\*\*([^*\n]{1,80}?)(?:[.:]\*\*|\*\*[.:]|\*\*(?=[ \t]*(?:\n|$)))[ \t]*\n?/;
+
 export function parseMarkdown(text: string): Block[] {
   const outline = createOutline();
   let lines: string[] = [];
+  let level = 0; // of the last real heading; a lead-in sits one below it
   let fence = ""; // inside a code block, "# x" is a comment and blank lines mean nothing
   const endParagraph = () => {
-    outline.paragraph(lines.join("\n"));
+    let paragraph = lines.join("\n");
+    const leadIn = LEAD_IN.exec(paragraph);
+    if (leadIn) {
+      outline.heading(level + 1, leadIn[1]!.trim());
+      paragraph = paragraph.slice(leadIn[0].length);
+    }
+    outline.paragraph(paragraph);
     lines = [];
   };
 
@@ -75,7 +89,8 @@ export function parseMarkdown(text: string): Block[] {
     const heading = fence ? null : /^(#{1,6})[ \t]+(\S.*)$/.exec(line);
     if (heading) {
       endParagraph();
-      outline.heading(heading[1]!.length, heading[2]!.trim());
+      level = heading[1]!.length;
+      outline.heading(level, heading[2]!.trim());
     } else if (!fence && line.trim() === "") {
       endParagraph();
     } else {
