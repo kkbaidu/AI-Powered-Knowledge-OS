@@ -30,6 +30,7 @@ const sse = (...events: unknown[]) => (res: ServerResponse) => {
   res.end(text.slice(7));
 };
 const part = (text: string, thought = false) => ({ candidates: [{ content: { parts: [{ text, thought }] } }] });
+const last = (text: string) => ({ candidates: [{ content: { parts: [{ text }] }, finishReason: "STOP" }] });
 
 async function collect(stream: AsyncIterable<ChatEvent>) {
   const events: ChatEvent[] = [];
@@ -42,7 +43,7 @@ describe("Gemini chat", () => {
   it("sends the request in Google's format with the key in a header, and streams the text", async () => {
     const { received, chat } = await fakeGemini(
       sse(part("thinking...", true), part("Hel"), part("lo"), {
-        ...part("!"),
+        ...last("!"),
         usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 3, thoughtsTokenCount: 2 },
       }),
     );
@@ -67,7 +68,7 @@ describe("Gemini chat", () => {
   it("tries once more when Gemini is overloaded, before anything was streamed", async () => {
     let calls = 0;
     const { received, chat } = await fakeGemini((res) =>
-      ++calls === 1 ? res.writeHead(503).end("high demand") : sse(part("ok"))(res),
+      ++calls === 1 ? res.writeHead(503).end("high demand") : sse(last("ok"))(res),
     );
     expect(await collect(chat.stream(request, new AbortController().signal))).toEqual([{ type: "text", text: "ok" }]);
     expect(received).toHaveLength(2);
@@ -84,6 +85,19 @@ describe("Gemini chat", () => {
     const down = await fakeGemini((res) => res.writeHead(500).end());
     await expect(collect(down.chat.stream(request, new AbortController().signal))).rejects.toMatchObject({ reason: "unavailable" });
     expect(down.received).toHaveLength(1);
+  });
+
+  it("never passes off half an answer as finished", async () => {
+    const cases = [
+      [sse(part("Half an ans")), "incomplete"], // the connection closed early
+      [sse(part("Long"), { candidates: [{ finishReason: "MAX_TOKENS" }] }), "incomplete"],
+      [sse(part("Quoting"), { candidates: [{ finishReason: "RECITATION" }] }), "blocked"],
+      [sse({ candidates: [{ finishReason: "SAFETY" }] }), "blocked"],
+    ] as const;
+    for (const [reply, reason] of cases) {
+      const { chat } = await fakeGemini(reply);
+      await expect(collect(chat.stream(request, new AbortController().signal))).rejects.toMatchObject({ reason });
+    }
   });
 
   it("stops when aborted", async () => {
