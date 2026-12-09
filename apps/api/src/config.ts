@@ -19,6 +19,10 @@ const envSchema = z.object({
   MINIO_HOST: z.string().default("localhost"),
   MINIO_BUCKET: z.string().min(3).default("atlas-documents"),
 
+  // Only the worker needs it (it embeds documents), so the API starts without it.
+  // Get one at https://aistudio.google.com/apikey
+  GEMINI_API_KEY: z.string().min(1).optional(),
+
   // How many reverse proxies / load balancers sit in front of the API. Controls which
   // X-Forwarded-For entry is believed as the client IP (rate limiting depends on it).
   // 0 = none: the header is ignored, so clients cannot spoof their IP. Set it to the real
@@ -86,6 +90,8 @@ export function parseConfig(env: NodeJS.ProcessEnv) {
       rootPassword: e.MINIO_ROOT_PASSWORD,
       bucket: e.MINIO_BUCKET,
     }),
+
+    gemini: Object.freeze({ apiKey: e.GEMINI_API_KEY }),
 
     auth: Object.freeze({
       accessTokenSecret: e.JWT_ACCESS_SECRET,

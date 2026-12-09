@@ -3,6 +3,8 @@ import type { Database, DbExecutor } from "../db/client.js";
 import type { Document } from "../documents/documents.repository.js";
 import { documentChunks, documents } from "../db/schema/index.js";
 import type { Chunk } from "./chunk.js";
+
+export type EmbeddedChunk = Chunk & { embedding: number[] };
 import type { FailureReason } from "./extract.js";
 
 const UNFINISHED = ["uploaded", "processing"] as const;
@@ -36,11 +38,16 @@ export async function failDocument(executor: DbExecutor, document: Document, rea
 
 // The chunks and `ready` appear together or not at all. Returns false if the document was
 // deleted or taken over by another attempt in the meantime.
-export function saveChunks(db: Database, document: Document, chunks: Chunk[]): Promise<boolean> {
+export function saveChunks(
+  db: Database,
+  document: Document,
+  chunks: EmbeddedChunk[],
+  embeddingModel: string,
+): Promise<boolean> {
   return db.transaction(async (tx) => {
     const updated = await tx
       .update(documents)
-      .set({ status: "ready" })
+      .set({ status: "ready", embeddingModel })
       .where(isCurrentAttempt(document))
       .returning({ id: documents.id });
     if (updated.length === 0) return false;

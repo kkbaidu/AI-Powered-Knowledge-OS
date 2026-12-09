@@ -13,6 +13,7 @@ import { pdf } from "../test/files.js";
 import { assertDatabaseReady, expectPgError, unique } from "../test/integration.js";
 import { createMemoryStorage } from "../test/storage.js";
 import { tenantFixtures } from "../test/tenants.js";
+import { createFakeEmbeddings, fakeVector } from "../test/embeddings.js";
 import { createWorkspace } from "../workspaces/workspaces.service.js";
 import { createDocumentWorker } from "./documentWorker.js";
 import { UnprocessableFileError } from "./extract.js";
@@ -22,6 +23,7 @@ import { sweepUnfinished } from "./sweep.js";
 const pool = createPostgresPool(config.postgres);
 const db = createDb(pool);
 const storage = createMemoryStorage();
+const embedder = createFakeEmbeddings();
 const { orgOwnedByNewUser, cleanup } = tenantFixtures(db);
 
 async function uploaded(name = "notes.md", content: Buffer | string = "# Auth\n\nUses PKCE.") {
@@ -47,18 +49,43 @@ describe("processDocument", () => {
   it("turns a file into chunks, and running it again changes nothing", async () => {
     const doc = await uploaded("a.pdf", pdf("Hello from page one"));
 
-    await processDocument({ db, storage }, doc.id);
-    await processDocument({ db, storage }, doc.id);
+    await processDocument({ db, storage, embedder }, doc.id);
+    await processDocument({ db, storage, embedder }, doc.id);
 
-    expect(await load(doc.id)).toMatchObject({ status: "ready", failureReason: null, processingAttempts: 1 });
-    expect(await chunksOf(doc.id)).toMatchObject([
-      { content: "Hello from page one", page: 1, position: 0, workspaceId: doc.workspaceId },
-    ]);
+    expect(await load(doc.id)).toMatchObject({
+      status: "ready",
+      failureReason: null,
+      processingAttempts: 1,
+      embeddingModel: "fake",
+    });
+    const chunks = await chunksOf(doc.id);
+    expect(chunks).toMatchObject([{ content: "Hello from page one", page: 1, position: 0, workspaceId: doc.workspaceId }]);
+    // Postgres stores 32-bit floats, so the vector comes back very close, not identical.
+    chunks[0]!.embedding.forEach((v, i) => expect(v).toBeCloseTo(fakeVector("Hello from page one")[i]!, 6));
+  });
+
+  it("tells the embedding model which document and heading each chunk comes from", async () => {
+    const doc = await uploaded("guide.md", "intro\n\n# Auth\n## OAuth\nUses PKCE.");
+    embedder.calls.length = 0;
+    await processDocument({ db, storage, embedder }, doc.id);
+    expect(embedder.calls[0]!.map((c) => c.title)).toEqual(["guide.md", "guide.md > Auth > OAuth"]);
+  });
+
+  it("retries when embedding fails, and saves no chunks without vectors", async () => {
+    const doc = await uploaded();
+    const down = { ...embedder, embedDocuments: () => Promise.reject(new Error("gemini down")) };
+
+    await expect(processDocument({ db, storage, embedder: down }, doc.id)).rejects.toThrow("gemini down");
+    expect(await chunksOf(doc.id)).toEqual([]);
+    expect((await load(doc.id))!.status).toBe("processing");
+
+    await processDocument({ db, storage, embedder }, doc.id);
+    expect((await load(doc.id))!.status).toBe("ready");
   });
 
   it("fails a file that can never work at once, with a reason", async () => {
     const doc = await uploaded("a.pdf", "%PDF-1.4 junk");
-    await processDocument({ db, storage }, doc.id);
+    await processDocument({ db, storage, embedder }, doc.id);
     expect(await load(doc.id)).toMatchObject({
       status: "failed",
       failureReason: "unreadable_file",
@@ -71,10 +98,10 @@ describe("processDocument", () => {
     const extract = vi.fn().mockRejectedValue(new Error("down"));
 
     for (let i = 1; i < MAX_ATTEMPTS; i++) {
-      await expect(processDocument({ db, storage, extract }, doc.id)).rejects.toThrow("down");
+      await expect(processDocument({ db, storage, embedder, extract }, doc.id)).rejects.toThrow("down");
       expect((await load(doc.id))!.status).toBe("processing");
     }
-    await processDocument({ db, storage, extract }, doc.id);
+    await processDocument({ db, storage, embedder, extract }, doc.id);
     expect(await load(doc.id)).toMatchObject({ status: "failed", failureReason: "processing_error" });
   });
 
@@ -86,7 +113,7 @@ describe("processDocument", () => {
       .where(eq(documents.id, doc.id));
     const extract = vi.fn();
 
-    await processDocument({ db, storage, extract }, doc.id);
+    await processDocument({ db, storage, embedder, extract }, doc.id);
 
     expect(extract).not.toHaveBeenCalled();
     expect((await load(doc.id))!.status).toBe("failed");
@@ -104,12 +131,14 @@ describe("processDocument", () => {
       {
         db,
         storage,
+        embedder,
         extract: async () => {
           await new Promise<void>((secondIsRunning) => {
             second = processDocument(
               {
                 db,
                 storage,
+                embedder,
                 extract: () =>
                   new Promise((resolve) => {
                     finishSecond = () => resolve([{ text: "new" }]);
@@ -138,7 +167,7 @@ describe("processDocument", () => {
       await deleteDocument({ db, storage }, doc.workspaceId, doc.id);
       return [{ text: "x" }];
     };
-    await processDocument({ db, storage, extract }, doc.id);
+    await processDocument({ db, storage, embedder, extract }, doc.id);
     expect(await chunksOf(doc.id)).toEqual([]);
   });
 });
@@ -147,7 +176,7 @@ describe("document_chunks", () => {
   it("go away with their document, and cannot claim another workspace", async () => {
     const doc = await uploaded();
     const other = await uploaded();
-    await processDocument({ db, storage }, doc.id);
+    await processDocument({ db, storage, embedder }, doc.id);
     const [chunk] = await chunksOf(doc.id);
 
     const move = db.update(documentChunks).set({ workspaceId: other.workspaceId });
@@ -164,7 +193,7 @@ describe("queue, worker and sweep (real Redis)", () => {
     const queue = createDocumentQueue(config.redis, name);
     const doc = await uploaded();
     const extract = vi.fn().mockRejectedValueOnce(new Error("down")).mockResolvedValue([{ text: "ok" }]);
-    const worker = createDocumentWorker(config.redis, { db, storage, extract }, { name, retryDelaysMs: [50] });
+    const worker = createDocumentWorker(config.redis, { db, storage, embedder, extract }, { name, retryDelaysMs: [50] });
 
     await queue.add(doc.id);
     await vi.waitFor(async () => expect((await load(doc.id))!.status).toBe("ready"), { timeout: 10_000, interval: 50 });

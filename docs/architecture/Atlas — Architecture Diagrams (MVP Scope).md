@@ -47,7 +47,7 @@ flowchart TB
 
 ## 2. Data Model — ER Diagram
 
-### 2a. Implemented: identity, workspaces and documents (migrations `0000`–`0006`)
+### 2a. Implemented: identity, workspaces and documents (migrations `0000`–`0007`)
 
 Source of truth: `apps/api/src/db/schema/`. Table names are plural (`user` is a reserved word in Postgres). Relationship labels show the foreign key's `ON DELETE` behavior.
 
@@ -157,6 +157,7 @@ erDiagram
         document_status status "uploaded | processing | ready | failed"
         document_failure_reason failure_reason "null unless failed"
         integer processing_attempts
+        text embedding_model "which model made the vectors"
         uuid uploaded_by FK
         timestamptz created_at
         timestamptz updated_at
@@ -170,6 +171,7 @@ erDiagram
         text content
         text section "heading path, or null"
         integer page "PDFs only"
+        vector embedding "768 dimensions, HNSW index"
         timestamptz created_at
     }
     workspace_members {
@@ -201,18 +203,11 @@ Constraints and indexes not visible in the diagram:
 
 ```mermaid
 erDiagram
-    document_chunks ||--o| EMBEDDING : has
     workspaces ||--o{ CONVERSATION : has
     CONVERSATION ||--o{ MESSAGE : contains
     MESSAGE ||--o{ CITATION : cites
     CITATION }o--|| document_chunks : references
 
-    EMBEDDING {
-        uuid id PK
-        uuid chunk_id FK
-        vector vector
-        string model
-    }
     CONVERSATION {
         uuid id PK
         uuid workspace_id FK
@@ -232,7 +227,7 @@ erDiagram
     }
 ```
 
-The `vector` extension is already enabled (migration `0000_enable_pgvector`), so `EMBEDDING.vector` needs no extra setup.
+The `vector` extension comes from migration `0000_enable_pgvector`; `document_chunks.embedding` (migration `0007`) uses it.
 
 ---
 
@@ -350,7 +345,7 @@ Today these are mounted per route, not globally. `/auth/register` and `/auth/log
 
 ## 5. Document Ingestion Pipeline
 
-Built up to storing chunks (ADR-010, ADR-011). Embeddings, the search index and notifications are planned; until then a document is `ready` once its chunks are stored.
+Built up to storing chunks with their embeddings (ADR-010, ADR-011, ADR-012). Search and notifications are planned.
 
 ```mermaid
 flowchart TD
@@ -364,8 +359,8 @@ flowchart TD
     Worker --> Extract[Extract text in a separate process<br/>status = processing]
     Extract --> Clean[Clean / normalize text]
     Clean --> Chunk[Split by heading, paragraph, sentence]
-    Chunk --> Embed["Generate embeddings via Gemini (planned)"]
-    Embed --> Store[Store chunks + vectors in Postgres]
+    Chunk --> Embed["Embed each chunk via Gemini<br/>title: file > heading | text: chunk"]
+    Embed --> Store[Store chunks + vectors in Postgres<br/>in one transaction]
     Store --> Index["Update search index (planned)"]
     Index --> Ready[status = ready]
     Ready --> Notify["Notify user (planned; poll for now)"]
