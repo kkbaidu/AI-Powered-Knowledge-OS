@@ -5,6 +5,7 @@ import { createApp } from "./app.js";
 import { createPostgresPool } from "./infra/postgres.js";
 import { createRedisClient } from "./infra/redis.js";
 import { createRedisRateLimiter } from "./infra/rateLimiter.js";
+import { createGeminiEmbeddings } from "./ai/gemini.js";
 import { createDocumentQueue } from "./infra/documentQueue.js";
 import { createS3Storage } from "./infra/storage.js";
 
@@ -12,6 +13,13 @@ async function main() {
   const pgPool = createPostgresPool(config.postgres);
   const redis = createRedisClient(config.redis);
   const documentQueue = createDocumentQueue(config.redis);
+
+  // A person is waiting: a short timeout and no retries. If Gemini is slow or down,
+  // search falls back to keywords instead of making them wait.
+  const embedder = config.gemini.apiKey
+    ? createGeminiEmbeddings({ apiKey: config.gemini.apiKey, timeoutMs: 5_000, retryDelaysMs: [] })
+    : undefined;
+  if (!embedder) logger.warn("GEMINI_API_KEY is not set: search will use keywords only");
 
   let shuttingDown = false;
   const app = createApp({
@@ -21,6 +29,7 @@ async function main() {
     rateLimiter: createRedisRateLimiter(redis),
     storage: createS3Storage(config.minio),
     documentQueue,
+    ...(embedder ? { embedder } : {}),
     trustProxyHops: config.trustProxyHops,
     isShuttingDown: () => shuttingDown,
   });

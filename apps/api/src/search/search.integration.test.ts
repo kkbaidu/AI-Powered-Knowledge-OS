@@ -1,0 +1,224 @@
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import request from "supertest";
+import { eq, sql } from "drizzle-orm";
+import type { Redis } from "ioredis";
+import type { EmbeddingProvider } from "../ai/embeddings.js";
+import { createApp } from "../app.js";
+import { config } from "../config.js";
+import { createDb } from "../db/client.js";
+import { documents } from "../db/schema/index.js";
+import { seedPermissions } from "../db/seed-permissions.js";
+import { uploadDocument } from "../documents/documents.service.js";
+import { processDocument } from "../ingestion/processDocument.js";
+import { searchByVector } from "./search.repository.js";
+import { createPostgresPool } from "../infra/postgres.js";
+import { noopDocumentQueue } from "../test/documentQueue.js";
+import { createTopicEmbeddings } from "../test/embeddings.js";
+import { assertDatabaseReady } from "../test/integration.js";
+import { createMemoryRateLimiter, noopRateLimiter } from "../test/rateLimiter.js";
+import { createMemoryStorage } from "../test/storage.js";
+import { testAuthConfig } from "../test/auth.js";
+import { tenantFixtures } from "../test/tenants.js";
+import { createWorkspace } from "../workspaces/workspaces.service.js";
+
+const pool = createPostgresPool(config.postgres);
+const db = createDb(pool);
+const storage = createMemoryStorage();
+const redis = { ping: async () => "PONG", on: () => undefined } as unknown as Redis;
+const embedder = createTopicEmbeddings([["refund", "money back"], ["vacation", "holiday"]]);
+const appWith = (deps: { embedder?: EmbeddingProvider; rateLimiter?: typeof noopRateLimiter } = { embedder }) =>
+  createApp({
+    auth: testAuthConfig,
+    pgPool: pool,
+    redis,
+    storage,
+    documentQueue: noopDocumentQueue,
+    rateLimiter: noopRateLimiter,
+    ...deps,
+  });
+const app = appWith();
+const { orgOwnedByNewUser, addMember, cleanup } = tenantFixtures(db);
+
+const REFUNDS = "Refunds are approved by finance within five days.";
+const ERROR_CODE = "Error ERR_AUTH_401 means the access token expired.";
+
+async function addDocument(workspace: Awaited<ReturnType<typeof createWorkspace>>, ownerId: string, text: string) {
+  const doc = await uploadDocument({ db, storage, documentQueue: noopDocumentQueue }, workspace, ownerId, {
+    name: `${crypto.randomUUID()}.txt`,
+    content: Buffer.from(text),
+  });
+  await processDocument({ db, storage, embedder }, doc.id);
+  return doc;
+}
+
+// An organization with an open and a private workspace, and a colleague outside the private one.
+async function setup() {
+  const { owner, orgId } = await orgOwnedByNewUser();
+  const open = await createWorkspace(db, orgId, owner.userId, { name: "Open", visibility: "organization" });
+  const hidden = await createWorkspace(db, orgId, owner.userId, { name: "Hidden", visibility: "private" });
+  const colleague = await addMember(orgId, "Member");
+  return { owner, orgId, open, hidden, colleague };
+}
+
+const find = (a: typeof app, token: string, orgId: string, body: object) =>
+  request(a).post(`/api/v1/organizations/${orgId}/search`).set("Authorization", `Bearer ${token}`).send(body);
+const texts = (res: request.Response) => res.body.data.results.map((r: { text: string }) => r.text);
+
+beforeAll(async () => {
+  await assertDatabaseReady(pool);
+  await seedPermissions(db);
+});
+afterAll(async () => {
+  await cleanup();
+  await pool.end();
+});
+
+describe("search", () => {
+  it("finds text by meaning, with no word in common, and says where it came from", async () => {
+    const { owner, orgId, open } = await setup();
+    const doc = await addDocument(open, owner.userId, REFUNDS);
+    await addDocument(open, owner.userId, "The office opens at nine.");
+
+    const res = await find(app, owner.token, orgId, { query: "how do I get my money back?" });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.mode).toBe("hybrid");
+    expect(res.body.data.results[0]).toEqual({
+      chunkId: expect.any(String),
+      text: REFUNDS,
+      section: null,
+      page: null,
+      document: { id: doc.id, name: doc.name },
+      workspace: { id: open.id, name: "Open" },
+      score: expect.any(Number),
+      matchedBy: ["meaning"],
+    });
+  });
+
+  it("finds exact codes by keyword, which embeddings miss", async () => {
+    const { owner, orgId, open } = await setup();
+    await addDocument(open, owner.userId, ERROR_CODE);
+    await addDocument(open, owner.userId, "Tokens are signed with a secret key.");
+
+    const res = await find(app, owner.token, orgId, { query: "ERR_AUTH_401" });
+
+    expect(res.body.data.results[0].text).toBe(ERROR_CODE);
+    expect(res.body.data.results[0].matchedBy).toContain("keywords");
+    // Vector search always returns the nearest chunks, related or not (see ADR-013).
+    expect(res.body.data.results[1]).toMatchObject({ matchedBy: ["meaning"] });
+  });
+
+  it("ranks a chunk found both ways first", async () => {
+    const { owner, orgId, open } = await setup();
+    await addDocument(open, owner.userId, "Holiday requests go to your manager.");
+    await addDocument(open, owner.userId, "Refunds of a vacation booking take a week.");
+
+    const res = await find(app, owner.token, orgId, { query: "refunds" });
+
+    expect(res.body.data.results[0]).toMatchObject({ matchedBy: ["meaning", "keywords"] });
+  });
+
+  it("never returns what the caller may not see", async () => {
+    const { owner, orgId, open, hidden, colleague } = await setup();
+    await addDocument(open, owner.userId, "Refunds: public policy.");
+    await addDocument(hidden, owner.userId, "Refunds: secret settlement.");
+    const outsider = await setup(); // another organization, with its own refund document
+    await addDocument(outsider.open, outsider.owner.userId, "Refunds: someone else's.");
+
+    const query = { query: "refunds", limit: 50 };
+    expect(texts(await find(app, colleague.token, orgId, query))).toEqual(["Refunds: public policy."]);
+    expect(texts(await find(app, owner.token, orgId, query)).sort()).toEqual([
+      "Refunds: public policy.",
+      "Refunds: secret settlement.",
+    ]);
+    // Naming the private workspace does not help.
+    expect(texts(await find(app, colleague.token, orgId, { ...query, workspaceId: hidden.id }))).toEqual([]);
+    expect(texts(await find(app, owner.token, orgId, { ...query, workspaceId: open.id }))).toEqual([
+      "Refunds: public policy.",
+    ]);
+    expect((await find(app, outsider.owner.token, orgId, query)).status).toBe(404);
+  });
+
+  it("skips documents that are not ready, or were embedded by another model", async () => {
+    const { owner, orgId, open } = await setup();
+    const pending = await addDocument(open, owner.userId, "Refunds: being reprocessed.");
+    const oldModel = await addDocument(open, owner.userId, "Refunds: old model.");
+    await db.update(documents).set({ status: "processing" }).where(eq(documents.id, pending.id));
+    await db.update(documents).set({ embeddingModel: "old" }).where(eq(documents.id, oldModel.id));
+
+    const res = await find(app, owner.token, orgId, { query: "money back" });
+
+    expect(texts(res)).toEqual([]);
+  });
+
+  it("falls back to keywords when embedding the question fails, or there is no model", async () => {
+    const { owner, orgId, open } = await setup();
+    await addDocument(open, owner.userId, REFUNDS);
+    const down = { ...embedder, embedQuery: () => Promise.reject(new Error("gemini down")) };
+
+    for (const a of [appWith({ embedder: down }), appWith({})]) {
+      const res = await find(a, owner.token, orgId, { query: "refunds" });
+      expect(res.status).toBe(200);
+      expect(res.body.data.mode).toBe("keyword");
+      expect(texts(res)).toEqual([REFUNDS]);
+    }
+  });
+
+  it("accepts any typed text, and refuses an empty or huge query", async () => {
+    const { owner, orgId } = await setup();
+    for (const query of ['"unclosed', "a & | ! :* ( )", "-", "'; drop table users; --"]) {
+      expect((await find(app, owner.token, orgId, { query })).status, query).toBe(200);
+    }
+    expect((await find(app, owner.token, orgId, { query: "  " })).status).toBe(422);
+    expect((await find(app, owner.token, orgId, { query: "x".repeat(501) })).status).toBe(422);
+    expect((await find(app, owner.token, orgId, { query: "x", limit: 51 })).status).toBe(422);
+  });
+
+  it("limits how often one person can search", async () => {
+    const { owner, orgId } = await setup();
+    const limited = appWith({ embedder, rateLimiter: createMemoryRateLimiter() });
+    for (let i = 0; i < 30; i++) await find(limited, owner.token, orgId, { query: "x" });
+    const res = await find(limited, owner.token, orgId, { query: "x" });
+    expect(res.status).toBe(429);
+    expect(res.headers["retry-after"]).toBeDefined();
+  });
+});
+
+describe("the vector index with a visibility filter", () => {
+  it("still finds the caller's chunk when thousands of other tenants' chunks are nearer", async () => {
+    const mine = await setup();
+    const doc = await addDocument(mine.open, mine.owner.userId, "Refunds take a week.");
+    const noise = await setup();
+    const noiseDoc = await addDocument(noise.open, noise.owner.userId, "noise");
+    // Axis 0 is "refunds". The noise points almost exactly that way; ours less so.
+    const axis = (weights: Record<number, string>) =>
+      sql.raw(`('[' || array_to_string(array(select case ${Object.entries(weights).map(([i, w]) => `when i = ${Number(i) + 1} then ${w}`).join(" ")} else 0 end from generate_series(1, 768) i), ',') || ']')::vector`);
+
+    await db.execute(sql`update document_chunks set embedding = ${axis({ 0: "0.2", 2: "1" })} where document_id = ${doc.id}`);
+    await db.execute(sql`
+      insert into document_chunks (document_id, workspace_id, organization_id, position, content, embedding)
+      select ${noiseDoc.id}, ${noise.open.id}, ${noise.orgId}, g, 'noise', ${axis({ 0: "1", 1: "0.001 * g" })}
+      from generate_series(1, 2000) g`);
+
+    let found: unknown[];
+    try {
+      found = await db.transaction(async (tx) => {
+        // With little data the planner searches the workspace exactly. Forbid sorting so it
+        // must use the vector index, as it would for a large workspace. Without iterative
+        // scans, the index returns the 40 nearest chunks (all noise), the filter removes
+        // them and nothing is left.
+        await tx.execute(sql`set local enable_sort = off`);
+        const viewer = { organizationId: mine.orgId, userId: mine.owner.userId, permissions: new Set<string>() };
+        const vector = Array.from({ length: 768 }, (_, i) => (i === 0 ? 1 : 0));
+        return searchByVector(tx, { viewer }, vector, embedder.model);
+      });
+    } finally {
+      // Deleted rows stay in the index until a vacuum, and an iterative scan gives up after
+      // hnsw.max_scan_tuples (20,000) entries. Leftovers from earlier runs would use that up.
+      await db.execute(sql`delete from document_chunks where document_id = ${noiseDoc.id}`);
+      await db.execute(sql`vacuum document_chunks`);
+    }
+
+    expect(found).toHaveLength(1);
+  });
+});

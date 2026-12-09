@@ -2,7 +2,7 @@
 
 A multi-tenant knowledge platform: upload documents, search them with hybrid retrieval, and chat with citations. Built as a learning project, so every non-obvious decision is written down as an ADR.
 
-**Status:** Foundation and authentication are done, and organizations have tenant isolation, permission checks, member management, invitations, workspaces and document upload. A background worker extracts each document's text, splits it into chunks and embeds them with Gemini. Search is next. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
+**Status:** Foundation and authentication are done, and organizations have tenant isolation, permission checks, member management, invitations, workspaces and document upload. A background worker extracts each document's text, splits it into chunks and embeds them with Gemini, and hybrid search finds chunks by meaning and by keyword. AI chat is next. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
 
 ## Stack
 
@@ -56,6 +56,7 @@ apps/api/src
   organizations/       organizations, membership lookup, member management, invitations
   workspaces/          workspaces and the rule for who can see them
   documents/           upload, file type checks, download, delete
+  search/              hybrid search: vectors, full text, rank fusion
   ai/                  embedding provider interface and the Gemini client
   ingestion/           text extraction, chunking, retries, sweep for lost jobs
   db/                  Drizzle schema, seed, per-org role provisioning
@@ -82,6 +83,7 @@ Decisions and the reasoning behind them:
 - [ADR-010 Document upload and storage](docs/adr/010-document-upload.md)
 - [ADR-011 Document processing](docs/adr/011-document-processing.md)
 - [ADR-012 Embeddings](docs/adr/012-embeddings.md)
+- [ADR-013 Hybrid search](docs/adr/013-search.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

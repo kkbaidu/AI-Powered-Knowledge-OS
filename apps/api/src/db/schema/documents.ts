@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  customType,
   foreignKey,
   index,
   integer,
@@ -71,6 +72,9 @@ export const documents = pgTable(
   ],
 );
 
+// Postgres's word index type. Drizzle has none built in.
+const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
+
 /* ───────────── document_chunks ───────────── */
 // The pieces of text that search finds and the AI reads and cites.
 export const documentChunks = pgTable(
@@ -87,12 +91,18 @@ export const documentChunks = pgTable(
     page: integer("page"), // where the chunk starts; only PDFs have pages
     // The chunk's meaning as a point in space: similar text, nearby points.
     embedding: vector("embedding", { dimensions: EMBEDDING_DIMENSIONS }).notNull(),
+    // The words of the heading path and the text, kept up to date by Postgres itself.
+    // 'simple' does not stem or drop words, so codes like ERR_AUTH_401 and any language work.
+    searchVector: tsvector("search_vector")
+      .notNull()
+      .generatedAlwaysAs(sql`to_tsvector('simple', coalesce(section, '') || ' ' || content)`),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("document_chunks_document_position_uq").on(t.documentId, t.position),
     index("document_chunks_workspace_id_idx").on(t.workspaceId),
     // Approximate nearest-neighbour search by cosine distance (see ADR-012).
+    index("document_chunks_search_vector_idx").using("gin", t.searchVector),
     index("document_chunks_embedding_idx").using("hnsw", t.embedding.op("vector_cosine_ops")),
     foreignKey({
       name: "document_chunks_document_same_workspace_fk",

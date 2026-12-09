@@ -47,7 +47,7 @@ flowchart TB
 
 ## 2. Data Model — ER Diagram
 
-### 2a. Implemented: identity, workspaces and documents (migrations `0000`–`0007`)
+### 2a. Implemented: identity, workspaces and documents (migrations `0000`–`0008`)
 
 Source of truth: `apps/api/src/db/schema/`. Table names are plural (`user` is a reserved word in Postgres). Relationship labels show the foreign key's `ON DELETE` behavior.
 
@@ -172,6 +172,7 @@ erDiagram
         text section "heading path, or null"
         integer page "PDFs only"
         vector embedding "768 dimensions, HNSW index"
+        tsvector search_vector "generated from section and content, GIN index"
         timestamptz created_at
     }
     workspace_members {
@@ -375,18 +376,18 @@ flowchart TD
 
 ## 6. RAG Retrieval & Chat Flow
 
-Both searches include the caller's visibility rule (`visibleTo`) in their SQL, so hidden chunks are never read. Filtering the results afterwards would be too late (see ADR-009).
+Search is built (ADR-013); from "Assemble context" on is planned. Both searches include the caller's visibility rule (`visibleTo`) in their SQL, so hidden chunks are never read. Filtering the results afterwards would be too late (see ADR-009).
 
 ```mermaid
 flowchart TD
     Q[User question] --> PermCheck[Check workspace permission]
-    PermCheck --> Embed[Embed query]
+    PermCheck --> Embed["Embed query (Gemini, 5 s)<br/>on failure: keywords only"]
     Embed --> Hybrid[Hybrid Search]
 
     subgraph Hybrid["Hybrid Search"]
-        Vec["pgvector similarity search<br/>WHERE visible to caller"]
-        Kw["Postgres full-text search<br/>WHERE visible to caller"]
-        Vec --> Merge[Weighted merge + rank]
+        Vec["pgvector HNSW, iterative scan<br/>WHERE visible to caller, ready, same model"]
+        Kw["Postgres full text, simple config<br/>WHERE visible to caller, ready"]
+        Vec --> Merge[Reciprocal Rank Fusion, k = 60]
         Kw --> Merge
     end
 
