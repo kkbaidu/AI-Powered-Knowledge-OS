@@ -100,6 +100,7 @@ describe("asking a question", () => {
     const { res, events: stream } = await ask(app, owner.token, `${base}/${id}`, "How do I get my money back?");
 
     expect(res.headers["content-type"]).toContain("text/event-stream");
+    expect(res.headers["cache-control"]).toBe("no-store, no-transform"); // or proxies buffer it
     expect(stream.map((e) => e.event)).toEqual(["sources", "token", "token", "token", "done"]);
     expect(stream[0]!.data[0]).toMatchObject({ number: 1, document: { id: doc.id }, workspace: { name: "Open" } });
     expect(stream.filter((e) => e.event === "token").map((e) => e.data.text).join("")).toBe(

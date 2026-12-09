@@ -10,9 +10,10 @@ Scope: Phase 0–3 (foundation, auth, knowledge ingestion, RAG chat). Update the
 
 ```mermaid
 flowchart TB
-    Client[Browser / Next.js]
+    Client[Browser]
+    Web["Next.js web app :3000<br/>proxies /api/v1"]
 
-    subgraph API["Express API"]
+    subgraph API["Express API :4000"]
         MW[Middleware chain]
         Auth[Auth module]
         Docs[Documents module]
@@ -25,7 +26,8 @@ flowchart TB
     S3[(S3-compatible storage)]
     Gemini[Gemini API]
 
-    Client -->|HTTPS REST| MW
+    Client -->|pages, /api/v1| Web
+    Web -->|rewrite, same origin for the browser| MW
     MW --> Auth
     MW --> Docs
     MW --> AI
