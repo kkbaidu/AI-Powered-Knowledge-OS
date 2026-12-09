@@ -10,6 +10,7 @@ import { organizationsRouter } from "./http/routes/organizations.js";
 import { acceptInvitationRouter } from "./http/routes/invitations.js";
 import { createDb } from "./db/client.js";
 import type { RateLimiter } from "./infra/rateLimiter.js";
+import type { DocumentQueue } from "./infra/documentQueue.js";
 import type { FileStorage } from "./infra/storage.js";
 import type { AuthRateLimits } from "./auth/rateLimitPolicy.js";
 
@@ -19,6 +20,7 @@ export type AppDependencies = HealthDeps & {
   auth: Config["auth"];
   rateLimiter: RateLimiter;
   storage: FileStorage;
+  documentQueue: DocumentQueue;
   // Override the default limits (tests use tiny ones).
   rateLimits?: AuthRateLimits;
   // Reverse proxies in front of the API. 0 ignores X-Forwarded-For (see config.ts).
@@ -54,7 +56,10 @@ export function createApp(deps: AppDependencies): Express {
       rateLimiter: deps.rateLimiter,
       ...(deps.rateLimits ? { rateLimits: deps.rateLimits } : {}),
     }));
-  app.use("/api/v1/organizations", organizationsRouter({ db, auth: deps.auth, storage: deps.storage }));
+  app.use(
+    "/api/v1/organizations",
+    organizationsRouter({ db, auth: deps.auth, storage: deps.storage, documentQueue: deps.documentQueue }),
+  );
   app.use("/api/v1/invitations", acceptInvitationRouter({ db, auth: deps.auth }));
 
   app.use(notFound);

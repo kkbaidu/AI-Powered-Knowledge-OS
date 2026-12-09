@@ -1,6 +1,7 @@
 import { Router } from "express";
 import type { Config } from "../../config.js";
 import type { Database } from "../../db/client.js";
+import type { DocumentQueue } from "../../infra/documentQueue.js";
 import type { FileStorage } from "../../infra/storage.js";
 import {
   findOrganizationById,
@@ -25,9 +26,10 @@ export interface OrganizationsRouterDeps {
   db: Database;
   auth: Config["auth"];
   storage: FileStorage;
+  documentQueue: DocumentQueue;
 }
 
-export function organizationsRouter({ db, auth, storage }: OrganizationsRouterDeps): Router {
+export function organizationsRouter({ db, auth, storage, documentQueue }: OrganizationsRouterDeps): Router {
   const router = Router();
 
   // Every route here touches tenant data, so all of them use the session-checked mode: a
@@ -73,7 +75,7 @@ export function organizationsRouter({ db, auth, storage }: OrganizationsRouterDe
 
   router.use("/:organizationId/members", requireMembership(db), membersRouter(db));
   router.use("/:organizationId/invitations", requireMembership(db), invitationsRouter(db));
-  router.use("/:organizationId/workspaces", requireMembership(db), workspacesRouter({ db, storage }));
+  router.use("/:organizationId/workspaces", requireMembership(db), workspacesRouter({ db, storage, documentQueue }));
 
   return router;
 }

@@ -1,0 +1,99 @@
+import { describe, it, expect } from "vitest";
+import { strToU8, zipSync } from "fflate";
+import { docx, pdf } from "../test/files.js";
+import { extractBlocks, parseMarkdown, parsePlainText, parseWordXml } from "./extract.js";
+
+const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const p = (text: string, style = "") =>
+  `<w:p>${style && `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>`}<w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
+
+describe("markdown", () => {
+  it("keeps the path of headings for each paragraph", () => {
+    expect(parseMarkdown("intro\n\n# Auth\n## OAuth\nUses PKCE.\nAlways.\n\nMore.\n# Data\n\nPostgres.")).toEqual([
+      { text: "intro" },
+      { text: "OAuth", section: "Auth > OAuth" },
+      { text: "Uses PKCE.\nAlways.", section: "Auth > OAuth" },
+      { text: "More.", section: "Auth > OAuth" },
+      { text: "Data", section: "Data" },
+      { text: "Postgres.", section: "Data" },
+    ]);
+  });
+
+  it("keeps a heading that has nothing under it", () => {
+    expect(parseMarkdown("# A\n# B").map((b) => b.text)).toEqual(["A", "B"]);
+  });
+
+  it("does not mistake a comment in a code block for a heading", () => {
+    expect(parseMarkdown("```sh\n# install\n\nnpm i\n```\n# Real\nx").map((b) => b.text)).toEqual([
+      "```sh\n# install\n\nnpm i\n```",
+      "Real",
+      "x",
+    ]);
+  });
+});
+
+describe("plain text", () => {
+  it("splits on blank lines and removes characters Postgres cannot store", () => {
+    expect(parsePlainText("﻿one\r\nstill one\r\n \r\ntwo\u0000!")).toEqual([
+      { text: "one\nstill one" },
+      { text: "two!" },
+    ]);
+  });
+});
+
+describe("docx", () => {
+  it("reads headings, text split across runs, entities, tabs and line breaks", () => {
+    const xml =
+      p("R&amp;D &#233;&#xE9; &unknown;", "Heading1") +
+      '<w:p><w:pPr><w:tabs><w:tab w:val="left" w:pos="1"/></w:tabs></w:pPr>' +
+      "<w:r><w:t>Hel</w:t></w:r><w:r><w:t>lo</w:t><w:tab/><w:t>you</w:t><w:br/><w:t>there</w:t></w:r></w:p>" +
+      "<w:p/><w:p><w:r><w:delText>deleted</w:delText></w:r></w:p>";
+    expect(parseWordXml(xml)).toEqual([
+      { text: "R&D éé &unknown;", section: "R&D éé &unknown;" },
+      { text: "Hello\tyou\nthere", section: "R&D éé &unknown;" },
+    ]);
+  });
+
+  it("reads a real archive", async () => {
+    expect(await extractBlocks(DOCX, docx(p("Hello")))).toEqual([{ text: "Hello" }]);
+  });
+
+  it("refuses a zip bomb, and one that lies about its size stays small", async () => {
+    const bomb = zipSync({ "word/document.xml": new Uint8Array(60 * 1024 * 1024) });
+    await expect(extractBlocks(DOCX, bomb)).rejects.toMatchObject({ reason: "too_much_text" });
+
+    // Claim 100 bytes in the central directory, where the size is read from.
+    const directory = Buffer.from(bomb.buffer, bomb.byteOffset, bomb.length).lastIndexOf("PK\x01\x02");
+    new DataView(bomb.buffer, bomb.byteOffset).setUint32(directory + 24, 100, true);
+    await expect(extractBlocks(DOCX, bomb)).rejects.toMatchObject({ reason: "no_text" });
+  });
+
+  it("refuses some other zip, and a broken one", async () => {
+    await expect(extractBlocks(DOCX, zipSync({ "a.txt": strToU8("a") }))).rejects.toMatchObject({
+      reason: "unreadable_file",
+    });
+    await expect(extractBlocks(DOCX, Buffer.from("PK\x03\x04"))).rejects.toMatchObject({ reason: "unreadable_file" });
+  });
+});
+
+describe("pdf", () => {
+  it("reads each page and remembers its number", async () => {
+    expect(await extractBlocks("application/pdf", pdf("First", "", "Third"))).toEqual([
+      { text: "First", page: 1 },
+      { text: "Third", page: 3 },
+    ]);
+  });
+
+  it("says why a scan or a corrupt file cannot be used", async () => {
+    await expect(extractBlocks("application/pdf", pdf(""))).rejects.toMatchObject({ reason: "no_text" });
+    await expect(extractBlocks("application/pdf", Buffer.from("%PDF-1.4 junk"))).rejects.toMatchObject({
+      reason: "unreadable_file",
+    });
+  });
+});
+
+it("refuses more text than we are willing to index", async () => {
+  await expect(extractBlocks("text/plain", Buffer.alloc(5_000_001, "a"))).rejects.toMatchObject({
+    reason: "too_much_text",
+  });
+});
