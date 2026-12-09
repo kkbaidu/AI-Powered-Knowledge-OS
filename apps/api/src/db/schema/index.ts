@@ -1,3 +1,4 @@
 export * from "./identity.js";
 export * from "./workspaces.js";
 export * from "./documents.js";
+export * from "./chat.js";

@@ -2,7 +2,7 @@
 
 Scope: Phase 0–3 (foundation, auth, knowledge ingestion, RAG chat). Update these as you build — they should reflect what the code actually does, not the aspirational doc.
 
-**Status legend:** diagrams 2 and 4 are split into **Implemented** (matches the code on `main`) and **Planned** (not built yet). Last verified against code: 2026-10-28.
+**Status legend:** diagrams 2 and 4 are split into **Implemented** (matches the code on `main`) and **Planned** (not built yet). Last verified against code: 2026-12-09.
 
 ---
 
@@ -200,31 +200,38 @@ Constraints and indexes not visible in the diagram:
 
 `ON DELETE` summary: **CASCADE** where a child has no meaning without its parent (sessions, memberships, roles, join rows). **RESTRICT** where deletion must be a conscious act (a user who owns an organization; a role that members still hold).
 
-### 2b. Planned: knowledge and chat domain (Phase 2–3, not built)
+### 2b. Implemented: chat (migration `0009`, ADR-014)
 
 ```mermaid
 erDiagram
-    workspaces ||--o{ CONVERSATION : has
-    CONVERSATION ||--o{ MESSAGE : contains
-    MESSAGE ||--o{ CITATION : cites
-    CITATION }o--|| document_chunks : references
+    organization_members ||--o{ conversations : "owns (cascade on leave)"
+    workspaces |o--o{ conversations : "optionally limited to"
+    conversations ||--o{ messages : contains
+    messages ||--o{ citations : "cites [n]"
+    citations }o--o| document_chunks : "SET NULL on delete"
 
-    CONVERSATION {
+    conversations {
         uuid id PK
-        uuid workspace_id FK
+        uuid organization_id FK
         uuid user_id FK
+        uuid workspace_id FK "null: all visible workspaces"
+        text title
+        timestamptz updated_at
     }
-    MESSAGE {
+    messages {
         uuid id PK
         uuid conversation_id FK
-        string role
+        enum role "user | assistant"
         text content
+        enum status "complete | interrupted | failed"
+        text model
+        int input_tokens
+        int output_tokens
     }
-    CITATION {
-        uuid id PK
-        uuid message_id FK
-        uuid chunk_id FK
-        float confidence_score
+    citations {
+        uuid message_id PK, FK
+        int number PK
+        uuid chunk_id FK "nullable"
     }
 ```
 
@@ -346,7 +353,7 @@ Today these are mounted per route, not globally. `/auth/register` and `/auth/log
 
 ## 5. Document Ingestion Pipeline
 
-Built up to storing chunks with their embeddings (ADR-010, ADR-011, ADR-012). Search and notifications are planned.
+Built: chunks are stored with their embeddings (ADR-010, ADR-011, ADR-012) and the full-text column updates itself (ADR-013). Notifications are planned.
 
 ```mermaid
 flowchart TD
@@ -362,7 +369,7 @@ flowchart TD
     Clean --> Chunk[Split by heading, paragraph, sentence]
     Chunk --> Embed["Embed each chunk via Gemini<br/>title: file > heading | text: chunk"]
     Embed --> Store[Store chunks + vectors in Postgres<br/>in one transaction]
-    Store --> Index["Update search index (planned)"]
+    Store --> Index["Search index: HNSW + generated tsvector"]
     Index --> Ready[status = ready]
     Ready --> Notify["Notify user (planned; poll for now)"]
 
@@ -376,7 +383,7 @@ flowchart TD
 
 ## 6. RAG Retrieval & Chat Flow
 
-Search is built (ADR-013); from "Assemble context" on is planned. Both searches include the caller's visibility rule (`visibleTo`) in their SQL, so hidden chunks are never read. Filtering the results afterwards would be too late (see ADR-009).
+Built: search (ADR-013) and chat (ADR-014). Search runs with the asker's permissions at the time they ask. Both searches include the caller's visibility rule (`visibleTo`) in their SQL, so hidden chunks are never read. Filtering the results afterwards would be too late (see ADR-009).
 
 ```mermaid
 flowchart TD
@@ -391,12 +398,16 @@ flowchart TD
         Kw --> Merge
     end
 
-    Merge --> TopN[Top-N chunks]
-    TopN --> Context[Assemble context:<br/>system + history + chunks + question]
-    Context --> LLM[Call Gemini]
-    LLM --> Stream[Stream tokens to client]
-    LLM --> Citations[Attach citations to chunks used]
-    Citations --> Save[Save message + citations]
+    Merge --> TopN["Top 8 chunks → event: sources"]
+    TopN --> None{Any?}
+    None -->|no| Fixed["Fixed 'not found' answer, no model call"]
+    None -->|yes| Context["Prompt: rules + last 6 turns<br/>+ numbered source tags + question"]
+    Context --> LLM["Gemini 3.5 Flash-Lite, streamGenerateContent<br/>one retry on 429/503 before any text"]
+    LLM --> Stream["event: token (SSE)"]
+    LLM --> Cite["Parse [n], drop unknown numbers"]
+    Cite --> Save["Save answer + citations<br/>complete / failed / interrupted"]
+    Save --> Done["event: done or error"]
+    Disconnect[Client disconnects] -.->|abort| LLM
 ```
 
 ---

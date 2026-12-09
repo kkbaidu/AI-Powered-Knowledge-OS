@@ -64,6 +64,13 @@
       "when": 1796798237054,
       "tag": "0008_chunk_search",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796801402676,
+      "tag": "0009_chat",
+      "breakpoints": true
     }
   ]
 }
