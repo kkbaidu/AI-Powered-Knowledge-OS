@@ -1,0 +1,15 @@
+// What the app needs from a text model. Gemini is one implementation; tests use a fake.
+export interface ChatModel {
+  readonly model: string;
+  // Yields the answer as it is written. Stops when `signal` aborts.
+  stream(request: ChatRequest, signal: AbortSignal): AsyncIterable<ChatEvent>;
+}
+
+export interface ChatRequest {
+  system: string;
+  messages: { role: "user" | "model"; text: string }[]; // oldest first, ending with the user
+}
+
+export type ChatEvent =
+  | { type: "text"; text: string }
+  | { type: "usage"; inputTokens: number; outputTokens: number };

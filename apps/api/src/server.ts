@@ -6,6 +6,7 @@ import { createPostgresPool } from "./infra/postgres.js";
 import { createRedisClient } from "./infra/redis.js";
 import { createRedisRateLimiter } from "./infra/rateLimiter.js";
 import { createGeminiEmbeddings } from "./ai/gemini.js";
+import { createGeminiChat } from "./ai/geminiChat.js";
 import { createDocumentQueue } from "./infra/documentQueue.js";
 import { createS3Storage } from "./infra/storage.js";
 
@@ -19,7 +20,8 @@ async function main() {
   const embedder = config.gemini.apiKey
     ? createGeminiEmbeddings({ apiKey: config.gemini.apiKey, timeoutMs: 5_000, retryDelaysMs: [] })
     : undefined;
-  if (!embedder) logger.warn("GEMINI_API_KEY is not set: search will use keywords only");
+  const chatModel = config.gemini.apiKey ? createGeminiChat({ apiKey: config.gemini.apiKey }) : undefined;
+  if (!embedder) logger.warn("GEMINI_API_KEY is not set: search will use keywords only, and chat is off");
 
   let shuttingDown = false;
   const app = createApp({
@@ -30,6 +32,7 @@ async function main() {
     storage: createS3Storage(config.minio),
     documentQueue,
     ...(embedder ? { embedder } : {}),
+    ...(chatModel ? { chatModel } : {}),
     trustProxyHops: config.trustProxyHops,
     isShuttingDown: () => shuttingDown,
   });
