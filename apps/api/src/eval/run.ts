@@ -44,6 +44,10 @@ import {
 import { QUESTIONS, type EvalQuestion } from "./questions.js";
 
 const TOP_K = 8; // what chat gives the model
+// Documents that quote the questions or their answers. Indexing them would leak the answer
+// key into the corpus (the first run after ADR-015 was written found it ranked above the
+// real passages).
+export const EXCLUDED = new Set(["015-evaluation.md"]);
 const CUTOFFS = [0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7];
 const REPO = new URL("../../../../", import.meta.url);
 // fileURLToPath, not URL.pathname: the latter keeps %20 for spaces in folder names.
@@ -71,7 +75,7 @@ async function main() {
 
     // 1. The corpus, processed exactly as the worker would.
     const storage = createMemoryStorage();
-    const files = ["README.md", ...(await readdir(new URL("docs/adr/", REPO))).filter((f) => f.endsWith(".md")).sort().map((f) => `docs/adr/${f}`)];
+    const files = ["README.md", ...(await readdir(new URL("docs/adr/", REPO))).filter((f) => f.endsWith(".md") && !EXCLUDED.has(f)).sort().map((f) => `docs/adr/${f}`)];
     for (const path of files) {
       const doc = await uploadDocument({ db, storage, documentQueue: noopDocumentQueue }, workspace, owner.userId, {
         name: path.split("/").at(-1)!,
