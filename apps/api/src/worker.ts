@@ -1,4 +1,5 @@
 import { config } from "./config.js";
+import { createGeminiEmbeddings } from "./ai/gemini.js";
 import { createDb } from "./db/client.js";
 import { createDocumentQueue } from "./infra/documentQueue.js";
 import { createPostgresPool } from "./infra/postgres.js";
@@ -10,10 +11,19 @@ import { logger } from "./logger.js";
 const SWEEP_EVERY_MS = 60_000;
 
 // The second process, next to the API (server.ts). Same code base, scaled on its own.
+if (!config.gemini.apiKey) {
+  logger.fatal("GEMINI_API_KEY is not set. Add it to .env; get one at https://aistudio.google.com/apikey");
+  process.exit(1);
+}
+
 const pgPool = createPostgresPool(config.postgres);
 const db = createDb(pgPool);
 const queue = createDocumentQueue(config.redis);
-const worker = createDocumentWorker(config.redis, { db, storage: createS3Storage(config.minio) });
+const worker = createDocumentWorker(config.redis, {
+  db,
+  storage: createS3Storage(config.minio),
+  embedder: createGeminiEmbeddings({ apiKey: config.gemini.apiKey }),
+});
 
 async function sweep() {
   try {

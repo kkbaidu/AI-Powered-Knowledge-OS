@@ -10,7 +10,9 @@ import {
   unique,
   uniqueIndex,
   uuid,
+  vector,
 } from "drizzle-orm/pg-core";
+import { EMBEDDING_DIMENSIONS } from "../../ai/embeddings.js";
 import { timestamps, users } from "./identity.js";
 import { workspaces } from "./workspaces.js";
 
@@ -45,6 +47,9 @@ export const documents = pgTable(
     // Counts every start, including ones where the worker crashed. Also identifies an
     // attempt, so a worker that has been replaced cannot save its result.
     processingAttempts: integer("processing_attempts").notNull().default(0),
+    // Which model made its chunks' vectors. A question must be embedded by the same model,
+    // so this says which documents to process again after a model change.
+    embeddingModel: text("embedding_model"),
     // SET NULL: the document outlives the person who uploaded it
     uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
     ...timestamps,
@@ -80,11 +85,15 @@ export const documentChunks = pgTable(
     content: text("content").notNull(),
     section: text("section"), // "Authentication > OAuth"; null when there are no headings
     page: integer("page"), // where the chunk starts; only PDFs have pages
+    // The chunk's meaning as a point in space: similar text, nearby points.
+    embedding: vector("embedding", { dimensions: EMBEDDING_DIMENSIONS }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("document_chunks_document_position_uq").on(t.documentId, t.position),
     index("document_chunks_workspace_id_idx").on(t.workspaceId),
+    // Approximate nearest-neighbour search by cosine distance (see ADR-012).
+    index("document_chunks_embedding_idx").using("hnsw", t.embedding.op("vector_cosine_ops")),
     foreignKey({
       name: "document_chunks_document_same_workspace_fk",
       columns: [t.documentId, t.workspaceId, t.organizationId],

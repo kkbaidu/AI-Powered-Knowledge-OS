@@ -28,7 +28,7 @@ extract text in a separate process → split into chunks → save chunks and `re
 | Only the latest attempt may save (fencing token) | A worker that stalls can wake up after it was replaced. Its attempt number is old, so its writes match no row | None worth naming |
 | Extraction in a child process, with a 60 s limit, a heap limit and no environment variables | A hostile file can hang or crash only that process, and finds no secrets in its environment | A process start per file. It is not a full sandbox: it can still use the network and read files. Use a locked-down container in production |
 | A separate worker process, same code base | Parsing never slows down requests, and workers scale on their own | Two processes to run |
-| Chunks of at most 2,000 characters with 200 of overlap, cut at paragraphs, then sentences | About 500 English tokens, and still within the 2,048-token embedding limit for languages that use a token per character | A starting point. Retrieval evaluation decides |
+| Chunks of at most 2,000 characters with 200 of overlap, cut at paragraphs, then sentences | About 500 English tokens: small enough to be about one thing, large enough to answer from. Well within the embedding model's 8,192-token input (ADR-012) | A starting point. Retrieval evaluation decides |
 | A chunk never spans two headings, and stores its heading path and page | Text about two subjects matches neither well, and citations can say where an answer comes from | Short sections make short chunks |
 | `workspace_id` on every chunk, tied to the document by a composite foreign key | Search can filter by workspace without a join, and the copy cannot be wrong | A wider foreign key |
 | unpdf for PDF; fflate and a small reader for .docx | PDF is far too complex to write ourselves. A .docx needs one XML file, and reading it ourselves gives a hard limit against zip bombs | Headers, footnotes and table layout are ignored |
@@ -37,8 +37,6 @@ extract text in a separate process → split into chunks → save chunks and `re
 - No OCR: scanned PDFs fail with `no_text`.
 - PDFs have pages but no headings. Word headings are recognised by the English style ids.
 - No way to retry a failed document except deleting and uploading it again.
-- `ready` means "split into chunks" for now. Once embeddings exist it will include them, and
-  documents processed before then must be processed again.
 - The heap limit does not cover all memory a parser can use. Give the worker's container a
   memory limit.
 

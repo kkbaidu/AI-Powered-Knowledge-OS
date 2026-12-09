@@ -1,4 +1,5 @@
 import { buffer } from "node:stream/consumers";
+import type { EmbeddingProvider } from "../ai/embeddings.js";
 import type { Database } from "../db/client.js";
 import type { FileStorage } from "../infra/storage.js";
 import { logger } from "../logger.js";
@@ -14,13 +15,14 @@ export const MAX_ATTEMPTS = RETRY_DELAYS_MS.length + 1;
 export interface IngestionDeps {
   db: Database;
   storage: FileStorage;
+  embedder: EmbeddingProvider;
   extract?: typeof runExtraction; // tests replace it
 }
 
-// Turns an uploaded file into chunks. Safe to run twice for the same document: queues
+// Turns an uploaded file into searchable chunks: text, split, embedded. Safe to run twice for the same document: queues
 // deliver at least once, never exactly once. Throws only when it should be tried again.
 export async function processDocument(
-  { db, storage, extract = runExtraction }: IngestionDeps,
+  { db, storage, embedder, extract = runExtraction }: IngestionDeps,
   documentId: string,
 ): Promise<void> {
   const document = await startAttempt(db, documentId);
@@ -39,7 +41,12 @@ export async function processDocument(
   try {
     const content = await buffer(await storage.get(document.storageKey));
     const chunks = chunkBlocks(await extract({ mimeType: document.mimeType, content }));
-    const saved = await saveChunks(db, document, chunks);
+    // Before the transaction: never hold database locks while waiting on the network.
+    const vectors = await embedder.embedDocuments(
+      chunks.map((chunk) => ({ title: [document.name, chunk.section].filter(Boolean).join(" > "), text: chunk.content })),
+    );
+    const embedded = chunks.map((chunk, i) => ({ ...chunk, embedding: vectors[i]! }));
+    const saved = await saveChunks(db, document, embedded, embedder.model);
     log.info({ chunks: chunks.length, saved }, "Document processed");
   } catch (err) {
     if (err instanceof UnprocessableFileError) {
