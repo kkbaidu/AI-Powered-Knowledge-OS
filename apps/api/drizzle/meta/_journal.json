@@ -50,6 +50,13 @@
       "when": 1796757464947,
       "tag": "0006_document_chunks",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796797575373,
+      "tag": "0007_chunk_embeddings",
+      "breakpoints": true
     }
   ]
 }
