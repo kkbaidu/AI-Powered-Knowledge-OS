@@ -61,6 +61,19 @@ Cosine distance: the relevant chunk of an answerable question lay between 0.205 
 | 0.40 | 100% | 50% |
 | 0.45 | 100% | 10% |
 
+## Changes measured
+
+| Change | Chunks | Hybrid hit@1 | hit@3 | MRR | Answered | Citation precision |
+|---|---|---|---|---|---|---|
+| Baseline (above) | 111 | 0.50 | 0.81 | 0.70 | 35/36 | 0.77 |
+| Bold lead-ins as subheadings (ADR-011) | 124 | **0.63** | **0.84** | **0.77** | 36/36 | 0.81 |
+
+Paraphrased questions only for the retrieval columns; exact codes stayed at 1.0. The
+chunking change moved four questions to rank 1, all in the two ADRs written with bold
+lead-ins (`fail-fast`, `async-errors`, `liveness` from 4th, `readiness-timeout`), and no
+question ranked lower. Their relevant chunks moved 0.05 to 0.11 closer to the question.
+Answer columns vary by about one question between runs.
+
 ## Decisions
 
 | Decision | Why | Cost / when to change |
@@ -81,8 +94,9 @@ Cosine distance: the relevant chunk of an answerable question lay between 0.205 
   `STOP` (no reason, `MAX_TOKENS`, `SAFETY`, `RECITATION`) is an error and the partial
   answer is saved as `failed`.
 - **Headings drive chunk quality.** ADR-004 uses bold paragraphs instead of subheadings, so
-  health checks share a chunk with logging and validation; "Why doesn't the liveness check
-  look at Postgres?" ranks 4th. Splitting on bold lead-ins, or rewriting that ADR, would fix it.
+  health checks shared a chunk with logging and validation and "Why doesn't the liveness
+  check look at Postgres?" ranked 4th. Fixed by treating bold lead-ins as subheadings (see
+  Changes measured).
 - **Two labels were too narrow.** On review, `change-role` and `liveness` were answered
   correctly from a second passage in the same ADR. Both passages are now accepted. Labels
   were changed only where the other passage genuinely answers the question.
