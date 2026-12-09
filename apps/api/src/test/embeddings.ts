@@ -25,3 +25,20 @@ export function createFakeEmbeddings() {
     },
   } satisfies EmbeddingProvider & { calls: DocumentText[][] };
 }
+
+// Gives chosen texts chosen meanings: any text containing one of the phrases points along
+// that phrase's axis, so "money back" and "refunds" can mean the same thing with no shared
+// word. Other texts get unrelated vectors.
+export function createTopicEmbeddings(topics: string[][], model = "fake") {
+  const vectorFor = (text: string) => {
+    const lower = text.toLowerCase();
+    const axis = topics.findIndex((phrases) => phrases.some((p) => lower.includes(p)));
+    if (axis < 0) return fakeVector(text);
+    return Array.from({ length: EMBEDDING_DIMENSIONS }, (_, i) => (i === axis ? 1 : 0));
+  };
+  return {
+    model,
+    embedDocuments: async (items: DocumentText[]) => items.map((item) => vectorFor(item.text)),
+    embedQuery: async (question: string) => vectorFor(question),
+  } satisfies EmbeddingProvider;
+}
