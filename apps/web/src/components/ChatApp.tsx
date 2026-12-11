@@ -5,6 +5,7 @@ import { ApiError, createApi } from "@/lib/api";
 import { readServerEvents } from "@/lib/serverEvents";
 import type { Conversation, Message, Organization, SourceSummary } from "@/lib/types";
 import { Answer } from "./Answer";
+import { AlertIcon, ArrowUpIcon, CloseIcon, MenuIcon, PlusIcon, SignOutIcon, StopIcon } from "./Icons";
 import { LoginForm } from "./LoginForm";
 import { SourcePanel, type ShownSource } from "./SourcePanel";
 
@@ -28,6 +29,7 @@ export function ChatApp() {
   const [shown, setShown] = useState<(ShownSource & { messageId: string }) | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [navOpen, setNavOpen] = useState(false); // the conversation drawer, on narrow screens
   const stopRef = useRef<AbortController | null>(null);
   const answerRef = useRef(""); // the live answer so far, readable after the stream ends
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -79,6 +81,7 @@ export function ChatApp() {
 
   async function open(id: string | null) {
     if (live) return;
+    setNavOpen(false);
     setActiveId(id);
     setShown(null);
     setNotice(null);
@@ -193,38 +196,81 @@ export function ChatApp() {
     if (source) setShown({ messageId: "live", number: n, document: source.document, section: source.section, page: source.page, text: null });
   }
 
-  if (phase === "starting") return <main className="center muted">Loading…</main>;
+  if (phase === "starting") return <main className="boot"><p className="thinking">Loading…</p></main>;
   if (phase === "signed-out") return <LoginForm onLogin={login} />;
+
+  const activeTitle = conversations.find((c) => c.id === activeId)?.title ?? "New conversation";
+  const busy = !!live;
 
   return (
     <div className={shown ? "app with-sources" : "app"}>
-      <nav className="sidebar" aria-label="Conversations">
-        <div className="org">{org?.name ?? "No organization"}</div>
-        <button type="button" className="new" onClick={() => open(null)} disabled={!org || !!live}>
-          + New conversation
+      <div className={navOpen ? "scrim open" : "scrim"} onClick={() => setNavOpen(false)} aria-hidden="true" />
+      <nav className={navOpen ? "sidebar open" : "sidebar"} aria-label="Conversations" onKeyDown={(e) => e.key === "Escape" && setNavOpen(false)}>
+        <div className="brand">
+          <span className="mark" aria-hidden="true">A</span>
+          <span className="brand-text">
+            <span className="brand-name">Atlas</span>
+            <span className="org">{org?.name ?? "No organization"}</span>
+          </span>
+          <button type="button" className="icon-btn" onClick={() => setNavOpen(false)} aria-label="Close conversations">
+            <CloseIcon />
+          </button>
+        </div>
+        <button type="button" className="new" onClick={() => open(null)} disabled={!org || busy}>
+          <PlusIcon />
+          New conversation
         </button>
+        <div className="section-label">Recent</div>
         <ul>
+          {conversations.length === 0 && <li className="empty-list">No conversations yet</li>}
           {conversations.map((c) => (
             <li key={c.id} className={c.id === activeId ? "active" : undefined}>
-              <button type="button" className="title" onClick={() => open(c.id)} disabled={!!live}>
+              <button
+                type="button"
+                className="title"
+                onClick={() => open(c.id)}
+                disabled={busy}
+                aria-current={c.id === activeId ? "page" : undefined}
+                title={c.title}
+              >
                 {c.title}
               </button>
-              <button type="button" className="link delete" aria-label={`Delete ${c.title}`} onClick={() => remove(c.id)} disabled={!!live}>
-                ✕
+              <button type="button" className="icon-btn delete" aria-label={`Delete ${c.title}`} onClick={() => remove(c.id)} disabled={busy}>
+                <CloseIcon />
               </button>
             </li>
           ))}
         </ul>
-        <button type="button" className="link logout" onClick={logout}>
+        <button type="button" className="logout" onClick={logout}>
+          <SignOutIcon />
           Sign out
         </button>
       </nav>
 
       <main className="chat">
+        <header className="topbar">
+          <button type="button" className="icon-btn" onClick={() => setNavOpen(true)} aria-label="Show conversations" aria-expanded={navOpen}>
+            <MenuIcon />
+          </button>
+          <span className="title">{activeTitle}</span>
+          <button type="button" className="icon-btn" onClick={() => open(null)} disabled={!org || busy} aria-label="New conversation">
+            <PlusIcon />
+          </button>
+        </header>
+
         <div className="messages" aria-live="polite">
-          {!org && <p className="muted center">You are not in an organization yet. Create one or accept an invitation first.</p>}
+          {!org && (
+            <div className="empty">
+              <h2>No organization yet</h2>
+              <p>You are not in an organization yet. Create one or accept an invitation first.</p>
+            </div>
+          )}
           {org && messages.length === 0 && !live && (
-            <p className="muted center">Ask anything about the documents you can see in {org.name}.</p>
+            <div className="empty">
+              <span className="mark" aria-hidden="true">A</span>
+              <h2>What do you want to know?</h2>
+              <p>Ask anything about the documents you can see in {org.name}.</p>
+            </div>
           )}
           {messages.map((m) =>
             m.role === "user" ? (
@@ -240,7 +286,10 @@ export function ChatApp() {
                   selected={shown?.messageId === m.id ? shown.number : null}
                 />
                 {m.status !== "complete" && (
-                  <p className="status">{m.status === "interrupted" ? "Stopped before it finished." : "The AI could not finish this answer."}</p>
+                  <p className="status">
+                    <AlertIcon />
+                    {m.status === "interrupted" ? "Stopped before it finished." : "The AI could not finish this answer."}
+                  </p>
                 )}
               </div>
             ),
@@ -257,40 +306,46 @@ export function ChatApp() {
                     selected={shown?.messageId === "live" ? shown.number : null}
                   />
                 ) : (
-                  <p className="muted">{live.sources ? `Reading ${live.sources.length} passages…` : "Searching your documents…"}</p>
+                  <p className="thinking">{live.sources ? `Reading ${live.sources.length} passages…` : "Searching your documents…"}</p>
                 )}
               </div>
             </>
           )}
           {notice && (
-            <p className="error" role="alert">
-              {notice}
-            </p>
+            <div className="notice" role="alert">
+              <AlertIcon />
+              <p>{notice}</p>
+            </div>
           )}
           <div ref={endRef} />
         </div>
 
-        <form className="composer" onSubmit={submit}>
-          <textarea
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder="Ask a question (Enter to send, Shift+Enter for a new line)"
-            maxLength={MAX_QUESTION}
-            rows={2}
-            disabled={!org}
-            aria-label="Question"
-          />
-          {live ? (
-            <button type="button" onClick={() => stopRef.current?.abort()}>
-              Stop
-            </button>
-          ) : (
-            <button type="submit" disabled={!org || !draft.trim()}>
-              Ask
-            </button>
-          )}
-        </form>
+        <div className="composer-wrap">
+          <form className="composer" onSubmit={submit}>
+            <textarea
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={onKeyDown}
+              placeholder={org ? `Ask about ${org.name}'s documents` : "Ask a question"}
+              maxLength={MAX_QUESTION}
+              rows={1}
+              disabled={!org}
+              aria-label="Question"
+            />
+            {live ? (
+              <button type="button" className="btn-primary send stop" onClick={() => stopRef.current?.abort()} aria-label="Stop answer">
+                <StopIcon />
+              </button>
+            ) : (
+              <button type="submit" className="btn-primary send" disabled={!org || !draft.trim()} aria-label="Ask">
+                <ArrowUpIcon />
+              </button>
+            )}
+          </form>
+          <p className="hint">
+            <kbd>Enter</kbd> to send · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line
+          </p>
+        </div>
       </main>
 
       {shown && <SourcePanel source={shown} onClose={() => setShown(null)} />}

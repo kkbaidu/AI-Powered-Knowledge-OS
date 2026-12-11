@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { ApiError } from "@/lib/api";
+import { AlertIcon } from "./Icons";
 
 export function LoginForm({ onLogin }: { onLogin: (email: string, password: string) => Promise<void> }) {
   const [error, setError] = useState<string | null>(null);
@@ -25,18 +26,26 @@ export function LoginForm({ onLogin }: { onLogin: (email: string, password: stri
   return (
     <main className="login">
       <form onSubmit={submit}>
-        <h1>Atlas</h1>
-        <p className="muted">Sign in to ask questions about your documents.</p>
+        <div className="heading">
+          <span className="mark" aria-hidden="true">A</span>
+          <h1>Sign in to Atlas</h1>
+          <p className="muted">Ask questions about your documents.</p>
+        </div>
         <label>
           Email
-          <input name="email" type="email" autoComplete="username" required />
+          <input className="field" name="email" type="email" autoComplete="username" required />
         </label>
         <label>
           Password
-          <input name="password" type="password" autoComplete="current-password" required />
+          <input className="field" name="password" type="password" autoComplete="current-password" required />
         </label>
-        {error && <p className="error" role="alert">{error}</p>}
-        <button type="submit" disabled={busy}>
+        {error && (
+          <div className="notice" role="alert">
+            <AlertIcon />
+            <p>{error}</p>
+          </div>
+        )}
+        <button type="submit" className="btn-primary" disabled={busy}>
           {busy ? "Signing in…" : "Sign in"}
         </button>
       </form>
