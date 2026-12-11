@@ -62,8 +62,20 @@ export async function runAgent(
     input,
     model: deps.agentModel.model,
   });
+  return startRun(deps, viewer, agent, run, signal, limits);
+}
+
+// Runs a run that exists already, from its input: a new one, or one a trigger queued.
+export function startRun(
+  deps: AgentDeps,
+  viewer: WorkspaceViewer,
+  agent: Agent,
+  run: AgentRun,
+  signal: AbortSignal,
+  limits: AgentLimits = DEFAULT_LIMITS,
+): Promise<AgentRun> {
   const state: RunState = {
-    turns: [{ role: "user", text: input }],
+    turns: [{ role: "user", text: run.input }],
     sources: [],
     modelCalls: 0,
     toolCalls: 0,

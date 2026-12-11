@@ -1,5 +1,6 @@
 import { buffer } from "node:stream/consumers";
 import type { EmbeddingProvider } from "../ai/embeddings.js";
+import type { AgentQueue } from "../infra/agentQueue.js";
 import type { Database } from "../db/client.js";
 import type { FileStorage } from "../infra/storage.js";
 import { logger } from "../logger.js";
@@ -16,13 +17,14 @@ export interface IngestionDeps {
   db: Database;
   storage: FileStorage;
   embedder: EmbeddingProvider;
+  agentQueue?: AgentQueue; // for runs this document starts; without it, the sweep queues them
   extract?: typeof runExtraction; // tests replace it
 }
 
 // Turns an uploaded file into searchable chunks: text, split, embedded. Safe to run twice for the same document: queues
 // deliver at least once, never exactly once. Throws only when it should be tried again.
 export async function processDocument(
-  { db, storage, embedder, extract = runExtraction }: IngestionDeps,
+  { db, storage, embedder, agentQueue, extract = runExtraction }: IngestionDeps,
   documentId: string,
 ): Promise<void> {
   const document = await startAttempt(db, documentId);
@@ -47,7 +49,11 @@ export async function processDocument(
     );
     const embedded = chunks.map((chunk, i) => ({ ...chunk, embedding: vectors[i]! }));
     const saved = await saveChunks(db, document, embedded, embedder.model);
-    log.info({ chunks: chunks.length, saved }, "Document processed");
+    log.info({ chunks: chunks.length, saved: saved !== null, agentRuns: saved?.queuedRuns.length ?? 0 }, "Document processed");
+    // The runs are already saved; if Redis is down now, the sweep queues them later.
+    for (const runId of saved?.queuedRuns ?? []) {
+      await agentQueue?.add(runId).catch((err: unknown) => log.error({ err, runId }, "Could not queue agent run; the sweep will"));
+    }
   } catch (err) {
     if (err instanceof UnprocessableFileError) {
       log.warn({ err }, "Document cannot be processed");

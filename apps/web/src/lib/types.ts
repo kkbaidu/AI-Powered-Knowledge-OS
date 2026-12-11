@@ -55,11 +55,13 @@ export interface Agent {
   instructions: string;
   workspaceId: string | null; // null: every workspace the person running it can see
   tools: ToolName[];
+  // Runs by itself on each new document in its workspace (ADR-020); runsAsYou: its runs are yours.
+  trigger: { event: "document_ready"; runsAsYou: boolean } | null;
   createdAt: string;
   updatedAt: string;
 }
 
-export type RunStatus = "running" | "awaiting_approval" | "completed" | "interrupted" | "failed";
+export type RunStatus = "queued" | "running" | "awaiting_approval" | "completed" | "interrupted" | "failed";
 
 export interface AgentRun {
   id: string;
@@ -68,6 +70,7 @@ export interface AgentRun {
   status: RunStatus;
   output: string | null;
   error: string | null;
+  documentId: string | null; // set when a trigger started it for a new document
   startedAt: string;
   finishedAt: string | null;
 }
