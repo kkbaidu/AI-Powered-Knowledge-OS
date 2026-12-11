@@ -5,7 +5,22 @@ import { ApiError, createApi } from "@/lib/api";
 import { readServerEvents } from "@/lib/serverEvents";
 import type { Conversation, Message, Organization, SourceSummary } from "@/lib/types";
 import { Answer } from "./Answer";
-import { AlertIcon, ArrowUpIcon, CloseIcon, MenuIcon, PlusIcon, SignOutIcon, StopIcon } from "./Icons";
+import { citedNumbers } from "@/lib/answerText";
+import { groupByDate } from "@/lib/dateGroups";
+import {
+  AlertIcon,
+  ArrowUpIcon,
+  CheckIcon,
+  CloseIcon,
+  CopyIcon,
+  DocumentIcon,
+  Logo,
+  MenuIcon,
+  NewChatIcon,
+  SignOutIcon,
+  StopIcon,
+  TrashIcon,
+} from "./Icons";
 import { LoginForm } from "./LoginForm";
 import { SourcePanel, type ShownSource } from "./SourcePanel";
 
@@ -30,6 +45,7 @@ export function ChatApp() {
   const [notice, setNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [navOpen, setNavOpen] = useState(false); // the conversation drawer, on narrow screens
+  const [copied, setCopied] = useState<string | null>(null); // id of the answer just copied
   const stopRef = useRef<AbortController | null>(null);
   const answerRef = useRef(""); // the live answer so far, readable after the stream ends
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -90,7 +106,9 @@ export function ChatApp() {
 
   async function remove(id: string) {
     if (!org || !window.confirm("Delete this conversation? This cannot be undone.")) return;
-    await api.json(`/organizations/${org.id}/conversations/${id}`, { method: "DELETE" });
+    await api.json(`/organizations/${org.id}/conversations/${id}`, {
+      method: "DELETE",
+    });
     setConversations((list) => list.filter((c) => c.id !== id));
     if (id === activeId) await open(null);
   }
@@ -127,7 +145,9 @@ export function ChatApp() {
       });
       if (!res.ok || !res.body) {
         // Refused before streaming (rate limit, AI not configured...): a normal JSON error.
-        const body = (await res.json().catch(() => null)) as { error?: { message: string } } | null;
+        const body = (await res.json().catch(() => null)) as {
+          error?: { message: string };
+        } | null;
         setNotice(body?.error?.message ?? "Something went wrong.");
         setDraft(question); // nothing was saved, so give the question back
         return;
@@ -137,8 +157,7 @@ export function ChatApp() {
         else if (event === "token") {
           answerRef.current += (data as { text: string }).text;
           setLive((l) => l && { ...l, answer: answerRef.current });
-        }
-        else if (event === "error") setNotice((data as { message: string }).message);
+        } else if (event === "error") setNotice((data as { message: string }).message);
       }
     } catch {
       if (!stop.signal.aborted) setNotice("The connection was lost before the answer finished.");
@@ -193,159 +212,287 @@ export function ChatApp() {
 
   function showLive(n: number) {
     const source = live?.sources?.[n - 1];
-    if (source) setShown({ messageId: "live", number: n, document: source.document, section: source.section, page: source.page, text: null });
+    if (source)
+      setShown({
+        messageId: "live",
+        number: n,
+        document: source.document,
+        section: source.section,
+        page: source.page,
+        text: null,
+      });
   }
 
-  if (phase === "starting") return <main className="boot"><p className="thinking">Loading…</p></main>;
+  if (phase === "starting")
+    return (
+      <main className="boot" aria-busy="true">
+        <Logo size={36} />
+        <span className="sr-only">Loading…</span>
+      </main>
+    );
   if (phase === "signed-out") return <LoginForm onLogin={login} />;
+
+  async function copy(id: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(id);
+      setTimeout(() => setCopied((c) => (c === id ? null : c)), 1600);
+    } catch {
+      // Clipboard refused (permissions, insecure context): nothing to show.
+    }
+  }
 
   const activeTitle = conversations.find((c) => c.id === activeId)?.title ?? "New conversation";
   const busy = !!live;
+  const empty = !!org && messages.length === 0 && !live;
+
+  // A turn is a question and the answer that follows it.
+  const turns: { question: Message; answer?: Message }[] = [];
+  for (const m of messages) {
+    if (m.role === "user" || turns.length === 0) turns.push({ question: m });
+    else turns[turns.length - 1].answer = m;
+  }
+
+  const composer = (
+    <div className="composer-dock">
+      <form className="composer" onSubmit={submit} onClick={(e) => e.currentTarget.querySelector("textarea")?.focus()}>
+        <textarea
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={onKeyDown}
+          placeholder={empty ? "Ask a question…" : "Ask a follow-up…"}
+          maxLength={MAX_QUESTION}
+          rows={1}
+          disabled={!org}
+          aria-label="Question"
+          autoFocus
+        />
+        <div className="composer-row">
+          <span className="scope">
+            <DocumentIcon size={14} />
+            <span>{org ? `Searches ${org.name}'s documents` : "No organization"}</span>
+          </span>
+          {draft.length > MAX_QUESTION * 0.8 && (
+            <span className="count">
+              {draft.length.toLocaleString()} / {MAX_QUESTION.toLocaleString()}
+            </span>
+          )}
+          {live ? (
+            <button type="button" className="send" onClick={() => stopRef.current?.abort()} aria-label="Stop answer">
+              <StopIcon />
+            </button>
+          ) : (
+            <button type="submit" className="send" disabled={!org || !draft.trim()} aria-label="Ask">
+              <ArrowUpIcon />
+            </button>
+          )}
+        </div>
+      </form>
+      {!empty && <p className="fineprint">Answers come only from documents you can access. Check the source before you act on one.</p>}
+    </div>
+  );
+
+  function sourceChips(items: { number: number; name: string | null }[], onOpen: (n: number) => void, messageId: string) {
+    if (items.length === 0) return null;
+    return (
+      <div className="sources-row" aria-label="Sources">
+        {items.map(({ number, name }) => {
+          const selected = shown?.messageId === messageId && shown.number === number;
+          return (
+            <button
+              key={number}
+              type="button"
+              className={["source-chip", selected && "selected", !name && "gone"].filter(Boolean).join(" ")}
+              onClick={() => onOpen(number)}
+              aria-label={`Show source ${number}${name ? `: ${name}` : ""}`}
+            >
+              <span className="cite" aria-hidden="true">
+                {number}
+              </span>
+              <span>{name ?? "Unavailable"}</span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
 
   return (
     <div className={shown ? "app with-sources" : "app"}>
       <div className={navOpen ? "scrim open" : "scrim"} onClick={() => setNavOpen(false)} aria-hidden="true" />
-      <nav className={navOpen ? "sidebar open" : "sidebar"} aria-label="Conversations" onKeyDown={(e) => e.key === "Escape" && setNavOpen(false)}>
-        <div className="brand">
-          <span className="mark" aria-hidden="true">A</span>
-          <span className="brand-text">
-            <span className="brand-name">Atlas</span>
-            <span className="org">{org?.name ?? "No organization"}</span>
-          </span>
-          <button type="button" className="icon-btn" onClick={() => setNavOpen(false)} aria-label="Close conversations">
+      <nav className={navOpen ? "rail open" : "rail"} aria-label="Conversations" onKeyDown={(e) => e.key === "Escape" && setNavOpen(false)}>
+        <div className="rail-head">
+          <Logo size={26} />
+          <span className="name">Atlas</span>
+          <button type="button" className="icon-btn close" onClick={() => setNavOpen(false)} aria-label="Close conversations">
             <CloseIcon />
           </button>
         </div>
-        <button type="button" className="new" onClick={() => open(null)} disabled={!org || busy}>
-          <PlusIcon />
-          New conversation
-        </button>
-        <div className="section-label">Recent</div>
-        <ul>
-          {conversations.length === 0 && <li className="empty-list">No conversations yet</li>}
-          {conversations.map((c) => (
-            <li key={c.id} className={c.id === activeId ? "active" : undefined}>
-              <button
-                type="button"
-                className="title"
-                onClick={() => open(c.id)}
-                disabled={busy}
-                aria-current={c.id === activeId ? "page" : undefined}
-                title={c.title}
-              >
-                {c.title}
-              </button>
-              <button type="button" className="icon-btn delete" aria-label={`Delete ${c.title}`} onClick={() => remove(c.id)} disabled={busy}>
-                <CloseIcon />
-              </button>
-            </li>
+        <div className="rail-new">
+          <button type="button" onClick={() => open(null)} disabled={!org || busy}>
+            <NewChatIcon />
+            New conversation
+          </button>
+        </div>
+        <div className="history">
+          {conversations.length === 0 && <p className="none">Your conversations will appear here.</p>}
+          {groupByDate(conversations).map((group) => (
+            <section key={group.label} className="group" aria-labelledby={`g-${group.label}`}>
+              <h2 id={`g-${group.label}`}>{group.label}</h2>
+              <ul>
+                {group.items.map((c) => (
+                  <li key={c.id} className={c.id === activeId ? "convo active" : "convo"}>
+                    <button
+                      type="button"
+                      className="open"
+                      onClick={() => open(c.id)}
+                      disabled={busy}
+                      aria-current={c.id === activeId ? "page" : undefined}
+                      title={c.title}
+                    >
+                      {c.title}
+                    </button>
+                    <button type="button" className="icon-btn delete" aria-label={`Delete ${c.title}`} onClick={() => remove(c.id)} disabled={busy}>
+                      <TrashIcon />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
-        <button type="button" className="logout" onClick={logout}>
-          <SignOutIcon />
-          Sign out
-        </button>
+        </div>
+        <div className="rail-foot">
+          <span className="avatar" aria-hidden="true">
+            {org?.name.charAt(0).toUpperCase() ?? "?"}
+          </span>
+          <span className="who">
+            <b>{org?.name ?? "No organization"}</b>
+            {org && <span>{org.role}</span>}
+          </span>
+          <button type="button" className="icon-btn" onClick={logout} aria-label="Sign out" title="Sign out">
+            <SignOutIcon />
+          </button>
+        </div>
       </nav>
 
-      <main className="chat">
-        <header className="topbar">
-          <button type="button" className="icon-btn" onClick={() => setNavOpen(true)} aria-label="Show conversations" aria-expanded={navOpen}>
+      <main className={empty ? "chat is-empty" : "chat"}>
+        <header className="chat-bar">
+          <button type="button" className="icon-btn mobile" onClick={() => setNavOpen(true)} aria-label="Show conversations" aria-expanded={navOpen}>
             <MenuIcon />
           </button>
-          <span className="title">{activeTitle}</span>
-          <button type="button" className="icon-btn" onClick={() => open(null)} disabled={!org || busy} aria-label="New conversation">
-            <PlusIcon />
+          <h1 className="title">{activeTitle}</h1>
+          <button type="button" className="icon-btn mobile" onClick={() => open(null)} disabled={!org || busy} aria-label="New conversation">
+            <NewChatIcon />
           </button>
         </header>
 
-        <div className="messages" aria-live="polite">
-          {!org && (
-            <div className="empty">
-              <h2>No organization yet</h2>
-              <p>You are not in an organization yet. Create one or accept an invitation first.</p>
-            </div>
-          )}
-          {org && messages.length === 0 && !live && (
-            <div className="empty">
-              <span className="mark" aria-hidden="true">A</span>
-              <h2>What do you want to know?</h2>
-              <p>Ask anything about the documents you can see in {org.name}.</p>
-            </div>
-          )}
-          {messages.map((m) =>
-            m.role === "user" ? (
-              <p key={m.id} className="question">
-                {m.content}
-              </p>
-            ) : (
-              <div key={m.id} className="reply">
-                <Answer
-                  text={m.content}
-                  isSource={(n) => m.citations.some((c) => c.number === n)}
-                  onCite={(n) => showSaved(m, n)}
-                  selected={shown?.messageId === m.id ? shown.number : null}
-                />
-                {m.status !== "complete" && (
-                  <p className="status">
-                    <AlertIcon />
-                    {m.status === "interrupted" ? "Stopped before it finished." : "The AI could not finish this answer."}
-                  </p>
-                )}
+        {!org ? (
+          <div className="welcome">
+            <p className="empty-org">You are not in an organization yet. Create one or accept an invitation first.</p>
+          </div>
+        ) : empty ? (
+          <div className="welcome">
+            <h1>
+              What do you want to know <span>from {org.name}&apos;s documents?</span>
+            </h1>
+            {notice && (
+              <div className="notice" role="alert">
+                <AlertIcon />
+                <p>{notice}</p>
               </div>
-            ),
-          )}
-          {live && (
-            <>
-              <p className="question">{live.question}</p>
-              <div className="reply">
-                {live.answer ? (
-                  <Answer
-                    text={live.answer}
-                    isSource={(n) => n >= 1 && n <= (live.sources?.length ?? 0)}
-                    onCite={showLive}
-                    selected={shown?.messageId === "live" ? shown.number : null}
-                  />
-                ) : (
-                  <p className="thinking">{live.sources ? `Reading ${live.sources.length} passages…` : "Searching your documents…"}</p>
-                )}
-              </div>
-            </>
-          )}
-          {notice && (
-            <div className="notice" role="alert">
-              <AlertIcon />
-              <p>{notice}</p>
-            </div>
-          )}
-          <div ref={endRef} />
-        </div>
-
-        <div className="composer-wrap">
-          <form className="composer" onSubmit={submit}>
-            <textarea
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={onKeyDown}
-              placeholder={org ? `Ask about ${org.name}'s documents` : "Ask a question"}
-              maxLength={MAX_QUESTION}
-              rows={1}
-              disabled={!org}
-              aria-label="Question"
-            />
-            {live ? (
-              <button type="button" className="btn-primary send stop" onClick={() => stopRef.current?.abort()} aria-label="Stop answer">
-                <StopIcon />
-              </button>
-            ) : (
-              <button type="submit" className="btn-primary send" disabled={!org || !draft.trim()} aria-label="Ask">
-                <ArrowUpIcon />
-              </button>
             )}
-          </form>
-          <p className="hint">
-            <kbd>Enter</kbd> to send · <kbd>Shift</kbd>+<kbd>Enter</kbd> for a new line
-          </p>
-        </div>
+            {composer}
+          </div>
+        ) : (
+          <>
+            <div className="thread" aria-live="polite">
+              {turns.map(({ question, answer }) => (
+                <div key={question.id} className="turn">
+                  <p className="question">{question.content}</p>
+                  {answer && (
+                    <div className="reply">
+                      <Logo size={26} />
+                      <div>
+                        <Answer
+                          text={answer.content}
+                          isSource={(n) => answer.citations.some((c) => c.number === n)}
+                          onCite={(n) => showSaved(answer, n)}
+                          selected={shown?.messageId === answer.id ? shown.number : null}
+                        />
+                        {sourceChips(
+                          [...answer.citations]
+                            .sort((a, b) => a.number - b.number)
+                            .map((c) => ({
+                              number: c.number,
+                              name: c.source?.document.name ?? null,
+                            })),
+                          (n) => showSaved(answer, n),
+                          answer.id,
+                        )}
+                        <div className="actions">
+                          {answer.content && (
+                            <button
+                              type="button"
+                              className="icon-btn"
+                              onClick={() => copy(answer.id, answer.content)}
+                              aria-label={copied === answer.id ? "Copied" : "Copy answer"}
+                              title={copied === answer.id ? "Copied" : "Copy"}
+                            >
+                              {copied === answer.id ? <CheckIcon /> : <CopyIcon />}
+                            </button>
+                          )}
+                          {answer.status !== "complete" && (
+                            <span className="status">
+                              <AlertIcon />
+                              {answer.status === "interrupted" ? "Stopped before it finished" : "The AI could not finish this answer"}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {live && (
+                <div className="turn">
+                  <p className="question">{live.question}</p>
+                  <div className="reply">
+                    <Logo size={26} />
+                    <div>
+                      {live.answer ? (
+                        <Answer
+                          text={live.answer}
+                          isSource={(n) => n >= 1 && n <= (live.sources?.length ?? 0)}
+                          onCite={showLive}
+                          selected={shown?.messageId === "live" ? shown.number : null}
+                        />
+                      ) : (
+                        <p className="thinking">{live.sources ? `Reading ${live.sources.length} passages…` : "Searching your documents…"}</p>
+                      )}
+                      {live.sources &&
+                        sourceChips(
+                          citedNumbers(live.answer, (n) => n >= 1 && n <= live.sources!.length).map((n) => ({
+                            number: n,
+                            name: live.sources![n - 1]!.document.name,
+                          })),
+                          showLive,
+                          "live",
+                        )}
+                    </div>
+                  </div>
+                </div>
+              )}
+              {notice && (
+                <div className="notice" role="alert">
+                  <AlertIcon />
+                  <p>{notice}</p>
+                </div>
+              )}
+              <div ref={endRef} />
+            </div>
+            {composer}
+          </>
+        )}
       </main>
 
       {shown && <SourcePanel source={shown} onClose={() => setShown(null)} />}

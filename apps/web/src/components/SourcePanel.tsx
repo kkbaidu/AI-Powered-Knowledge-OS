@@ -13,9 +13,7 @@ export interface ShownSource {
 }
 
 export function SourcePanel({ source, onClose }: { source: ShownSource; onClose: () => void }) {
-  const where = [source.section, source.page ? `page ${source.page}` : null].filter(Boolean).join(" · ");
-
-  // Escape closes the panel, as it would any side sheet.
+  // Escape closes the sheet, as it would any side panel.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -23,32 +21,47 @@ export function SourcePanel({ source, onClose }: { source: ShownSource; onClose:
   }, [onClose]);
 
   return (
-    <aside className="sources" aria-label={`Source ${source.number}`}>
-      <header>
-        <span className="badge">
-          <span className="cite" aria-hidden="true">{source.number}</span>
+    <aside className="sheet" aria-label={`Source ${source.number}`}>
+      <div className="sheet-bar">
+        <span className="label">
+          <span className="cite" aria-hidden="true">
+            {source.number}
+          </span>
           Source
         </span>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Close source">
           <CloseIcon />
         </button>
-      </header>
-      <div className="body">
+      </div>
+      <div className="sheet-body">
         {source.document ? (
           <>
-            <p className="document">
-              <DocumentIcon />
-              {source.document.name}
-            </p>
-            {where && <p className="where muted">{where}</p>}
+            <div className="sheet-doc">
+              <span className="doc-icon">
+                <DocumentIcon size={16} />
+              </span>
+              <div>
+                <h2>{source.document.name}</h2>
+                {source.section && <p>{source.section}</p>}
+              </div>
+            </div>
+            {source.page && (
+              <dl className="meta">
+                <dt>Page</dt>
+                <dd>{source.page}</dd>
+              </dl>
+            )}
             {source.text ? (
-              <blockquote>{source.text}</blockquote>
+              <>
+                <p className="passage-label">Passage used in the answer</p>
+                <blockquote className="passage">{source.text}</blockquote>
+              </>
             ) : (
               <p className="pending thinking">The passage appears here when the answer is finished.</p>
             )}
           </>
         ) : (
-          <p className="muted">This source was deleted, or you no longer have access to it.</p>
+          <p className="gone">This source was deleted, or you no longer have access to it.</p>
         )}
       </div>
     </aside>

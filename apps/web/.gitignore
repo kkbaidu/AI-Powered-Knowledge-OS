@@ -1,3 +1,7 @@
 .next/
 next-env.d.ts
 *.tsbuildinfo
+
+# Impeccable working files (decision sketches); the surface brief and design.json are committed
+.impeccable/mocks/
+.impeccable/review/

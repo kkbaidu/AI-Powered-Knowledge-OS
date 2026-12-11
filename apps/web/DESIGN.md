@@ -1,0 +1,174 @@
+---
+name: Atlas
+description: The familiar chat layout, finished to the standard of Claude.ai and Vercel. Monochrome, hairline-divided, one type family, light and dark from the OS.
+colors:
+  sheet: "#ffffff"
+  rail: "#fafafa"
+  subtle: "#f4f4f4"
+  hover: "#ededed"
+  hairline: "#ebebeb"
+  hairline-strong: "#dcdcdc"
+  ink: "#0a0a0a"
+  ink-secondary: "#404040"
+  muted: "#6f6f6f"
+  faint: "#8f8f8f"
+  primary: "#0a0a0a"
+  on-primary: "#ffffff"
+  danger: "#d4292f"
+  danger-surface: "#fdf1f1"
+  sheet-dark: "#0a0a0a"
+  rail-dark: "#0f0f0f"
+  ink-dark: "#ededed"
+  muted-dark: "#a0a0a0"
+typography:
+  display:
+    fontFamily: Geist
+    fontSize: 2rem
+    fontWeight: 600
+    lineHeight: 1.15
+    letterSpacing: -0.035em
+  title:
+    fontFamily: Geist
+    fontSize: 1.5rem
+    fontWeight: 600
+    lineHeight: 1.2
+    letterSpacing: -0.03em
+  answer:
+    fontFamily: Geist
+    fontSize: 1rem
+    fontWeight: 400
+    lineHeight: 1.72
+  body:
+    fontFamily: Geist
+    fontSize: 0.93rem
+    fontWeight: 400
+    lineHeight: 1.5
+  label:
+    fontFamily: Geist
+    fontSize: 0.75rem
+    fontWeight: 500
+    lineHeight: 1.4
+  code:
+    fontFamily: Geist Mono
+    fontSize: 0.84rem
+    fontWeight: 400
+    lineHeight: 1.65
+  numeral:
+    fontFamily: Geist Mono
+    fontSize: 0.68rem
+    fontWeight: 500
+    lineHeight: 1
+rounded:
+  xs: 5px
+  sm: 8px
+  md: 12px
+  lg: 20px
+  full: 9999px
+spacing:
+  rail: 264px
+  sheet: 420px
+  measure: 46rem
+  bar: 3.5rem
+components:
+  button-primary:
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.on-primary}"
+    rounded: "{rounded.sm}"
+    height: 2.5rem
+    padding: 0 1rem
+  send:
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.on-primary}"
+    rounded: "{rounded.full}"
+    size: 2rem
+  composer:
+    backgroundColor: "{colors.sheet}"
+    rounded: "{rounded.lg}"
+    padding: 0.8rem 0.6rem 0.6rem 1rem
+  question:
+    backgroundColor: "{colors.subtle}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.lg}"
+    padding: 0.65rem 1rem
+  cite:
+    backgroundColor: "{colors.hover}"
+    textColor: "{colors.ink-secondary}"
+    typography: "{typography.numeral}"
+    rounded: "{rounded.xs}"
+    height: 1.15rem
+  cite-selected:
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.on-primary}"
+  source-chip:
+    backgroundColor: "{colors.sheet}"
+    textColor: "{colors.ink-secondary}"
+    rounded: "{rounded.sm}"
+    height: 1.9rem
+---
+
+# Design System: Atlas
+
+## Overview
+
+**Creative North Star: "The Reading Room."** A quiet, well-lit room where the answer and the document it came from sit side by side. The layout is the category standard on purpose (chosen 2026-12-11, quality bar Claude.ai and Vercel/v0); craft is the differentiator. Calm, precise, serious. Anti-references: playful (gradients, glows, emoji, illustration), blue-tinted generic chat bubbles, everything boxed in cards.
+
+## Colors
+
+Restrained: neutrals carry the whole surface; the only hue is red, and it means an error.
+
+### Neutral
+- **Sheet** (#ffffff / dark #0a0a0a): the thread and the source sheet.
+- **Rail** (#fafafa / dark #0f0f0f): the conversation rail, one step off the sheet.
+- **Subtle** (#f4f4f4): the user's question, code, the passage.
+- **Hover** (#ededed): hover and the active conversation; also the resting cite.
+- **Hairline** (#ebebeb) and **Hairline strong** (#dcdcdc): every division. Borders, not shadows.
+- **Ink** (#0a0a0a), **Ink secondary** (#404040), **Muted** (#6f6f6f, 5:1 on white), **Faint** (#8f8f8f, placeholders only).
+
+### Primary
+- **Primary** (#0a0a0a / dark #ededed): send, sign in, the selected citation. Primary is ink, not a colour.
+
+### Named Rules
+**The One Hue Rule.** Red appears only for errors and destructive hover. No accent colour; selection is ink.
+
+## Typography
+
+One family, Geist, self-hosted through next/font; Geist Mono only for code and numerals (citation numbers, character count). Tracking tightens as size grows.
+
+### Hierarchy
+- **Display** (600, 2rem, 1.15, -0.035em): the empty-conversation greeting, second clause in Muted.
+- **Title** (600, 1.5rem): sign-in heading.
+- **Answer** (400, 1rem, 1.72): answers; the reading text gets the most room.
+- **Body** (400, 0.93rem): UI text, conversation titles (0.89rem).
+- **Label** (500, 0.75rem, Muted): date groups, passage label.
+
+## Layout
+
+Three columns on desktop: 264px rail | thread at a 46rem measure | 420px source sheet when a citation is open. Every column starts with a 3.5rem bar under one hairline so the three tops align. An empty conversation centres the greeting and the composer together. Below 860px the rail becomes a drawer and the sheet a bottom sheet; touch targets grow to 44px.
+
+## Elevation & Depth
+
+Flat with tonal layering. Two shadows only: the composer's soft lift (it is the one object you act on) and floating drawers on phones. Everything else divides with hairlines.
+
+## Shapes
+
+Radii step 5 / 8 / 12 / 20px: 5 for citation numerals, 8 for buttons, chips and inputs, 20 for the composer and the question bubble. The send button is a circle.
+
+## Components
+
+- **Composer:** one rounded field; textarea grows with content; a row beneath shows the search scope, the character count past 80%, and the circular send (Stop while streaming).
+- **Citation:** a small mono numeral in a Hover tint; selected turns Primary.
+- **Sources row:** under each answer, one chip per cited source (numeral + document name); opens the sheet. While streaming it lists only the sources the answer has cited so far.
+- **Source sheet:** bar with the numeral, document with section, page, then the passage on Subtle.
+- **Conversation rail:** grouped Today / Yesterday / Previous 7 days / Previous 30 days / month; delete fades in on hover or focus.
+
+## Do's and Don'ts
+
+### Do
+- Divide with hairlines; keep surfaces flat.
+- Keep motion to state: 120-280ms, ease-out for responses, the drawer curve for panels, reduced-motion respected.
+- Gate hover effects behind `(hover: hover) and (pointer: fine)`; press feedback is `scale(0.97)`.
+
+### Don't
+- Don't add a brand hue, gradients, glows, or gradient text.
+- Don't wrap content in cards; the thread is not a list of boxes.
+- Don't animate keyboard-driven actions.
