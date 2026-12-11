@@ -1,0 +1,36 @@
+import { Queue } from "bullmq";
+import type { Config } from "../config.js";
+import { logger } from "../logger.js";
+
+export const AGENT_QUEUE = "agent-runs";
+
+// Runs that triggers started (ADR-020). The agent_runs row is the record; a job only says
+// "run this one now".
+export interface AgentQueue {
+  // Adding a run that is already queued does nothing.
+  add(runId: string): Promise<void>;
+}
+
+export interface AgentJob {
+  runId: string;
+}
+
+export function createAgentQueue(cfg: Config["redis"], name = AGENT_QUEUE) {
+  const queue = new Queue<AgentJob>(name, {
+    connection: { host: cfg.host, port: cfg.port },
+    defaultJobOptions: {
+      // Never retried by the queue: a run that got halfway has already called tools, and a
+      // second go would repeat them. It ends as failed, with its trace, instead.
+      attempts: 1,
+      removeOnComplete: true,
+      removeOnFail: true,
+    },
+  });
+  queue.on("error", (err) => logger.error({ err }, "Agent queue error"));
+  return {
+    async add(runId: string): Promise<void> {
+      await queue.add("run", { runId }, { jobId: runId });
+    },
+    close: () => queue.close(),
+  } satisfies AgentQueue & { close(): Promise<void> };
+}

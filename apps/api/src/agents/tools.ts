@@ -155,7 +155,10 @@ const saveNote = tool({
         // The title as the top heading (chunks get it as their section), unless the model
         // already wrote one.
         content: Buffer.from(`${/^#\s/.test(content) ? "" : `# ${title}\n\n`}${content}\n`),
-      });
+        },
+        // Marked as an agent's: it never starts another agent run (see documentOrigin).
+        "agent",
+      );
       return {
         document: { id: document.id, name: document.name },
         workspace: { id: workspace.id, name: workspace.name },

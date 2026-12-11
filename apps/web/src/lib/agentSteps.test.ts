@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeStep, describeSteps, relativeTime, runProblem } from "./agentSteps";
+import { describeStep, describeSteps, relativeTime, runLabel, runProblem } from "./agentSteps";
 import type { AgentRun, AgentStep } from "./types";
 
 const step = (over: Partial<AgentStep>): AgentStep => ({
@@ -91,6 +91,7 @@ describe("a run's problem", () => {
     status: "completed",
     output: "ok",
     error: null,
+    documentId: null,
     startedAt: "2026-12-11T10:00:00Z",
     finishedAt: null,
     ...over,
@@ -111,5 +112,13 @@ describe("relative time", () => {
     expect(relativeTime("2026-12-11T09:00:00Z", now)).toBe("3h");
     expect(relativeTime("2026-12-09T12:00:00Z", now)).toBe("2d");
     expect(relativeTime("2026-12-11T12:00:05Z", now)).toBe("just now"); // a clock slightly ahead
+  });
+});
+
+describe("a run's label", () => {
+  it("names the document for a triggered run, and keeps a person's task as written", () => {
+    const input = 'A new document is ready in your workspace: "Refund policy.pdf" (document id 1). Do your task for this document.';
+    expect(runLabel({ input, documentId: "1" })).toBe("New document: Refund policy.pdf");
+    expect(runLabel({ input: "Summarize the refunds", documentId: null })).toBe("Summarize the refunds");
   });
 });

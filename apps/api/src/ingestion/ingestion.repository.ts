@@ -1,3 +1,4 @@
+import { queueTriggeredRuns } from "../agents/triggers.repository.js";
 import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { Database, DbExecutor } from "../db/client.js";
 import type { Document } from "../documents/documents.repository.js";
@@ -43,21 +44,22 @@ export function saveChunks(
   document: Document,
   chunks: EmbeddedChunk[],
   embeddingModel: string,
-): Promise<boolean> {
+): Promise<{ queuedRuns: string[] } | null> {
   return db.transaction(async (tx) => {
     const updated = await tx
       .update(documents)
       .set({ status: "ready", embeddingModel })
       .where(isCurrentAttempt(document))
       .returning({ id: documents.id });
-    if (updated.length === 0) return false;
+    if (updated.length === 0) return null;
 
     const { id: documentId, workspaceId, organizationId } = document;
     const rows = chunks.map((chunk, position) => ({ ...chunk, position, documentId, workspaceId, organizationId }));
     for (let i = 0; i < rows.length; i += INSERT_BATCH) {
       await tx.insert(documentChunks).values(rows.slice(i, i + INSERT_BATCH));
     }
-    return true;
+    // In the same transaction: see queueTriggeredRuns.
+    return { queuedRuns: await queueTriggeredRuns(tx, document) };
   });
 }
 

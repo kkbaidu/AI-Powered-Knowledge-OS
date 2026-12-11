@@ -1,11 +1,14 @@
 import { config } from "./config.js";
+import { createAgentWorker } from "./agents/agentWorker.js";
 import { createGeminiEmbeddings } from "./ai/gemini.js";
+import { createGeminiAgent } from "./ai/geminiAgent.js";
 import { createDb } from "./db/client.js";
+import { createAgentQueue } from "./infra/agentQueue.js";
 import { createDocumentQueue } from "./infra/documentQueue.js";
 import { createPostgresPool } from "./infra/postgres.js";
 import { createS3Storage } from "./infra/storage.js";
 import { createDocumentWorker } from "./ingestion/documentWorker.js";
-import { sweepUnfinished } from "./ingestion/sweep.js";
+import { sweepQueuedRuns, sweepUnfinished } from "./ingestion/sweep.js";
 import { logger } from "./logger.js";
 
 const SWEEP_EVERY_MS = 60_000;
@@ -19,16 +22,25 @@ if (!config.gemini.apiKey) {
 const pgPool = createPostgresPool(config.postgres);
 const db = createDb(pgPool);
 const queue = createDocumentQueue(config.redis);
-const worker = createDocumentWorker(config.redis, {
+const agentQueue = createAgentQueue(config.redis);
+const storage = createS3Storage(config.minio);
+const embedder = createGeminiEmbeddings({ apiKey: config.gemini.apiKey });
+const worker = createDocumentWorker(config.redis, { db, storage, embedder, agentQueue });
+// Runs that triggers start when a document is ready (ADR-020). Same tools as the API's runs.
+const agentWorker = createAgentWorker(config.redis, {
   db,
-  storage: createS3Storage(config.minio),
-  embedder: createGeminiEmbeddings({ apiKey: config.gemini.apiKey }),
+  storage,
+  embedder,
+  documentQueue: queue,
+  agentModel: createGeminiAgent({ apiKey: config.gemini.apiKey }),
 });
 
 async function sweep() {
   try {
     const count = await sweepUnfinished(db, queue);
     if (count > 0) logger.info({ count }, "Checked unfinished documents");
+    const runs = await sweepQueuedRuns(db, agentQueue);
+    if (runs > 0) logger.info({ count: runs }, "Queued agent runs again");
   } catch (err) {
     logger.error({ err }, "Sweep failed; will try again");
   }
@@ -42,8 +54,9 @@ async function shutdown(signal: string): Promise<void> {
   clearInterval(sweepTimer);
   // Anything cut off here is picked up again by another worker.
   setTimeout(() => process.exit(1), 25_000).unref();
-  await worker.close(); // takes no new jobs and waits for running ones
-  await queue.close();
+  // Both take no new jobs and wait for running ones; a run in progress is stopped and saved.
+  await Promise.all([worker.close(), agentWorker.close()]);
+  await Promise.all([queue.close(), agentQueue.close()]);
   await pgPool.end();
   process.exit(0);
 }

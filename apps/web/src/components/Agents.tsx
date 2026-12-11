@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ApiError, type Api } from "@/lib/api";
-import { describeSteps, relativeTime, runProblem, STATUS_LABEL, TOOL_INFO, type StepLine } from "@/lib/agentSteps";
+import { describeSteps, relativeTime, runLabel, runProblem, STATUS_LABEL, TOOL_INFO, type StepLine } from "@/lib/agentSteps";
 import type { Agent, AgentRun, Organization, RunDetail, ToolName, Workspace } from "@/lib/types";
 import { Answer } from "./Answer";
 import {
@@ -45,6 +45,7 @@ export function useAgents(api: Api, org: Organization | null) {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [screen, setScreen] = useState<Screen>({ kind: "none" });
   const [runs, setRuns] = useState<AgentRun[]>([]);
+  const [refresh, setRefresh] = useState(0);
   const [detail, setDetail] = useState<RunDetail | null>(null);
   const [working, setWorking] = useState<{
     input: string;
@@ -77,18 +78,25 @@ export function useAgents(api: Api, org: Organization | null) {
 
   const agent = "agentId" in screen && screen.agentId ? (agents.find((a) => a.id === screen.agentId) ?? null) : null;
 
-  // An agent's runs, whenever its page opens.
+  // An agent's runs, whenever its page opens. While one is queued or running (a trigger
+  // started it in the background), look again every few seconds until it settles.
   useEffect(() => {
     if (!base || screen.kind !== "agent") return;
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     api
       .json<{ runs: AgentRun[] }>(`${base}/${screen.agentId}/runs`)
-      .then((r) => !cancelled && setRuns(r.runs))
+      .then((r) => {
+        if (cancelled) return;
+        setRuns(r.runs);
+        if (r.runs.some((run) => run.status === "queued" || run.status === "running")) timer = setTimeout(() => setRefresh((n) => n + 1), 5_000);
+      })
       .catch(() => undefined);
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, [api, base, screen]);
+  }, [api, base, screen, refresh]);
 
   function fail(err: unknown) {
     setNotice(err instanceof ApiError ? err.message : "Could not reach the server.");
@@ -192,6 +200,18 @@ export function useAgents(api: Api, org: Organization | null) {
     }
   }
 
+  // On: runs by itself on each new document in its workspace, as this person (ADR-020).
+  async function setTrigger(agentId: string, on: boolean) {
+    if (!base) return;
+    setNotice(null);
+    try {
+      const { agent: saved } = await api.json<{ agent: Agent }>(`${base}/${agentId}/trigger`, { method: on ? "PUT" : "DELETE" });
+      setAgents((list) => list.map((a) => (a.id === saved.id ? saved : a)));
+    } catch (err) {
+      fail(err);
+    }
+  }
+
   async function remove(id: string) {
     if (!base || !window.confirm("Delete this agent and all of its runs? This cannot be undone.")) return;
     try {
@@ -223,6 +243,7 @@ export function useAgents(api: Api, org: Organization | null) {
     stop: () => stopRef.current?.abort(),
     decide,
     save,
+    setTrigger,
     remove,
   };
 }
@@ -432,6 +453,10 @@ function AgentPage({ state, agent }: { state: AgentsState; agent: Agent }) {
               ))}
             </ul>
           </dd>
+          <dt>New documents</dt>
+          <dd>
+            <TriggerSwitch state={state} agent={agent} scope={scope} />
+          </dd>
         </dl>
         <details className="instructions">
           <summary>Instructions</summary>
@@ -473,7 +498,10 @@ function AgentPage({ state, agent }: { state: AgentsState; agent: Agent }) {
               <li key={r.id}>
                 <button type="button" className={`run-row is-${r.status}`} onClick={() => state.openRun(agent.id, r.id)}>
                   <RunStatus status={r.status} />
-                  <span className="run-input">{r.input}</span>
+                  <span className="run-input">
+                    {r.documentId && <span className="run-auto">Auto</span>}
+                    {runLabel(r)}
+                  </span>
                   <time dateTime={r.startedAt}>{relativeTime(r.startedAt)}</time>
                 </button>
               </li>
@@ -485,17 +513,43 @@ function AgentPage({ state, agent }: { state: AgentsState; agent: Agent }) {
   );
 }
 
+// Whether the agent runs by itself on each new document in its workspace.
+function TriggerSwitch({ state, agent, scope }: { state: AgentsState; agent: Agent; scope: string }) {
+  const [busy, setBusy] = useState(false);
+  const on = agent.trigger !== null;
+  const text = !on
+    ? "Only runs when given a task."
+    : agent.trigger!.runsAsYou
+      ? `Runs by itself on each new document in ${scope}, as you. Its runs appear below.`
+      : `Runs by itself on each new document in ${scope}, as another member.`;
+
+  if (!state.allowed.manage) return <span className="trigger-text">{text}</span>;
+  if (!agent.workspaceId) return <span className="trigger-text">Only runs when given a task. Give it one workspace to let it run on new documents.</span>;
+  return (
+    <span className="trigger">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-label="Run on new documents"
+        className="switch"
+        disabled={busy || !!state.working}
+        onClick={async () => {
+          setBusy(true);
+          await state.setTrigger(agent.id, !on);
+          setBusy(false);
+        }}
+      />
+      <span className="trigger-text">
+        {text}
+        {on && !agent.trigger!.runsAsYou && " Turn it off and on again to make it run as you."}
+      </span>
+    </span>
+  );
+}
+
 function RunStatus({ status }: { status: AgentRun["status"] }) {
-  const icon =
-    status === "awaiting_approval" ? (
-      <WaitingIcon />
-    ) : status === "completed" ? (
-      <CheckIcon />
-    ) : status === "running" ? (
-      <WaitingIcon />
-    ) : (
-      <AlertIcon />
-    );
+  const icon = status === "completed" ? <CheckIcon /> : status === "failed" || status === "interrupted" ? <AlertIcon /> : <WaitingIcon />;
   return (
     <span className={`run-status is-${status}`}>
       {icon}
@@ -560,7 +614,7 @@ function RunView({ state, shown, onShow }: { state: AgentsState; shown: Shown | 
 
   return (
     <div className="thread" aria-live="polite">
-      <p className="question">{run.input}</p>
+      <p className="question">{runLabel(run)}</p>
       <div className="reply">
         <Logo size={26} />
         <div>

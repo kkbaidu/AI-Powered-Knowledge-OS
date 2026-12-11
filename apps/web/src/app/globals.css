@@ -376,7 +376,7 @@ button:disabled { cursor: default; opacity: 0.4; }
 /* ---------- An agent's page ---------- */
 .agent-page { display: flex; flex-direction: column; gap: 1.75rem; }
 .agent-description { font-size: 1.05rem; line-height: 1.55; color: var(--ink); text-wrap: pretty; margin-bottom: 1rem; }
-.agent-facts { display: grid; grid-template-columns: 5.5rem 1fr; gap: 0.55rem 1rem; margin: 0; font-size: 0.87rem; align-items: baseline; }
+.agent-facts { display: grid; grid-template-columns: 7.5rem 1fr; gap: 0.55rem 1rem; margin: 0; font-size: 0.87rem; align-items: baseline; }
 .agent-facts dt { color: var(--muted); }
 .agent-facts dd { margin: 0; color: var(--ink-2); }
 .tool-list { display: flex; flex-wrap: wrap; gap: 0.35rem 1.1rem; list-style: none; margin: 0; padding: 0; }
@@ -413,6 +413,30 @@ button:disabled { cursor: default; opacity: 0.4; }
 .run-status.is-failed { color: var(--danger); }
 .run-row.is-awaiting_approval .run-input { font-weight: 500; }
 @media (hover: hover) and (pointer: fine) { .run-row:hover { background: var(--subtle); } }
+
+/* Runs by itself on new documents: a switch, then what that means. */
+.trigger { display: flex; align-items: flex-start; gap: 0.65rem; }
+.trigger-text { color: var(--ink-2); line-height: 1.45; text-wrap: pretty; }
+.switch {
+  position: relative; flex-shrink: 0; width: 2rem; height: 1.15rem; margin-top: 0.05rem;
+  border-radius: 999px; background: var(--line-strong);
+}
+.switch::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: calc(1.15rem - 4px); aspect-ratio: 1;
+  border-radius: 50%; background: var(--bg); box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+  transition: transform 180ms var(--ease-out);
+}
+.switch[aria-checked="true"] { background: var(--primary); }
+.switch[aria-checked="true"]::after { transform: translateX(0.85rem); }
+.switch:not(:disabled):active { transform: none; }
+.switch:not(:disabled):active::after { width: calc(1.15rem + 1px); }
+.switch[aria-checked="true"]:not(:disabled):active::after { transform: translateX(calc(0.85rem - 5px)); }
+
+.run-auto {
+  display: inline-block; margin-right: 0.5rem; padding: 0.05rem 0.35rem; border: 1px solid var(--line-strong); border-radius: var(--r-xs);
+  font: 500 0.68rem/1.4 var(--font-mono), ui-monospace, monospace; color: var(--muted); vertical-align: 0.1em;
+}
+.run-status.is-queued { color: var(--muted); }
 
 /* ---------- A run: the steps the agent took ---------- */
 .steps { list-style: none; margin: 0.15rem 0 1.1rem; padding: 0; display: grid; gap: 0.15rem; }

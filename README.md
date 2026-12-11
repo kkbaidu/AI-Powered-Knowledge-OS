@@ -2,7 +2,7 @@
 
 A multi-tenant knowledge platform: upload documents, search them with hybrid retrieval, and chat with citations. Built as a learning project, so every non-obvious decision is written down as an ADR.
 
-**Status:** Foundation and authentication are done, and organizations have tenant isolation, permission checks, member management, invitations, workspaces and document upload. A background worker extracts each document's text, splits it into chunks and embeds them with Gemini, and hybrid search finds chunks by meaning and by keyword. AI chat answers questions from those chunks, streaming the answer with citations, and an evaluation measures both on the repository's own docs. A Next.js web app signs in, streams answers and shows each citation's source. Agents (API only so far) run a hand-written tool-calling loop over the documents, with the caller's permissions and hard step limits, and pause for a person's approval before saving anything. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
+**Status:** Foundation and authentication are done, and organizations have tenant isolation, permission checks, member management, invitations, workspaces and document upload. A background worker extracts each document's text, splits it into chunks and embeds them with Gemini, and hybrid search finds chunks by meaning and by keyword. AI chat answers questions from those chunks, streaming the answer with citations, and an evaluation measures both on the repository's own docs. A Next.js web app signs in, streams answers and shows each citation's source. Agents run a hand-written tool-calling loop over the documents, with the caller's permissions and hard step limits, and pause for a person's approval before saving anything; they can be run from the web app, or switched on to run by themselves on each new document in a workspace. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
 
 ## Stack
 
@@ -63,7 +63,7 @@ apps/api/src
   documents/           upload, file type checks, download, delete
   search/              hybrid search: vectors, full text, rank fusion
   chat/                conversations, prompt with numbered sources, answering, citations
-  agents/              saved agents, tools, the tool-calling loop, approvals, run traces
+  agents/              saved agents, tools, the tool-calling loop, approvals, run traces, triggers
   ai/                  embedding, chat and agent model interfaces, Gemini clients
   eval/                labelled questions, metrics, evaluation runner (not in CI)
   ingestion/           text extraction, chunking, retries, sweep for lost jobs
@@ -98,6 +98,7 @@ Decisions and the reasoning behind them:
 - [ADR-017 Agents with a hand-written tool loop](docs/adr/017-agents.md)
 - [ADR-018 Approval before an agent changes anything](docs/adr/018-agent-approvals.md)
 - [ADR-019 Agents in the web app](docs/adr/019-web-agents.md)
+- [ADR-020 Agents that run on new documents](docs/adr/020-agent-triggers.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions
