@@ -136,7 +136,9 @@ export function chatRouter(deps: ChatRouterDeps): Router {
 
       res.writeHead(200, {
         "Content-Type": "text/event-stream; charset=utf-8",
-        "Cache-Control": "no-store",
+        // no-transform: proxies must not compress (and so buffer) the stream. The web app's
+        // Next.js proxy gzipped it into one chunk at the end without this.
+        "Cache-Control": "no-store, no-transform",
         "X-Accel-Buffering": "no", // tells nginx-style proxies not to hold the stream back
       });
       res.flushHeaders();
