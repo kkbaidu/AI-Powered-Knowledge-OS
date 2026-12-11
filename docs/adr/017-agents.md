@@ -71,8 +71,8 @@ Against the local README, with Gemini 3.5 Flash-Lite:
   documents do not contain information about rules for refunds". No invented answer.
 
 ## Known limitations
-- A server crash mid-run leaves it `running` forever. A sweep, as for documents (ADR-011),
-  would mark old ones `failed`.
+- ~~A server crash mid-run leaves it `running` forever.~~ Fixed in ADR-021: the worker's sweep
+  closes it as `failed` (`RUN_ABANDONED`) after ten quiet minutes.
 - No streaming of steps, and no web screen yet.
 - No per-organization spend limit; the rate limit and step limits bound one person.
 - Tools only read. Writing, behind approval, is ADR-018.

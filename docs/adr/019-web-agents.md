@@ -44,8 +44,8 @@ until it was allowed to shrink.
 - Answers show Markdown as plain text (`**bold**`), as in chat (ADR-016).
 - A run in progress is lost from view if the page reloads; it continues on the server and
   appears in the list when done.
-- Runs left `running` by a server restart stay that way until the sweep in ADR-018's
-  limitations exists.
+- ~~Runs left `running` by a server restart stay that way.~~ Closed by the sweep (ADR-021),
+  and the page says why.
 
 ## Interview notes
 - *Why not show the model's raw tool calls?* They are for debugging, not for the person who

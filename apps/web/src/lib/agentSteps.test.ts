@@ -101,6 +101,7 @@ describe("a run's problem", () => {
     expect(runProblem(run({ status: "awaiting_approval" }))).toBeNull();
     expect(runProblem(run({ status: "failed", error: "AGENT_TIMEOUT" }))).toBe("The run took longer than 90 seconds and was stopped.");
     expect(runProblem(run({ status: "failed", error: "SOMETHING_NEW" }))).toBe("Something went wrong during this run.");
+    expect(runProblem(run({ status: "failed", error: "RUN_ABANDONED" }))).toBe("The server stopped while this was running, so the run was closed.");
   });
 });
 
