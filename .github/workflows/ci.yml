@@ -53,6 +53,17 @@ jobs:
       - name: Build
         run: pnpm --filter @atlas/api build
 
+      # The web app: lint, type-check and a production build, which also catches
+      # server/client component mistakes that the type checker cannot see.
+      - name: Web lint
+        run: pnpm --filter @atlas/web lint
+
+      - name: Web typecheck
+        run: pnpm --filter @atlas/web typecheck
+
+      - name: Web build
+        run: pnpm --filter @atlas/web build
+
       # Catches a broken docker-compose.yml (bad interpolation, typos) before anyone runs it.
       - name: Validate docker-compose.yml
         run: cp .env.example .env && docker compose config --quiet
@@ -68,6 +79,9 @@ jobs:
 
       - name: Unit tests
         run: pnpm --filter @atlas/api test
+
+      - name: Web unit tests
+        run: pnpm --filter @atlas/web test
 
   # Runs the real migrations and real queries against Postgres (with pgvector), Redis and MinIO.
   # This is the only place that proves the schema, constraints, seed and health checks work.

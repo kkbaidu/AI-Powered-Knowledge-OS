@@ -2,7 +2,7 @@
 
 A multi-tenant knowledge platform: upload documents, search them with hybrid retrieval, and chat with citations. Built as a learning project, so every non-obvious decision is written down as an ADR.
 
-**Status:** Foundation and authentication are done, and organizations have tenant isolation, permission checks, member management, invitations, workspaces and document upload. A background worker extracts each document's text, splits it into chunks and embeds them with Gemini, and hybrid search finds chunks by meaning and by keyword. AI chat answers questions from those chunks, streaming the answer with citations, and an evaluation measures both on the repository's own docs. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
+**Status:** Foundation and authentication are done, and organizations have tenant isolation, permission checks, member management, invitations, workspaces and document upload. A background worker extracts each document's text, splits it into chunks and embeds them with Gemini, and hybrid search finds chunks by meaning and by keyword. AI chat answers questions from those chunks, streaming the answer with citations, and an evaluation measures both on the repository's own docs. A Next.js web app signs in, streams answers and shows each citation's source. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
 
 ## Stack
 
@@ -19,7 +19,7 @@ docker compose up -d postgres redis minio
 pnpm --filter @atlas/api db:migrate           # creates the schema and enables pgvector
 pnpm --filter @atlas/api db:seed              # permissions; run again after pulling (idempotent)
 pnpm --filter @atlas/api storage:init         # creates the document bucket (safe to repeat)
-pnpm dev                                      # API on http://localhost:4000, and the worker
+pnpm dev                                      # API on :4000, the worker, and the web app on http://localhost:3000
 ```
 
 Check it is up:
@@ -47,6 +47,10 @@ curl localhost:4000/api/v1/health/ready       # Postgres and Redis reachable
 ## Repository layout
 
 ```
+apps/web/src           Next.js chat app; proxies /api/v1 to the API (ADR-016)
+  app/                 layout and page
+  components/          chat, sign-in, answer with citations, source panel
+  lib/                 API client, stream reader, answer splitter (unit tested)
 apps/api/src
   config.ts            Zod-validated environment, fails fast at boot
   app.ts, server.ts    Express wiring, graceful shutdown
@@ -89,6 +93,7 @@ Decisions and the reasoning behind them:
 - [ADR-013 Hybrid search](docs/adr/013-search.md)
 - [ADR-014 AI chat with citations](docs/adr/014-chat.md)
 - [ADR-015 Retrieval and answer evaluation](docs/adr/015-evaluation.md)
+- [ADR-016 Chat web app](docs/adr/016-web-chat.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions
