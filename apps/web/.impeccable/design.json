@@ -1,0 +1,30 @@
+{
+  "northStar": "The Reading Room",
+  "extensions": {
+    "motion": {
+      "ease-out": "cubic-bezier(0.23, 1, 0.32, 1)",
+      "ease-drawer": "cubic-bezier(0.32, 0.72, 0, 1)",
+      "press": "transform 140ms ease-out, scale(0.97)",
+      "sheet-enter": "opacity 200ms ease-out, transform 260ms ease-drawer from translateX(16px)",
+      "drawer": "transform 280ms ease-drawer",
+      "waiting": "opacity 1.6s ease-in-out infinite"
+    },
+    "shadows": {
+      "composer": "0 1px 2px rgb(0 0 0 / 0.04), 0 6px 24px -6px rgb(0 0 0 / 0.08)",
+      "float": "0 12px 48px -12px rgb(0 0 0 / 0.22)"
+    },
+    "focus": "0 0 0 2px var(--bg), 0 0 0 4px color-mix(in srgb, var(--ink) 55%, transparent)",
+    "breakpoints": { "narrow": "860px" },
+    "themes": "light and dark via prefers-color-scheme; tokens in src/app/globals.css :root"
+  },
+  "dos": [
+    "Divide with hairlines; keep surfaces flat.",
+    "Keep motion to state: 120-280ms, ease-out for responses, the drawer curve for panels, reduced-motion respected.",
+    "Gate hover effects behind (hover: hover) and (pointer: fine); press feedback is scale(0.97)."
+  ],
+  "donts": [
+    "Don't add a brand hue, gradients, glows, or gradient text.",
+    "Don't wrap content in cards; the thread is not a list of boxes.",
+    "Don't animate keyboard-driven actions."
+  ]
+}
