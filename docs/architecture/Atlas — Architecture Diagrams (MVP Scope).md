@@ -2,7 +2,7 @@
 
 Scope: Phase 0–3 (foundation, auth, knowledge ingestion, RAG chat). Update these as you build — they should reflect what the code actually does, not the aspirational doc.
 
-**Status legend:** diagrams 2 and 4 are split into **Implemented** (matches the code on `main`) and **Planned** (not built yet). Last verified against code: 2026-12-09.
+**Status legend:** diagrams 2 and 4 are split into **Implemented** (matches the code on `main`) and **Planned** (not built yet). Last verified against code: 2026-12-11.
 
 ---
 
@@ -18,6 +18,7 @@ flowchart TB
         Auth[Auth module]
         Docs[Documents module]
         AI[AI / RAG module]
+        Agents[Agents: tool loop]
     end
 
     Queue[(Redis + BullMQ)]
@@ -31,6 +32,7 @@ flowchart TB
     MW --> Auth
     MW --> Docs
     MW --> AI
+    MW --> Agents
 
     Auth --> PG
     Docs --> PG
@@ -43,6 +45,8 @@ flowchart TB
 
     AI --> PG
     AI -->|generate| Gemini
+    Agents -->|search, read with caller permissions| PG
+    Agents -->|function calling| Gemini
 ```
 
 ---
@@ -237,6 +241,61 @@ erDiagram
     }
 ```
 
+### 2c. Implemented: agents (migrations `0010`–`0011`, ADR-017, ADR-018)
+
+```mermaid
+erDiagram
+    organizations ||--o{ agents : "shared with members"
+    workspaces |o--o{ agents : "optionally limited to"
+    agents ||--o{ agent_runs : "runs (cascade)"
+    organization_members ||--o{ agent_runs : "own runs (cascade on leave)"
+    agent_runs ||--o{ agent_run_steps : "trace, in order"
+    agent_runs ||--o{ agent_run_citations : "cites [n]"
+    agent_run_citations }o--o| document_chunks : "SET NULL on delete"
+
+    agents {
+        uuid id PK
+        uuid organization_id FK
+        text name
+        text instructions
+        uuid workspace_id FK "null: all the runner can see"
+        text_array tools "validated by the API"
+        uuid created_by FK
+    }
+    agent_runs {
+        uuid id PK
+        uuid agent_id FK
+        uuid organization_id FK
+        uuid user_id FK
+        text input
+        enum status "running | awaiting_approval | completed | interrupted | failed"
+        jsonb state "while paused; cleared at the end"
+        text output
+        text error
+        int input_tokens
+        int output_tokens
+    }
+    agent_run_steps {
+        uuid id PK
+        uuid run_id FK
+        int position "unique per run"
+        enum kind "model | tool"
+        text tool
+        jsonb args
+        jsonb result "no passage text"
+        text error
+        int duration_ms
+        enum approval "null | pending | approved | rejected | expired"
+        uuid decided_by FK
+        timestamptz decided_at
+    }
+    agent_run_citations {
+        uuid run_id PK, FK
+        int number PK
+        uuid chunk_id FK "nullable"
+    }
+```
+
 The `vector` extension comes from migration `0000_enable_pgvector`; `document_chunks.embedding` (migration `0007`) uses it.
 
 ---
@@ -410,6 +469,40 @@ flowchart TD
     Cite --> Save["Save answer + citations<br/>complete / failed / interrupted"]
     Save --> Done["event: done or error"]
     Disconnect[Client disconnects] -.->|abort| LLM
+```
+
+---
+
+## 7. Agent Run Loop
+
+Built: ADR-017 and ADR-018. The loop, not the model, decides when a run ends. Tools run with the permissions of whoever runs the agent. A tool that changes something pauses the run until that person decides.
+
+```mermaid
+flowchart TD
+    Start["POST /agents/:id/runs { input }"] --> Checks["agent.execute + document.read<br/>rate limit 5/min · agent visible to caller"]
+    Checks --> Save0["Save run: running"]
+    Save0 --> Ask["Gemini generateContent<br/>rules + agent instructions + turns + tool declarations"]
+    Ask --> Budget{"Last allowed call?<br/>(6 model calls / 10 tool calls)"}
+    Budget -->|yes| NoTools["toolConfig mode NONE: must answer"]
+    Budget -->|no| Auto[mode AUTO]
+    NoTools --> Turn
+    Auto --> Turn["Model turn (text and/or calls)<br/>saved as a model step<br/>kept with thought signatures"]
+    Turn --> Calls{Tool calls?}
+    Calls -->|no| Answer["Answer → parse [n] citations"]
+    Calls -->|yes| Each["For each call, in order:<br/>in the agent's list? · Zod args<br/>run with caller's WorkspaceViewer"]
+    Each --> Write{"Changes something?<br/>(save_note)"}
+    Write -->|no| Step["Run it · save tool step (no passage text)"]
+    Write -->|yes| Hold["Save step: approval pending<br/>run: awaiting_approval + state → 201"]
+    Hold --> Decide["POST .../decision by the runner<br/>claim: awaiting_approval → running (once)"]
+    Decide -->|approve| Recheck["Check again, then run it"]
+    Decide -->|decline| Declined["Result: declined, with reason"]
+    Decide -->|after 24 h| Expired["Run failed: APPROVAL_EXPIRED"]
+    Recheck --> Results
+    Declined --> Results
+    Step --> Results["All results → one turn, ids matched"]
+    Results --> Ask
+    Answer --> Done["Save run: completed / failed / interrupted<br/>tokens, citations → 201 { run, steps, citations }"]
+    Timeout["90 s limit or client disconnect"] -.->|abort| Ask
 ```
 
 ---

@@ -10,6 +10,7 @@ import { organizationsRouter } from "./http/routes/organizations.js";
 import { acceptInvitationRouter } from "./http/routes/invitations.js";
 import { createDb } from "./db/client.js";
 import type { RateLimiter } from "./infra/rateLimiter.js";
+import type { AgentModel } from "./ai/agentModel.js";
 import type { ChatModel } from "./ai/chat.js";
 import type { EmbeddingProvider } from "./ai/embeddings.js";
 import type { DocumentQueue } from "./infra/documentQueue.js";
@@ -27,6 +28,8 @@ export type AppDependencies = HealthDeps & {
   embedder?: EmbeddingProvider;
   // Writes chat answers. Without it, chat answers 503.
   chatModel?: ChatModel;
+  // Runs agents. Without it, agent runs answer 503.
+  agentModel?: AgentModel;
   // Override the default limits (tests use tiny ones).
   rateLimits?: AuthRateLimits;
   // Reverse proxies in front of the API. 0 ignores X-Forwarded-For (see config.ts).
@@ -72,6 +75,7 @@ export function createApp(deps: AppDependencies): Express {
       rateLimiter: deps.rateLimiter,
       ...(deps.embedder ? { embedder: deps.embedder } : {}),
       ...(deps.chatModel ? { chatModel: deps.chatModel } : {}),
+      ...(deps.agentModel ? { agentModel: deps.agentModel } : {}),
     }),
   );
   app.use("/api/v1/invitations", acceptInvitationRouter({ db, auth: deps.auth }));

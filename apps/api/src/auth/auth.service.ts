@@ -177,7 +177,7 @@ export async function refreshSession(
   });
 
   // Declared Promise<never>: it always throws, so nothing below runs for a failed rotation.
-  if (!session) return rejectUnrotatableToken(db, presentedHash, now, settings);
+  if (!session) return rejectUnrotatableToken(db, presentedHash, settings);
 
   // The session is valid, but the account may have been suspended since login.
   // Checked after rotation (rotation is the atomic claim); a blocked user loses the session.
@@ -195,13 +195,13 @@ export async function refreshSession(
   };
 }
 
-async function rejectUnrotatableToken(
-  db: DbExecutor,
-  presentedHash: string,
-  now: Date,
-  settings: Config["auth"],
-): Promise<never> {
+async function rejectUnrotatableToken(db: DbExecutor, presentedHash: string, settings: Config["auth"]): Promise<never> {
   const replayed = await findSessionByPreviousHash(db, presentedHash);
+  // The time now, not when this request started: of two simultaneous refreshes, the loser
+  // may have started a few milliseconds before the winner, and measuring from its start
+  // made the token's age negative, so it always looked "just rotated", whatever the grace
+  // period. Read after the winner's rotation is visible, this is never earlier than it.
+  const now = new Date();
 
   // Unknown token, or its session is already revoked or expired: nothing to protect.
   if (!replayed || replayed.revoked || replayed.expiresAt <= now) {

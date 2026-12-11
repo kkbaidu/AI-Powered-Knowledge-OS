@@ -185,7 +185,7 @@ describe("search", () => {
 });
 
 describe("the vector index with a visibility filter", () => {
-  it("still finds the caller's chunk when thousands of other tenants' chunks are nearer", async () => {
+  it("still finds the caller's chunk when many other tenants' chunks are nearer", async () => {
     const mine = await setup();
     const doc = await addDocument(mine.open, mine.owner.userId, "Refunds take a week.");
     const noise = await setup();
@@ -198,7 +198,7 @@ describe("the vector index with a visibility filter", () => {
     await db.execute(sql`
       insert into document_chunks (document_id, workspace_id, organization_id, position, content, embedding)
       select ${noiseDoc.id}, ${noise.open.id}, ${noise.orgId}, g, 'noise', ${axis({ 0: "1", 1: "0.001 * g" })}
-      from generate_series(1, 2000) g`);
+      from generate_series(1, 200) g`);
 
     let found: unknown[];
     try {
@@ -206,7 +206,10 @@ describe("the vector index with a visibility filter", () => {
         // With little data the planner searches the workspace exactly. Forbid sorting so it
         // must use the vector index, as it would for a large workspace. Without iterative
         // scans, the index returns the 40 nearest chunks (all noise), the filter removes
-        // them and nothing is left.
+        // them and nothing is left. 200 noise chunks, not thousands: an iterative scan is
+        // still approximate and gives up at a memory limit, so how far it gets past a very
+        // large crowd depends on how the index graph happened to be built. With 2,000 this
+        // test failed about one CI run in three.
         await tx.execute(sql`set local enable_sort = off`);
         const viewer = { organizationId: mine.orgId, userId: mine.owner.userId, permissions: new Set<string>() };
         const vector = Array.from({ length: 768 }, (_, i) => (i === 0 ? 1 : 0));

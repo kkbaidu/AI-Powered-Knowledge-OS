@@ -1,4 +1,4 @@
-import { and, asc, cosineDistance, desc, eq, sql, type SQL } from "drizzle-orm";
+import { and, asc, cosineDistance, desc, eq, gte, sql, type SQL } from "drizzle-orm";
 import type { DbExecutor, Transaction } from "../db/client.js";
 import { documentChunks, documents, workspaces } from "../db/schema/index.js";
 import { visibleTo, type WorkspaceViewer } from "../workspaces/workspaces.repository.js";
@@ -73,4 +73,27 @@ export function searchByKeywords(executor: DbExecutor, scope: SearchScope, text:
     .where(searchable(executor, scope, sql`${documentChunks.searchVector} @@ ${query}`))
     .orderBy(desc(sql`ts_rank_cd(${documentChunks.searchVector}, ${query})`), asc(documentChunks.id))
     .limit(CANDIDATES);
+}
+
+// One document's chunks in reading order, from `fromPosition`, under the same rules as
+// search: a document the caller may not see, or outside the scope, returns nothing.
+export function readDocumentChunks(
+  executor: DbExecutor,
+  scope: SearchScope,
+  { documentId, fromPosition, limit }: { documentId: string; fromPosition: number; limit: number },
+) {
+  return executor
+    .select({ ...columns, position: documentChunks.position })
+    .from(documentChunks)
+    .innerJoin(documents, eq(documents.id, documentChunks.documentId))
+    .innerJoin(workspaces, eq(workspaces.id, documentChunks.workspaceId))
+    .where(
+      searchable(
+        executor,
+        scope,
+        and(eq(documentChunks.documentId, documentId), gte(documentChunks.position, fromPosition))!,
+      ),
+    )
+    .orderBy(asc(documentChunks.position))
+    .limit(limit);
 }

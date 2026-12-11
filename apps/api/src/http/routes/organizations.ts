@@ -1,6 +1,7 @@
 import { Router } from "express";
 import type { Config } from "../../config.js";
 import type { Database } from "../../db/client.js";
+import type { AgentModel } from "../../ai/agentModel.js";
 import type { ChatModel } from "../../ai/chat.js";
 import type { EmbeddingProvider } from "../../ai/embeddings.js";
 import type { DocumentQueue } from "../../infra/documentQueue.js";
@@ -21,6 +22,7 @@ import {
   requirePermission,
 } from "../middleware/requireMembership.js";
 import { validate, type Validated } from "../middleware/validate.js";
+import { agentsRouter } from "./agents.js";
 import { chatRouter } from "./chat.js";
 import { invitationsRouter } from "./invitations.js";
 import { membersRouter } from "./members.js";
@@ -35,10 +37,11 @@ export interface OrganizationsRouterDeps {
   rateLimiter: RateLimiter;
   embedder?: EmbeddingProvider;
   chatModel?: ChatModel;
+  agentModel?: AgentModel;
 }
 
 export function organizationsRouter(deps: OrganizationsRouterDeps): Router {
-  const { db, auth, storage, documentQueue, rateLimiter, embedder, chatModel } = deps;
+  const { db, auth, storage, documentQueue, rateLimiter, embedder, chatModel, agentModel } = deps;
   const router = Router();
 
   // Every route here touches tenant data, so all of them use the session-checked mode: a
@@ -94,6 +97,12 @@ export function organizationsRouter(deps: OrganizationsRouterDeps): Router {
     "/:organizationId/conversations",
     requireMembership(db),
     chatRouter({ db, rateLimiter, ...(embedder ? { embedder } : {}), ...(chatModel ? { chatModel } : {}) }),
+  );
+
+  router.use(
+    "/:organizationId/agents",
+    requireMembership(db),
+    agentsRouter({ db, rateLimiter, storage, documentQueue, ...(embedder ? { embedder } : {}), ...(agentModel ? { agentModel } : {}) }),
   );
 
   return router;
