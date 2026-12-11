@@ -16,7 +16,7 @@ export interface DocumentDeps {
 
 export type PublicDocument = Pick<
   Document,
-  "id" | "name" | "mimeType" | "sizeBytes" | "status" | "failureReason" | "uploadedBy" | "createdAt"
+  "id" | "name" | "mimeType" | "sizeBytes" | "status" | "failureReason" | "origin" | "uploadedBy" | "createdAt"
 >;
 
 export function toPublicDocument(d: Document): PublicDocument {
@@ -27,6 +27,7 @@ export function toPublicDocument(d: Document): PublicDocument {
     sizeBytes: d.sizeBytes,
     status: d.status,
     failureReason: d.failureReason,
+    origin: d.origin, // "agent": an agent's note (ADR-020)
     uploadedBy: d.uploadedBy,
     createdAt: d.createdAt,
   };

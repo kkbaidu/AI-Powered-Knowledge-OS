@@ -45,6 +45,21 @@ export interface Workspace {
   archivedAt: string | null;
 }
 
+// Documents (see apps/api/src/http/routes/documents.ts, ADR-010 and ADR-011).
+export type DocumentStatus = "uploaded" | "processing" | "ready" | "failed";
+
+export interface AtlasDocument {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  status: DocumentStatus;
+  failureReason: "unreadable_file" | "no_text" | "too_much_text" | "processing_error" | null;
+  origin: "upload" | "agent";
+  uploadedBy: string | null;
+  createdAt: string;
+}
+
 // Agents (see apps/api/src/http/routes/agents.ts, ADR-017 and ADR-018).
 export type ToolName = "search_documents" | "read_document" | "save_note";
 

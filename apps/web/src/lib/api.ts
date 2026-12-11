@@ -36,7 +36,8 @@ export function createApi(fetchImpl: Fetch = (input, init) => fetch(input, init)
 
   async function request(path: string, init: RequestInit = {}, retry = true): Promise<Response> {
     const headers = new Headers(init.headers);
-    if (init.body) headers.set("content-type", "application/json");
+    // JSON unless the caller says otherwise (an upload sends the file's own bytes).
+    if (init.body && !headers.has("content-type")) headers.set("content-type", "application/json");
     if (accessToken) headers.set("authorization", `Bearer ${accessToken}`);
     const res = await fetchImpl(`/api/v1${path}`, { ...init, headers });
     // The access token lasts 15 minutes. When it runs out, refresh once and try again.
