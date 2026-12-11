@@ -47,7 +47,7 @@ curl localhost:4000/api/v1/health/ready       # Postgres and Redis reachable
 ## Repository layout
 
 ```
-apps/web/src           Next.js chat app; proxies /api/v1 to the API (ADR-016)
+apps/web/src           Next.js app: chat and agents; proxies /api/v1 to the API (ADR-016, ADR-019)
   app/                 layout and page
   components/          chat, sign-in, answer with citations, source panel
   lib/                 API client, stream reader, answer splitter (unit tested)
@@ -97,6 +97,7 @@ Decisions and the reasoning behind them:
 - [ADR-016 Chat web app](docs/adr/016-web-chat.md)
 - [ADR-017 Agents with a hand-written tool loop](docs/adr/017-agents.md)
 - [ADR-018 Approval before an agent changes anything](docs/adr/018-agent-approvals.md)
+- [ADR-019 Agents in the web app](docs/adr/019-web-agents.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

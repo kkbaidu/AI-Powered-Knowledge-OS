@@ -37,3 +37,56 @@ export interface SourceSummary {
   section: string | null;
   page: number | null;
 }
+
+export interface Workspace {
+  id: string;
+  name: string;
+  visibility: "organization" | "private";
+  archivedAt: string | null;
+}
+
+// Agents (see apps/api/src/http/routes/agents.ts, ADR-017 and ADR-018).
+export type ToolName = "search_documents" | "read_document" | "save_note";
+
+export interface Agent {
+  id: string;
+  name: string;
+  description: string | null;
+  instructions: string;
+  workspaceId: string | null; // null: every workspace the person running it can see
+  tools: ToolName[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type RunStatus = "running" | "awaiting_approval" | "completed" | "interrupted" | "failed";
+
+export interface AgentRun {
+  id: string;
+  agentId: string;
+  input: string;
+  status: RunStatus;
+  output: string | null;
+  error: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface AgentStep {
+  position: number;
+  kind: "model" | "tool";
+  text: string | null;
+  tool: string | null;
+  args: Record<string, unknown> | null;
+  result: Record<string, unknown> | null;
+  error: string | null;
+  durationMs: number;
+  approval: "pending" | "approved" | "rejected" | "expired" | null;
+  decidedAt: string | null;
+}
+
+export interface RunDetail {
+  run: AgentRun;
+  steps: AgentStep[];
+  citations: { number: number; source: CitedSource | null }[];
+}
