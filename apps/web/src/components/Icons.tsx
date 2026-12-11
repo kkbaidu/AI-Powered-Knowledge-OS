@@ -1,0 +1,120 @@
+// One icon family: 24px grid, 1.75 stroke, round caps, drawn in currentColor so each icon
+// takes the colour of the control it sits in. Icons are decorative (aria-hidden); the
+// button around them carries the accessible name.
+import type { ReactNode, SVGProps } from "react";
+
+function Icon({ children, size = 16, ...props }: SVGProps<SVGSVGElement> & { children: ReactNode; size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+      {...props}
+    >
+      {children}
+    </svg>
+  );
+}
+
+// The Atlas mark: an A whose crossbar is a curved horizon line, like a map's meridian.
+export function Logo({ size = 28 }: { size?: number }) {
+  return (
+    <span className="logo" style={{ width: size, height: size }} aria-hidden="true">
+      <svg
+        width={size * 0.62}
+        height={size * 0.62}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M4.5 20.5 12 3.5l7.5 17" />
+        <path d="M7.2 14.6c3.2-1.9 6.4-1.9 9.6 0" />
+      </svg>
+    </span>
+  );
+}
+
+export const PlusIcon = () => (
+  <Icon>
+    <path d="M12 5v14M5 12h14" />
+  </Icon>
+);
+
+export const NewChatIcon = () => (
+  <Icon>
+    <path d="M12 20h8M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />
+  </Icon>
+);
+
+export const CloseIcon = () => (
+  <Icon>
+    <path d="M6 6l12 12M18 6L6 18" />
+  </Icon>
+);
+
+export const TrashIcon = () => (
+  <Icon size={15}>
+    <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+  </Icon>
+);
+
+export const ArrowUpIcon = () => (
+  <Icon strokeWidth="2.1">
+    <path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" />
+  </Icon>
+);
+
+export const StopIcon = () => (
+  <Icon>
+    <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none" />
+  </Icon>
+);
+
+export const MenuIcon = () => (
+  <Icon size={18}>
+    <path d="M4 7h16M4 12h16M4 17h10" />
+  </Icon>
+);
+
+export const SignOutIcon = () => (
+  <Icon size={15}>
+    <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10" />
+  </Icon>
+);
+
+export const DocumentIcon = ({ size = 15 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+    <path d="M14 3v5h5" />
+  </Icon>
+);
+
+export const CopyIcon = () => (
+  <Icon size={15}>
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" />
+  </Icon>
+);
+
+export const CheckIcon = () => (
+  <Icon size={15}>
+    <path d="M5 12.5 10 17 19 7" />
+  </Icon>
+);
+
+export const AlertIcon = () => (
+  <Icon size={15}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 8v4.5M12 16v.01" />
+  </Icon>
+);

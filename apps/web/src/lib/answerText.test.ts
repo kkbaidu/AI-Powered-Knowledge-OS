@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerPieces } from "./answerText";
+import { answerPieces, citedNumbers } from "./answerText";
 
 const sources = (count: number) => (n: number) => n >= 1 && n <= count;
 
@@ -42,5 +42,12 @@ describe("answerPieces", () => {
   it("keeps markup as text, never as HTML", () => {
     const hostile = '<img src=x onerror="alert(1)"> [1]';
     expect(answerPieces(hostile, sources(1))[0]).toEqual({ type: "text", text: '<img src=x onerror="alert(1)"> ' });
+  });
+});
+
+describe("citedNumbers", () => {
+  it("lists each cited source once, in order, ignoring code and unknown numbers", () => {
+    const text = "Run it [3][1]. Then [1, 2].\n```\nx = [4]\n```\nSee [9].";
+    expect(citedNumbers(text, (n) => n <= 5)).toEqual([1, 2, 3]);
   });
 });
