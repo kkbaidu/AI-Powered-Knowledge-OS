@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { ChatEvent, ChatModel, ChatRequest } from "./chat.js";
 
 export const GEMINI_CHAT_MODEL = "gemini-3.5-flash-lite";
-const API_URL = "https://generativelanguage.googleapis.com/v1beta";
+export const API_URL = "https://generativelanguage.googleapis.com/v1beta";
 
 export class ChatModelError extends Error {
   constructor(readonly reason: "unavailable" | "rate_limited" | "blocked" | "incomplete" | "bad_response", detail: string) {
