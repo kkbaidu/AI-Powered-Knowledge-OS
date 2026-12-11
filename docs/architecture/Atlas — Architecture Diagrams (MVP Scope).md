@@ -514,6 +514,7 @@ flowchart TD
     Results --> Ask
     Answer --> Done["Save run: completed / failed / interrupted<br/>tokens, citations → 201 { run, steps, citations }"]
     Timeout["90 s limit or client disconnect"] -.->|abort| Ask
+    SweepAgents["Worker sweep, every minute (ADR-021)"] -.->|"running, 10 min quiet → RUN_ABANDONED<br/>pending over 24 h → APPROVAL_EXPIRED"| Done
 ```
 
 ### 7b. Runs started by a new document (ADR-020)

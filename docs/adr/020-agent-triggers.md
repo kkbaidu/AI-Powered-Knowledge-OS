@@ -28,7 +28,7 @@ twice, and how an agent that writes documents avoids setting itself off.
 | Runs are inserted in the same transaction that marks the document ready, then queued (outbox pattern) | Postgres and Redis cannot share a transaction. If the worker crashes, or Redis is down, between the two, the run still exists as `queued`, and the sweep queues it within a minute, as documents already work (ADR-011) | A run may start a minute late |
 | One run per agent and document (unique index on `agent_id, document_id`) | Processing again (after a model change, say) must not summarize the same document twice | A document that changes needs a new upload to be summarized again |
 | Claiming a run is an atomic `queued → running` update | Queues deliver at least once; a second delivery finds nothing to claim (tested with two at once) | None |
-| The queue never retries a run (`attempts: 1`) | A run that got halfway has already called tools; a retry would repeat them. A failure is recorded on the run, with its trace | A run lost to a crash stays `running` (as for runs started by hand; the sweep for those is still to do) |
+| The queue never retries a run (`attempts: 1`) | A run that got halfway has already called tools; a retry would repeat them. A failure is recorded on the run, with its trace | A run lost to a crash is closed by the sweep (ADR-021), not run again |
 | Documents written by agents never start runs (`documents.origin = agent`) | Without it, a summarizer's summary is a new document, which it would summarize, forever. Tested end to end, and checked live | An agent cannot react to another agent's notes. A chain of agents would need an explicit rule |
 | A trigger needs an agent scoped to one workspace, and that scope cannot be removed while it is on | "Every workspace the person can see" would make one upload anywhere start runs for many agents | One trigger per agent and workspace |
 | The agent worker runs one run at a time | A folder of uploads should not send dozens of runs at the model's rate limit at once | Runs wait in line; raise the concurrency with a paid model tier |
@@ -44,7 +44,7 @@ twice, and how an agent that writes documents avoids setting itself off.
   `origin = agent`, processed, and started no run.
 
 ## Known limitations
-- No sweep yet for runs stuck in `running` after a crash (shared with ADR-017).
+- ~~No sweep for runs stuck in `running` after a crash.~~ Added in ADR-021.
 - Only one event (`document_ready`) and only uploads; no schedule, no "document changed".
 - The run's task names the document; its content is read with the agent's tools, under the
   same limits as any run (6 model calls, 10 tool calls, 90 s).
