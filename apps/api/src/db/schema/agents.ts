@@ -13,7 +13,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { documentChunks } from "./documents.js";
+import { documentChunks, documents } from "./documents.js";
 import { organizationMembers, organizations, timestamps, users } from "./identity.js";
 import { workspaces } from "./workspaces.js";
 
@@ -50,9 +50,9 @@ export const agents = pgTable(
   ],
 );
 
-// running: the loop is going. awaiting_approval: paused until the person approves or rejects
+// queued: started by a trigger, waiting for the worker. running: the loop is going. awaiting_approval: paused until the person approves or rejects
 // an action. interrupted: the person left before it finished.
-export const agentRunStatus = pgEnum("agent_run_status", ["running", "awaiting_approval", "completed", "interrupted", "failed"]);
+export const agentRunStatus = pgEnum("agent_run_status", ["queued", "running", "awaiting_approval", "completed", "interrupted", "failed"]);
 
 /* ───────────── agent_runs ───────────── */
 // One task given to an agent. Private to the person who ran it, like a conversation.
@@ -77,14 +77,47 @@ export const agentRuns = pgTable(
     // While paused for approval: everything needed to carry on (see RunState in agents/runAgent.ts).
     // Cleared when the run ends: it holds passage text, which must not outlive its document.
     state: jsonb("state"),
+    // The new document a trigger started this run for; null for runs a person started.
+    documentId: uuid("document_id").references(() => documents.id, { onDelete: "set null" }),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
   },
   (t) => [
     index("agent_runs_agent_user_started_idx").on(t.agentId, t.userId, t.startedAt),
+    // A document is handled once per agent, however often it is processed again.
+    uniqueIndex("agent_runs_agent_document_uq").on(t.agentId, t.documentId).where(sql`${t.documentId} is not null`),
+    index("agent_runs_document_id_idx").on(t.documentId),
     // Leaving the organization deletes your runs there (see conversations).
     foreignKey({
       name: "agent_runs_org_member_fk",
+      columns: [t.organizationId, t.userId],
+      foreignColumns: [organizationMembers.organizationId, organizationMembers.userId],
+    }).onDelete("cascade"),
+  ],
+);
+
+export const agentTriggerEvent = pgEnum("agent_trigger_event", ["document_ready"]);
+
+/* ───────────── agent_triggers ───────────── */
+// Runs an agent by itself when something happens: today, when a new document in the agent's
+// workspace is ready. One per agent. It runs as the person who turned it on, with their
+// permissions as they are at the time of each run, and its runs are theirs: they see them
+// and approve what the agent wants to change.
+export const agentTriggers = pgTable(
+  "agent_triggers",
+  {
+    agentId: uuid("agent_id")
+      .primaryKey()
+      .references(() => agents.id, { onDelete: "cascade" }),
+    organizationId: uuid("organization_id").notNull(),
+    userId: uuid("user_id").notNull(),
+    event: agentTriggerEvent("event").notNull().default("document_ready"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // Leaving the organization turns off your triggers: nobody would be there to run them as.
+    foreignKey({
+      name: "agent_triggers_org_member_fk",
       columns: [t.organizationId, t.userId],
       foreignColumns: [organizationMembers.organizationId, organizationMembers.userId],
     }).onDelete("cascade"),

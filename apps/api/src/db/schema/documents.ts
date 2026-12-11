@@ -28,6 +28,10 @@ export const documentFailureReason = pgEnum("document_failure_reason", [
   "processing_error", // kept failing for another reason
 ]);
 
+// upload: a person added it. agent: an agent's note (save_note). Documents written by agents
+// never start agent runs, so an agent that reacts to new documents cannot set itself off.
+export const documentOrigin = pgEnum("document_origin", ["upload", "agent"]);
+
 /* ───────────── documents ───────────── */
 export const documents = pgTable(
   "documents",
@@ -53,6 +57,7 @@ export const documents = pgTable(
     embeddingModel: text("embedding_model"),
     // SET NULL: the document outlives the person who uploaded it
     uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
+    origin: documentOrigin("origin").notNull().default("upload"),
     ...timestamps,
   },
   (t) => [

@@ -17,6 +17,7 @@ import {
 } from "../../agents/agents.repository.js";
 import { createAgentBody, decisionBody, runAgentBody, updateAgentBody } from "../../agents/agents.schemas.js";
 import { continueRun, runAgent, type AgentDeps } from "../../agents/runAgent.js";
+import { removeTrigger, setTrigger, triggersFor, type AgentTrigger } from "../../agents/triggers.repository.js";
 import type { Database } from "../../db/client.js";
 import type { RateLimiter } from "../../infra/rateLimiter.js";
 import { AppError, BusinessRuleError, NotFoundError } from "../../types/errors.js";
@@ -43,13 +44,16 @@ function viewerOf(res: Response): WorkspaceViewer {
   return { organizationId, permissions, userId: getAuth(res).userId };
 }
 
-const toPublicAgent = (a: Agent) => ({
+// trigger: whether the agent runs by itself, and whether as the person asking (whose runs
+// they will see). Who else it runs as is not shown: runs are private (ADR-020).
+const toPublicAgent = (a: Agent, trigger: AgentTrigger | undefined, viewer: WorkspaceViewer) => ({
   id: a.id,
   name: a.name,
   description: a.description,
   instructions: a.instructions,
   workspaceId: a.workspaceId,
   tools: a.tools,
+  trigger: trigger ? { event: trigger.event, runsAsYou: trigger.userId === viewer.userId } : null,
   createdBy: a.createdBy,
   createdAt: a.createdAt,
   updatedAt: a.updatedAt,
@@ -62,6 +66,7 @@ const toPublicRun = (r: AgentRun) => ({
   status: r.status,
   output: r.output,
   error: r.error,
+  documentId: r.documentId, // set when a trigger started the run for a new document
   startedAt: r.startedAt,
   finishedAt: r.finishedAt,
 });
@@ -95,9 +100,15 @@ export function agentsRouter(deps: AgentsRouterDeps): Router {
     return agent;
   }
 
+  async function publicAgent(agent: Agent, viewer: WorkspaceViewer) {
+    return toPublicAgent(agent, (await triggersFor(db, [agent.id])).get(agent.id), viewer);
+  }
+
   router.get("/", async (_req, res) => {
-    const agents = await listAgents(db, viewerOf(res));
-    res.status(200).json({ success: true, data: { agents: agents.map(toPublicAgent) } });
+    const viewer = viewerOf(res);
+    const agents = await listAgents(db, viewer);
+    const triggers = await triggersFor(db, agents.map((a) => a.id));
+    res.status(200).json({ success: true, data: { agents: agents.map((a) => toPublicAgent(a, triggers.get(a.id), viewer)) } });
   });
 
   router.post("/", requirePermission("agent.create"), validate({ body: createAgentBody }), async (_req, res) => {
@@ -113,21 +124,44 @@ export function agentsRouter(deps: AgentsRouterDeps): Router {
       tools: body.tools,
       createdBy: viewer.userId,
     });
-    res.status(201).json({ success: true, data: { agent: toPublicAgent(agent) } });
+    res.status(201).json({ success: true, data: { agent: await publicAgent(agent, viewer) } });
   });
 
   router.get("/:agentId", async (req, res) => {
     const agent = await loadAgent(req, res);
-    res.status(200).json({ success: true, data: { agent: toPublicAgent(agent) } });
+    res.status(200).json({ success: true, data: { agent: await publicAgent(agent, viewerOf(res)) } });
   });
 
   router.patch("/:agentId", requirePermission("agent.create"), validate({ body: updateAgentBody }), async (req, res) => {
     const { body } = res.locals.validated as Validated<{ body: typeof updateAgentBody }>;
     const agent = await loadAgent(req, res);
     await checkWorkspace(db, viewerOf(res), body.workspaceId);
+    // A trigger watches the agent's workspace; without one it would watch nothing.
+    if (body.workspaceId === null && (await triggersFor(db, [agent.id])).has(agent.id)) {
+      throw new BusinessRuleError("Turn off running on new documents before removing the agent's workspace", "TRIGGER_NEEDS_WORKSPACE");
+    }
     const updated = await updateAgent(db, agent.id, body);
     if (!updated) throw agentNotFound(); // deleted in between
-    res.status(200).json({ success: true, data: { agent: toPublicAgent(updated) } });
+    res.status(200).json({ success: true, data: { agent: await publicAgent(updated, viewerOf(res)) } });
+  });
+
+  // Run by itself whenever a new document in the agent's workspace is ready, as the caller
+  // (ADR-020). Changing the agent needs agent.create; the runs read documents as the caller,
+  // so document.read too, as for running it by hand.
+  router.put("/:agentId/trigger", requirePermission("agent.create"), requirePermission("document.read"), async (req, res) => {
+    const agent = await loadAgent(req, res);
+    if (!agent.workspaceId) {
+      throw new BusinessRuleError("Only an agent that works in one workspace can run on its new documents", "AGENT_NEEDS_WORKSPACE");
+    }
+    const viewer = viewerOf(res);
+    await setTrigger(db, { agentId: agent.id, organizationId: viewer.organizationId, userId: viewer.userId });
+    res.status(200).json({ success: true, data: { agent: await publicAgent(agent, viewer) } });
+  });
+
+  router.delete("/:agentId/trigger", requirePermission("agent.create"), async (req, res) => {
+    const agent = await loadAgent(req, res);
+    await removeTrigger(db, agent.id);
+    res.status(200).json({ success: true, data: { agent: await publicAgent(agent, viewerOf(res)) } });
   });
 
   router.delete("/:agentId", requirePermission("agent.create"), async (req, res) => {

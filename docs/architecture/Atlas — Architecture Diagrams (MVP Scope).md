@@ -241,13 +241,16 @@ erDiagram
     }
 ```
 
-### 2c. Implemented: agents (migrations `0010`–`0011`, ADR-017, ADR-018)
+### 2c. Implemented: agents (migrations `0010`–`0012`, ADR-017, ADR-018, ADR-020)
 
 ```mermaid
 erDiagram
     organizations ||--o{ agents : "shared with members"
     workspaces |o--o{ agents : "optionally limited to"
     agents ||--o{ agent_runs : "runs (cascade)"
+    agents ||--o| agent_triggers : "runs by itself on new documents"
+    organization_members ||--o{ agent_triggers : "runs as (cascade on leave)"
+    documents |o--o{ agent_runs : "started for (SET NULL)"
     organization_members ||--o{ agent_runs : "own runs (cascade on leave)"
     agent_runs ||--o{ agent_run_steps : "trace, in order"
     agent_runs ||--o{ agent_run_citations : "cites [n]"
@@ -268,7 +271,8 @@ erDiagram
         uuid organization_id FK
         uuid user_id FK
         text input
-        enum status "running | awaiting_approval | completed | interrupted | failed"
+        enum status "queued | running | awaiting_approval | completed | interrupted | failed"
+        uuid document_id FK "triggered runs; unique per agent"
         jsonb state "while paused; cleared at the end"
         text output
         text error
@@ -288,6 +292,12 @@ erDiagram
         enum approval "null | pending | approved | rejected | expired"
         uuid decided_by FK
         timestamptz decided_at
+    }
+    agent_triggers {
+        uuid agent_id PK, FK
+        uuid organization_id FK
+        uuid user_id FK "the person it runs as"
+        enum event "document_ready"
     }
     agent_run_citations {
         uuid run_id PK, FK
@@ -429,10 +439,11 @@ flowchart TD
     Extract --> Clean[Clean / normalize text]
     Clean --> Chunk[Split by heading, paragraph, sentence]
     Chunk --> Embed["Embed each chunk via Gemini<br/>title: file > heading | text: chunk"]
-    Embed --> Store[Store chunks + vectors in Postgres<br/>in one transaction]
+    Embed --> Store[Store chunks + vectors in Postgres<br/>in one transaction<br/>+ queued runs for agents with a trigger]
     Store --> Index["Search index: HNSW + generated tsvector"]
     Index --> Ready[status = ready]
     Ready --> Notify["Notify user (planned; poll for now)"]
+    Ready --> Agents["Queue those runs (section 7b)"]
 
     Extract -.file cannot be read.-> Failed[status = failed]
     Extract -.temporary problem.-> Retry{Fewer than 4 attempts?}
@@ -503,6 +514,22 @@ flowchart TD
     Results --> Ask
     Answer --> Done["Save run: completed / failed / interrupted<br/>tokens, citations → 201 { run, steps, citations }"]
     Timeout["90 s limit or client disconnect"] -.->|abort| Ask
+```
+
+### 7b. Runs started by a new document (ADR-020)
+
+```mermaid
+flowchart TD
+    Ready["Document ready (origin = upload)<br/>same transaction: insert agent_runs status = queued<br/>for each trigger on an agent in that workspace<br/>(once per agent and document)"] --> Q["Add job to agent-runs queue<br/>jobId = run id"]
+    SweepRuns["Every minute: queued runs older than 1 min"] -.lost job.-> Q
+    Q --> W["Agent worker, one run at a time"]
+    W --> Claim{"Claim: queued → running<br/>(only one delivery wins)"}
+    Claim -->|lost| Skip[Nothing]
+    Claim -->|won| Perms{"Person it runs as: still a member,<br/>agent.execute + document.read,<br/>can see the agent?"}
+    Perms -->|no| Fail["Run failed: TRIGGER_NOT_ALLOWED / AGENT_UNAVAILABLE"]
+    Perms -->|yes| Loop["The run loop (section 7), as that person"]
+    Loop --> Note["save_note → awaiting approval<br/>they approve in the web app"]
+    Note --> Saved["Note saved with origin = agent<br/>→ processed, starts no run"]
 ```
 
 ---

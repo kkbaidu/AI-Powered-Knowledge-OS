@@ -85,6 +85,7 @@ export function describeStep(step: AgentStep): StepLine {
 }
 
 export const STATUS_LABEL: Record<RunStatus, string> = {
+  queued: "Queued",
   running: "Running",
   awaiting_approval: "Waiting for you",
   completed: "Done",
@@ -98,6 +99,8 @@ const ERRORS: Record<string, string> = {
   AGENT_TIMEOUT: "The run took longer than 90 seconds and was stopped.",
   NO_ANSWER: "The agent finished without writing an answer.",
   APPROVAL_EXPIRED: "The action waited more than a day without a decision, so the run was stopped.",
+  TRIGGER_NOT_ALLOWED: "It did not start: the person it runs as may no longer run agents.",
+  AGENT_UNAVAILABLE: "It did not start: the agent was out of reach of the person it runs as.",
 };
 
 // Why a run did not complete, in a sentence; null when there is nothing to explain.
@@ -105,7 +108,16 @@ export function runProblem(run: AgentRun): string | null {
   if (run.status === "failed") return ERRORS[run.error ?? ""] ?? "Something went wrong during this run.";
   if (run.status === "interrupted") return "Stopped before it finished.";
   if (run.status === "running") return "Still running, or the server stopped while it ran.";
+  if (run.status === "queued") return "Waiting to start.";
   return null;
+}
+
+// What a run was about, for a list. A triggered run's task is generated (see the API's
+// triggerInput), so it shows the document's name instead.
+export function runLabel(run: Pick<AgentRun, "input" | "documentId">): string {
+  if (!run.documentId) return run.input;
+  const name = /"(.+)" \(document id /.exec(run.input)?.[1];
+  return name ? `New document: ${name}` : run.input;
 }
 
 // "just now", "4m", "3h", "2d", then a date. Compact, for lists.
