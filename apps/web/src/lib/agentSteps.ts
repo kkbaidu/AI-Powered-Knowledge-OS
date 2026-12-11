@@ -99,6 +99,7 @@ const ERRORS: Record<string, string> = {
   AGENT_TIMEOUT: "The run took longer than 90 seconds and was stopped.",
   NO_ANSWER: "The agent finished without writing an answer.",
   APPROVAL_EXPIRED: "The action waited more than a day without a decision, so the run was stopped.",
+  RUN_ABANDONED: "The server stopped while this was running, so the run was closed.",
   TRIGGER_NOT_ALLOWED: "It did not start: the person it runs as may no longer run agents.",
   AGENT_UNAVAILABLE: "It did not start: the agent was out of reach of the person it runs as.",
 };
@@ -107,7 +108,8 @@ const ERRORS: Record<string, string> = {
 export function runProblem(run: AgentRun): string | null {
   if (run.status === "failed") return ERRORS[run.error ?? ""] ?? "Something went wrong during this run.";
   if (run.status === "interrupted") return "Stopped before it finished.";
-  if (run.status === "running") return "Still running, or the server stopped while it ran.";
+  // Not "or it crashed": runs whose server stopped are closed within minutes (RUN_ABANDONED).
+  if (run.status === "running") return "Still running.";
   if (run.status === "queued") return "Waiting to start.";
   return null;
 }

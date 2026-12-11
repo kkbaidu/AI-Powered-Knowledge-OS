@@ -99,6 +99,7 @@ Decisions and the reasoning behind them:
 - [ADR-018 Approval before an agent changes anything](docs/adr/018-agent-approvals.md)
 - [ADR-019 Agents in the web app](docs/adr/019-web-agents.md)
 - [ADR-020 Agents that run on new documents](docs/adr/020-agent-triggers.md)
+- [ADR-021 Closing agent runs nobody will finish](docs/adr/021-agent-run-sweep.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

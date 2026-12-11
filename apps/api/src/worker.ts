@@ -1,5 +1,6 @@
 import { config } from "./config.js";
 import { createAgentWorker } from "./agents/agentWorker.js";
+import { sweepAgentRuns } from "./agents/runSweep.js";
 import { createGeminiEmbeddings } from "./ai/gemini.js";
 import { createGeminiAgent } from "./ai/geminiAgent.js";
 import { createDb } from "./db/client.js";
@@ -41,6 +42,9 @@ async function sweep() {
     if (count > 0) logger.info({ count }, "Checked unfinished documents");
     const runs = await sweepQueuedRuns(db, agentQueue);
     if (runs > 0) logger.info({ count: runs }, "Queued agent runs again");
+    // Runs the API or this worker started, whose process died, and approvals left a day.
+    const closed = await sweepAgentRuns(db);
+    if (closed.stalled + closed.expired > 0) logger.info(closed, "Closed agent runs nobody will finish");
   } catch (err) {
     logger.error({ err }, "Sweep failed; will try again");
   }

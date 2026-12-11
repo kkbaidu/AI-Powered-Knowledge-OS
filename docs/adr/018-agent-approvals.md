@@ -52,8 +52,8 @@ included) and answered "I have saved a note titled API Conventions Summary... [1
 worker processed the note, and a search for it found it seconds later.
 
 ## Known limitations
-- Paused runs whose owner never decides keep their state until someone tries; a sweep, like
-  the documents sweep (ADR-011), should expire them. Same for runs left `running` by a crash.
+- ~~Paused runs whose owner never decides keep their state until someone tries.~~ Fixed in
+  ADR-021: the worker's sweep expires them after 24 h and clears their state.
 - No notification that an action is waiting: the person has to look (the web screen, next).
 - No editing the proposed note before approving; decline with a reason instead.
 
