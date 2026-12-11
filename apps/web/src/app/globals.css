@@ -295,7 +295,7 @@ button:disabled { cursor: default; opacity: 0.4; }
 .composer textarea::placeholder { color: var(--faint); }
 .composer-row { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
 .composer-row .scope { display: inline-flex; align-items: center; gap: 0.4rem; min-width: 0; font-size: 0.8rem; color: var(--muted); }
-.composer-row .scope span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.composer-row .scope span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .composer-row .count { margin-left: auto; font: 0.75rem var(--font-mono), ui-monospace, monospace; color: var(--muted); }
 .send { width: 2rem; height: 2rem; padding: 0; border-radius: 50%; background: var(--primary); color: var(--on-primary); flex-shrink: 0; }
 .send:disabled { opacity: 1; background: var(--hover); color: var(--faint); }
@@ -339,6 +339,138 @@ button:disabled { cursor: default; opacity: 0.4; }
 }
 .sheet-body .pending, .sheet-body .gone { margin-top: 1.25rem; font-size: 0.88rem; color: var(--muted); }
 
+
+/* ---------- Chats / Agents switch ---------- */
+.views {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 2px; margin: 0 0.6rem 0.6rem; padding: 2px;
+  border-radius: var(--r-sm); background: var(--hover);
+}
+.view { height: 1.9rem; border-radius: 6px; font-size: 0.85rem; font-weight: 500; color: var(--muted); }
+.view:not(:disabled):active { transform: none; }
+.view.active { background: var(--raised); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
+@media (hover: hover) and (pointer: fine) {
+  .view:not(.active):not(:disabled):hover { color: var(--ink); }
+}
+
+/* ---------- More buttons ---------- */
+.btn svg { margin-left: -0.15rem; }
+.btn-secondary { border: 1px solid var(--line-strong); background: var(--bg); color: var(--ink); }
+.btn-quiet { height: 2rem; padding: 0 0.7rem; color: var(--ink-2); font-size: 0.87rem; }
+.btn-danger { color: var(--danger); margin-left: auto; }
+@media (hover: hover) and (pointer: fine) {
+  .btn-secondary:not(:disabled):hover { background: var(--subtle); }
+  .btn-quiet:not(:disabled):hover { background: var(--subtle); color: var(--ink); }
+  .btn-danger:not(:disabled):hover { background: var(--danger-bg); }
+}
+
+.chat-bar .back { margin-left: -0.6rem; }
+.chat-bar .crumb { color: var(--muted); font-weight: 400; }
+.chat-bar .crumb-sep { margin: 0 0.45rem; color: var(--faint); font-weight: 400; }
+
+/* ---------- Agents: empty ---------- */
+.agents-welcome { justify-items: center; text-align: center; }
+.agents-welcome h1 { margin-bottom: 1rem; }
+.agents-welcome > p { max-width: 32rem; color: var(--ink-2); text-wrap: pretty; margin-bottom: 1.75rem; }
+.agents-welcome .fine { color: var(--muted); font-size: 0.87rem; margin: 0; }
+
+/* ---------- An agent's page ---------- */
+.agent-page { display: flex; flex-direction: column; gap: 1.75rem; }
+.agent-description { font-size: 1.05rem; line-height: 1.55; color: var(--ink); text-wrap: pretty; margin-bottom: 1rem; }
+.agent-facts { display: grid; grid-template-columns: 5.5rem 1fr; gap: 0.55rem 1rem; margin: 0; font-size: 0.87rem; align-items: baseline; }
+.agent-facts dt { color: var(--muted); }
+.agent-facts dd { margin: 0; color: var(--ink-2); }
+.tool-list { display: flex; flex-wrap: wrap; gap: 0.35rem 1.1rem; list-style: none; margin: 0; padding: 0; }
+.tool-list li { display: inline-flex; align-items: center; gap: 0.4rem; }
+.tool-list svg { color: var(--muted); }
+.instructions { margin-top: 1rem; font-size: 0.87rem; }
+.instructions summary {
+  width: fit-content; cursor: pointer; color: var(--muted); list-style: none; border-radius: var(--r-xs);
+}
+.instructions summary::-webkit-details-marker { display: none; }
+.instructions summary::after { content: "›"; display: inline-block; margin-left: 0.35rem; transition: transform 160ms var(--ease-out); }
+.instructions[open] summary::after { transform: rotate(90deg); }
+.instructions p {
+  margin-top: 0.6rem; padding-left: 0.9rem; border-left: 2px solid var(--line-strong);
+  color: var(--ink-2); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+@media (hover: hover) and (pointer: fine) { .instructions summary:hover { color: var(--ink); } }
+.agent-task textarea { min-height: 3em; }
+
+.runs h2 { margin: 0 0 0.35rem; font-size: 0.75rem; font-weight: 500; color: var(--muted); }
+.runs ul { list-style: none; margin: 0; padding: 0; }
+.runs li + li { border-top: 1px solid var(--line); }
+.runs .none { font-size: 0.87rem; color: var(--muted); padding: 0.5rem 0; }
+.run-row {
+  display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) auto; align-items: center; gap: 1rem;
+  width: calc(100% + 1.2rem); margin: 0 -0.6rem; min-height: 2.75rem; padding: 0 0.6rem; border-radius: var(--r-sm);
+  text-align: left; font-size: 0.9rem;
+}
+.run-row:not(:disabled):active { transform: none; background: var(--hover); }
+.run-input { color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.run-row time { font: 0.78rem var(--font-mono), ui-monospace, monospace; color: var(--muted); font-variant-numeric: tabular-nums; }
+.run-status { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.82rem; color: var(--muted); }
+.run-status.is-awaiting_approval { color: var(--ink); font-weight: 500; }
+.run-status.is-failed { color: var(--danger); }
+.run-row.is-awaiting_approval .run-input { font-weight: 500; }
+@media (hover: hover) and (pointer: fine) { .run-row:hover { background: var(--subtle); } }
+
+/* ---------- A run: the steps the agent took ---------- */
+.steps { list-style: none; margin: 0.15rem 0 1.1rem; padding: 0; display: grid; gap: 0.15rem; }
+.step {
+  display: grid; grid-template-columns: 15px minmax(0, 1fr) auto; align-items: center; gap: 0.65rem;
+  min-height: 1.9rem; font-size: 0.88rem; color: var(--ink-2);
+}
+.step svg { color: var(--muted); }
+.step-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.step-detail { font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
+.step.failed svg, .step.failed .step-detail { color: var(--danger); }
+
+/* ---------- Approval: the one question an agent asks ---------- */
+.approval {
+  margin: 0.5rem 0 1.25rem; padding: 1.1rem 1.1rem 1rem; border: 1px solid var(--line-strong); border-radius: var(--r);
+  background: var(--raised); box-shadow: var(--shadow-composer);
+  transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out);
+  @starting-style { opacity: 0; transform: translateY(6px); }
+}
+.approval-head { display: flex; align-items: center; gap: 0.5rem; }
+.approval-head h2 { margin: 0; font-size: 0.98rem; font-weight: 600; letter-spacing: -0.01em; }
+.approval-why { margin-top: 0.3rem; font-size: 0.85rem; color: var(--muted); }
+.note-preview { margin-top: 0.9rem; border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; }
+.note-title {
+  padding: 0.5rem 0.8rem; border-bottom: 1px solid var(--line); background: var(--subtle);
+  font: 500 0.78rem var(--font-mono), ui-monospace, monospace; color: var(--ink-2); overflow-wrap: anywhere;
+}
+.note-preview pre {
+  margin: 0; padding: 0.8rem; max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  font: 0.84rem/1.65 var(--font-mono), ui-monospace, monospace; color: var(--ink);
+}
+.approval-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
+.decline { margin-top: 1rem; }
+.decline label, .form-row { display: grid; gap: 0.45rem; font-size: 0.85rem; font-weight: 500; color: var(--ink-2); }
+.decline label span span, .form-label span { color: var(--muted); font-weight: 400; }
+.decline .approval-actions { margin-top: 0.75rem; }
+
+/* ---------- Making an agent ---------- */
+.agent-form { display: flex; flex-direction: column; gap: 1.4rem; max-width: calc(var(--measure) + 2 * var(--gutter)); }
+.form-hint { font-size: 0.8rem; font-weight: 400; color: var(--muted); margin-top: -0.2rem; }
+.field.area { height: auto; padding: 0.65rem 0.8rem; line-height: 1.55; resize: vertical; min-height: 8rem; }
+select.field { appearance: none; padding-right: 2.2rem; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 1.05rem) 55%, calc(100% - 0.75rem) 55%; background-size: 5px 5px; background-repeat: no-repeat; }
+.field::placeholder { color: var(--faint); }
+.tools { border: none; margin: 0; padding: 0; gap: 0; }
+.tools legend { padding: 0; margin-bottom: 0.45rem; }
+.tool-option {
+  display: grid; grid-template-columns: auto 1fr; gap: 0.75rem; align-items: start;
+  padding: 0.7rem 0; border-top: 1px solid var(--line); cursor: pointer; font-weight: 400;
+}
+.tool-option:last-of-type { border-bottom: 1px solid var(--line); }
+.tool-option input { margin: 0.2rem 0 0; width: 1rem; height: 1rem; accent-color: var(--primary); }
+.tool-option > span { display: grid; gap: 0.1rem; }
+.tool-option b { font-weight: 500; color: var(--ink); }
+.tool-option span span { font-size: 0.82rem; color: var(--muted); }
+.form-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding-top: 0.25rem; }
+
 /* ---------- Narrow screens ---------- */
 .scrim { display: none; }
 
@@ -370,6 +502,10 @@ button:disabled { cursor: default; opacity: 0.4; }
   .composer textarea { font-size: 16px; } /* below 16px, iOS zooms the page on focus */
   .send { width: 2.5rem; height: 2.5rem; }
   .fineprint { display: none; }
+  .run-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0.1rem; padding-block: 0.55rem; }
+  .run-row .run-status { grid-column: 1 / -1; }
+  .field { font-size: 16px; }
+  .chat-bar .back { margin-left: 0; width: 2.75rem; height: 2.75rem; }
 
   .sheet {
     position: fixed; z-index: 40; inset: auto 0 0 0; max-height: 72dvh;
@@ -382,6 +518,7 @@ button:disabled { cursor: default; opacity: 0.4; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; }
   button:not(:disabled):active, .icon-btn:not(:disabled):active, .cite:not(:disabled):active { transform: none; }
+  .approval { transition: none; }
   .sheet { transition: opacity 150ms ease; @starting-style { opacity: 0; transform: none; } }
   .rail { transition: none !important; }
 }

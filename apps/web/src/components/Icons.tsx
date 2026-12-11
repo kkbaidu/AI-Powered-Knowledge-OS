@@ -118,3 +118,44 @@ export const AlertIcon = () => (
     <path d="M12 8v4.5M12 16v.01" />
   </Icon>
 );
+
+export const SearchIcon = () => (
+  <Icon size={15}>
+    <circle cx="11" cy="11" r="6.5" />
+    <path d="m20 20-4.2-4.2" />
+  </Icon>
+);
+
+export const ReadIcon = () => (
+  <Icon size={15}>
+    <path d="M3.5 5.5c2.8-1 5.6-.8 8.5 1 2.9-1.8 5.7-2 8.5-1v13c-2.8-1-5.6-.8-8.5 1-2.9-1.8-5.7-2-8.5-1z" />
+    <path d="M12 6.5v13" />
+  </Icon>
+);
+
+export const NoteIcon = () => (
+  <Icon size={15}>
+    <path d="M14 3.5H6.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V9z" />
+    <path d="M14 3.5V9h5.5M9 13.5h6M9 17h4" />
+  </Icon>
+);
+
+export const BackIcon = () => (
+  <Icon>
+    <path d="M15 18 9 12l6-6" />
+  </Icon>
+);
+
+export const EditIcon = () => (
+  <Icon size={15}>
+    <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z" />
+  </Icon>
+);
+
+// Run status marks, sized for a list row.
+export const WaitingIcon = () => (
+  <Icon size={14}>
+    <circle cx="12" cy="12" r="8" />
+    <path d="M12 8v4l2.5 2" />
+  </Icon>
+);

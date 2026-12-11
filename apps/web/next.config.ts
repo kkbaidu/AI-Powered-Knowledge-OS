@@ -7,6 +7,11 @@ const API_URL = process.env.ATLAS_API_URL ?? "http://localhost:4000";
 
 const config: NextConfig = {
   poweredByHeader: false,
+  experimental: {
+    // The proxy gives up after 30 s by default. An agent run may take up to 90 s before it
+    // answers (ADR-017), so the proxy must wait longer than the API's own limit.
+    proxyTimeout: 120_000,
+  },
   async rewrites() {
     return [{ source: "/api/v1/:path*", destination: `${API_URL}/api/v1/:path*` }];
   },
