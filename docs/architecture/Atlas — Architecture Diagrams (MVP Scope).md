@@ -241,7 +241,7 @@ erDiagram
     }
 ```
 
-### 2c. Implemented: agents (migration `0010`, ADR-017)
+### 2c. Implemented: agents (migrations `0010`–`0011`, ADR-017, ADR-018)
 
 ```mermaid
 erDiagram
@@ -268,7 +268,8 @@ erDiagram
         uuid organization_id FK
         uuid user_id FK
         text input
-        enum status "running | completed | interrupted | failed"
+        enum status "running | awaiting_approval | completed | interrupted | failed"
+        jsonb state "while paused; cleared at the end"
         text output
         text error
         int input_tokens
@@ -284,6 +285,9 @@ erDiagram
         jsonb result "no passage text"
         text error
         int duration_ms
+        enum approval "null | pending | approved | rejected | expired"
+        uuid decided_by FK
+        timestamptz decided_at
     }
     agent_run_citations {
         uuid run_id PK, FK
@@ -471,7 +475,7 @@ flowchart TD
 
 ## 7. Agent Run Loop
 
-Built: ADR-017. The loop, not the model, decides when a run ends. Tools run with the permissions of whoever runs the agent.
+Built: ADR-017 and ADR-018. The loop, not the model, decides when a run ends. Tools run with the permissions of whoever runs the agent. A tool that changes something pauses the run until that person decides.
 
 ```mermaid
 flowchart TD
@@ -486,7 +490,15 @@ flowchart TD
     Turn --> Calls{Tool calls?}
     Calls -->|no| Answer["Answer → parse [n] citations"]
     Calls -->|yes| Each["For each call, in order:<br/>in the agent's list? · Zod args<br/>run with caller's WorkspaceViewer"]
-    Each --> Step["Save tool step (no passage text)"]
+    Each --> Write{"Changes something?<br/>(save_note)"}
+    Write -->|no| Step["Run it · save tool step (no passage text)"]
+    Write -->|yes| Hold["Save step: approval pending<br/>run: awaiting_approval + state → 201"]
+    Hold --> Decide["POST .../decision by the runner<br/>claim: awaiting_approval → running (once)"]
+    Decide -->|approve| Recheck["Check again, then run it"]
+    Decide -->|decline| Declined["Result: declined, with reason"]
+    Decide -->|after 24 h| Expired["Run failed: APPROVAL_EXPIRED"]
+    Recheck --> Results
+    Declined --> Results
     Step --> Results["All results → one turn, ids matched"]
     Results --> Ask
     Answer --> Done["Save run: completed / failed / interrupted<br/>tokens, citations → 201 { run, steps, citations }"]

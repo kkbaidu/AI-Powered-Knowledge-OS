@@ -29,6 +29,15 @@ describe("calling a tool", () => {
   });
 });
 
+describe("save_note arguments", () => {
+  it("refuses a title that could steer the file name, before any check runs", async () => {
+    for (const title of ["../../escape", "a\\b", "line\nbreak"]) {
+      const result = await callTool(untouchable, ["save_note"], "save_note", { title, content: "x" });
+      expect(result.error).toMatch(/No slashes or control characters/);
+    }
+  });
+});
+
 describe("source numbers", () => {
   it("numbers passages in the order seen, and keeps a passage's number", () => {
     const sources = new SourceRegistry();
@@ -36,6 +45,13 @@ describe("source numbers", () => {
     expect(sources.size).toBe(3);
     expect(sources.chunkId(2)).toBe("b");
     expect(sources.chunkId(4)).toBeUndefined();
+  });
+
+  it("comes back the same after a pause", () => {
+    const before = new SourceRegistry();
+    ["a", "b", "c"].forEach((id) => before.add(id));
+    const after = new SourceRegistry(before.chunkIds());
+    expect([after.add("b"), after.add("d")]).toEqual([2, 4]);
   });
 });
 

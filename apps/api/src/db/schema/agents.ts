@@ -50,8 +50,9 @@ export const agents = pgTable(
   ],
 );
 
-// running: the loop is going. interrupted: the person left before it finished.
-export const agentRunStatus = pgEnum("agent_run_status", ["running", "completed", "interrupted", "failed"]);
+// running: the loop is going. awaiting_approval: paused until the person approves or rejects
+// an action. interrupted: the person left before it finished.
+export const agentRunStatus = pgEnum("agent_run_status", ["running", "awaiting_approval", "completed", "interrupted", "failed"]);
 
 /* ───────────── agent_runs ───────────── */
 // One task given to an agent. Private to the person who ran it, like a conversation.
@@ -73,6 +74,9 @@ export const agentRuns = pgTable(
     // Totals over every model call of the run.
     inputTokens: integer("input_tokens"),
     outputTokens: integer("output_tokens"),
+    // While paused for approval: everything needed to carry on (see RunState in agents/runAgent.ts).
+    // Cleared when the run ends: it holds passage text, which must not outlive its document.
+    state: jsonb("state"),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
   },
@@ -88,6 +92,8 @@ export const agentRuns = pgTable(
 );
 
 export const agentStepKind = pgEnum("agent_step_kind", ["model", "tool"]);
+// Only for tools that change something. null: the tool needs no approval.
+export const approvalStatus = pgEnum("approval_status", ["pending", "approved", "rejected", "expired"]);
 
 /* ───────────── agent_run_steps ───────────── */
 // What the agent did, in order: each model call and each tool call. This is the trace a
@@ -109,11 +115,21 @@ export const agentRunSteps = pgTable(
     result: jsonb("result"),
     error: text("error"),
     durationMs: integer("duration_ms").notNull(),
+    approval: approvalStatus("approval"),
+    decidedBy: uuid("decided_by").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("agent_run_steps_run_position_uq").on(t.runId, t.position),
+    // One action waits for a decision at a time, so "approve" can never mean two things.
+    uniqueIndex("agent_run_steps_one_pending_uq").on(t.runId).where(sql`${t.approval} = 'pending'`),
     check("agent_run_steps_tool_named", sql`${t.kind} <> 'tool' or ${t.tool} is not null`),
+    // A decision records who made it and when; a pending one has neither.
+    check(
+      "agent_run_steps_decided",
+      sql`(${t.approval} is null or ${t.approval} = 'pending') = (${t.decidedAt} is null)`,
+    ),
   ],
 );
 
