@@ -28,3 +28,9 @@ export const updateAgentBody = z
 export const runAgentBody = z.object({
   input: z.string().trim().min(1).max(2_000),
 });
+
+// approve: true runs the action; false declines it, and the model is told (with the reason).
+export const decisionBody = z.object({
+  approve: z.boolean(),
+  reason: z.string().trim().min(1).max(500).optional(),
+});

@@ -75,7 +75,7 @@ Against the local README, with Gemini 3.5 Flash-Lite:
   would mark old ones `failed`.
 - No streaming of steps, and no web screen yet.
 - No per-organization spend limit; the rate limit and step limits bound one person.
-- Tools only read. Writing (saving a summary, creating a note) waits for approval gates.
+- Tools only read. Writing, behind approval, is ADR-018.
 - Agent instructions are not versioned: editing one changes how old runs would be repeated.
 
 ## Interview notes

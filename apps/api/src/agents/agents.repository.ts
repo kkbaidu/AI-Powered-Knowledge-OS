@@ -84,12 +84,46 @@ export async function finishRun(
   return db.transaction(async (tx) => {
     const [row] = await tx
       .update(agentRuns)
-      .set({ ...values, finishedAt: new Date() })
+      // state goes: it holds passage text, which must not outlive the run's need for it
+      .set({ ...values, state: null, finishedAt: new Date() })
       .where(eq(agentRuns.id, runId))
       .returning();
     if (cited.length > 0) await tx.insert(agentRunCitations).values(cited.map((c) => ({ ...c, runId })));
     return row!;
   });
+}
+
+export async function pauseRun(executor: DbExecutor, runId: string, state: { usage: { inputTokens: number; outputTokens: number } }) {
+  const [row] = await executor
+    .update(agentRuns)
+    .set({ status: "awaiting_approval", state, ...state.usage })
+    .where(eq(agentRuns.id, runId))
+    .returning();
+  return row!;
+}
+
+// Takes a paused run to carry it on. Atomic: of two clicks on "approve", or two tabs, one
+// gets the run and the other gets nothing, so the action can never run twice.
+export async function claimPausedRun(executor: DbExecutor, viewer: WorkspaceViewer, agentId: string, runId: string): Promise<AgentRun | null> {
+  const [row] = await executor
+    .update(agentRuns)
+    .set({ status: "running" })
+    .where(and(isOwnRun(viewer), eq(agentRuns.agentId, agentId), eq(agentRuns.id, runId), eq(agentRuns.status, "awaiting_approval")))
+    .returning();
+  return row ?? null;
+}
+
+export async function decideStep(
+  executor: DbExecutor,
+  values: { runId: string; position: number; approval: "approved" | "rejected" | "expired"; decidedBy: string } & Partial<
+    Pick<AgentRunStep, "result" | "error" | "durationMs">
+  >,
+): Promise<void> {
+  const { runId, position, ...rest } = values;
+  await executor
+    .update(agentRunSteps)
+    .set({ ...rest, decidedAt: new Date() })
+    .where(and(eq(agentRunSteps.runId, runId), eq(agentRunSteps.position, position), eq(agentRunSteps.approval, "pending")));
 }
 
 // Only the person's own runs: a task and its answer can be as private as a conversation.

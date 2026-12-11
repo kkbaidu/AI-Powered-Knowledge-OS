@@ -102,7 +102,7 @@ export function organizationsRouter(deps: OrganizationsRouterDeps): Router {
   router.use(
     "/:organizationId/agents",
     requireMembership(db),
-    agentsRouter({ db, rateLimiter, ...(embedder ? { embedder } : {}), ...(agentModel ? { agentModel } : {}) }),
+    agentsRouter({ db, rateLimiter, storage, documentQueue, ...(embedder ? { embedder } : {}), ...(agentModel ? { agentModel } : {}) }),
   );
 
   return router;

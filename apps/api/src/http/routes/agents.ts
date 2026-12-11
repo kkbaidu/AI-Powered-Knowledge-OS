@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import {
+  claimPausedRun,
   deleteAgent,
   findAgent,
   findRun,
@@ -14,11 +15,11 @@ import {
   type AgentRun,
   type AgentRunStep,
 } from "../../agents/agents.repository.js";
-import { createAgentBody, runAgentBody, updateAgentBody } from "../../agents/agents.schemas.js";
-import { runAgent, type AgentDeps } from "../../agents/runAgent.js";
+import { createAgentBody, decisionBody, runAgentBody, updateAgentBody } from "../../agents/agents.schemas.js";
+import { continueRun, runAgent, type AgentDeps } from "../../agents/runAgent.js";
 import type { Database } from "../../db/client.js";
 import type { RateLimiter } from "../../infra/rateLimiter.js";
-import { AppError, NotFoundError } from "../../types/errors.js";
+import { AppError, BusinessRuleError, NotFoundError } from "../../types/errors.js";
 import { findVisibleWorkspace, type WorkspaceViewer } from "../../workspaces/workspaces.repository.js";
 import { getAuth } from "../middleware/requireAuth.js";
 import { getMembership, requirePermission } from "../middleware/requireMembership.js";
@@ -74,6 +75,8 @@ const toPublicStep = (s: AgentRunStep) => ({
   result: s.result,
   error: s.error,
   durationMs: s.durationMs,
+  approval: s.approval, // null, or pending / approved / rejected / expired
+  decidedAt: s.decidedAt,
 });
 
 export type AgentsRouterDeps = Omit<AgentDeps, "agentModel"> & { agentModel?: AgentDeps["agentModel"]; rateLimiter: RateLimiter };
@@ -157,6 +160,40 @@ export function agentsRouter(deps: AgentsRouterDeps): Router {
       const run = await runAgent({ ...deps, agentModel }, viewer, agent, body.input, stop.signal);
       // 201 even when the run failed: the run exists, and its status and error say why.
       res.status(201).json({ success: true, data: await runDetail(db, viewer, run) });
+    },
+  );
+
+  // The decision on the action a paused run is waiting for, then the rest of the run, as for
+  // a new run. Only the person who ran it decides: it acts with their permissions.
+  router.post(
+    "/:agentId/runs/:runId/decision",
+    requirePermission("document.read"),
+    rateLimit(deps.rateLimiter, [AGENT_RUN_RATE_LIMIT]),
+    validate({ body: decisionBody }),
+    async (req, res) => {
+      const { body } = res.locals.validated as Validated<{ body: typeof decisionBody }>;
+      const agent = await loadAgent(req, res);
+      const { agentModel } = deps;
+      if (!agentModel) throw new AppError({ code: "AI_UNAVAILABLE", message: "AI agents are not configured", statusCode: 503 });
+      const id = z.uuid().safeParse(req.params.runId);
+      const viewer = viewerOf(res);
+      const claimed = id.success ? await claimPausedRun(db, viewer, agent.id, id.data) : null;
+      if (!claimed) {
+        // Someone's own run that is not waiting (decided already, in another tab) is a 409;
+        // anything else is not theirs to know about.
+        if (id.success && (await findRun(db, viewer, agent.id, id.data))) {
+          throw new BusinessRuleError("This run is not waiting for a decision", "RUN_NOT_AWAITING_APPROVAL");
+        }
+        throw runNotFound();
+      }
+
+      const stop = new AbortController();
+      res.on("close", () => {
+        if (!res.writableEnded) stop.abort();
+      });
+      const decision = body.approve ? ({ approved: true } as const) : { approved: false as const, reason: body.reason };
+      const run = await continueRun({ ...deps, agentModel }, viewer, agent, claimed, decision, stop.signal);
+      res.status(200).json({ success: true, data: await runDetail(db, viewer, run) });
     },
   );
 
