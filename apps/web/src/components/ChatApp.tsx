@@ -6,6 +6,7 @@ import { readServerEvents } from "@/lib/serverEvents";
 import type { Conversation, Message, Organization, SourceSummary } from "@/lib/types";
 import { Answer } from "./Answer";
 import { AgentList, AgentsMain, useAgents } from "./Agents";
+import { DocumentsMain, useDocuments, WorkspaceList } from "./Documents";
 import { citedNumbers } from "@/lib/answerText";
 import { groupByDate } from "@/lib/dateGroups";
 import {
@@ -35,6 +36,10 @@ interface Live {
   sources: SourceSummary[] | null; // null until the search is done
 }
 
+type View = "chats" | "agents" | "documents";
+const VIEWS: View[] = ["chats", "documents", "agents"];
+const VIEW_LABEL: Record<View, string> = { chats: "Chats", documents: "Documents", agents: "Agents" };
+
 export function ChatApp() {
   const [phase, setPhase] = useState<"starting" | "signed-out" | "ready">("starting");
   const [org, setOrg] = useState<Organization | null>(null);
@@ -47,8 +52,9 @@ export function ChatApp() {
   const [draft, setDraft] = useState("");
   const [navOpen, setNavOpen] = useState(false); // the conversation drawer, on narrow screens
   const [copied, setCopied] = useState<string | null>(null); // id of the answer just copied
-  const [view, setView] = useState<"chats" | "agents">("chats");
+  const [view, setView] = useState<View>("chats");
   const agents = useAgents(api, org);
+  const docs = useDocuments(api, org);
   const stopRef = useRef<AbortController | null>(null);
   const answerRef = useRef(""); // the live answer so far, readable after the stream ends
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -99,11 +105,13 @@ export function ChatApp() {
     setView("chats");
   }
 
-  function switchView(next: "chats" | "agents") {
-    if (next === view || live || agents.working) return;
+  function switchView(next: View) {
+    if (next === view || live || agents.working || docs.uploading) return;
     setShown(null);
     setView(next);
     if (next === "agents" && !agents.loaded) agents.load().catch(() => undefined);
+    // Every time, not once: another view may have changed them (an agent's note).
+    if (next === "documents") docs.load().catch(() => undefined);
   }
 
   async function open(id: string | null) {
@@ -331,7 +339,7 @@ export function ChatApp() {
   return (
     <div className={shown ? "app with-sources" : "app"}>
       <div className={navOpen ? "scrim open" : "scrim"} onClick={() => setNavOpen(false)} aria-hidden="true" />
-      <nav className={navOpen ? "rail open" : "rail"} aria-label="Conversations" onKeyDown={(e) => e.key === "Escape" && setNavOpen(false)}>
+      <nav className={navOpen ? "rail open" : "rail"} aria-label="Navigation" onKeyDown={(e) => e.key === "Escape" && setNavOpen(false)}>
         <div className="rail-head">
           <Logo size={26} />
           <span className="name">Atlas</span>
@@ -341,7 +349,7 @@ export function ChatApp() {
         </div>
         {org && (
           <div className="views" role="tablist" aria-label="Show">
-            {(["chats", "agents"] as const).map((v) => (
+            {VIEWS.map((v) => (
               <button
                 key={v}
                 type="button"
@@ -349,15 +357,17 @@ export function ChatApp() {
                 aria-selected={view === v}
                 className={view === v ? "view active" : "view"}
                 onClick={() => switchView(v)}
-                disabled={view !== v && (busy || !!agents.working)}
+                disabled={view !== v && (busy || !!agents.working || docs.uploading)}
               >
-                {v === "chats" ? "Chats" : "Agents"}
+                {VIEW_LABEL[v]}
               </button>
             ))}
           </div>
         )}
         {view === "agents" ? (
           <AgentList state={agents} onPicked={() => setNavOpen(false)} />
+        ) : view === "documents" ? (
+          <WorkspaceList state={docs} onPicked={() => setNavOpen(false)} />
         ) : (
           <>
             <div className="rail-new">
@@ -411,6 +421,8 @@ export function ChatApp() {
 
       {view === "agents" && org ? (
         <AgentsMain state={agents} org={org} shown={shown} onShow={setShown} onOpenNav={() => setNavOpen(true)} />
+      ) : view === "documents" && org ? (
+        <DocumentsMain state={docs} org={org} onOpenNav={() => setNavOpen(true)} />
       ) : (
           <main className={empty ? "chat is-empty" : "chat"}>
             <header className="chat-bar">

@@ -11,6 +11,10 @@ const config: NextConfig = {
     // The proxy gives up after 30 s by default. An agent run may take up to 90 s before it
     // answers (ADR-017), so the proxy must wait longer than the API's own limit.
     proxyTimeout: 120_000,
+    // The proxy holds each request body in memory and, by default, stops at 10 MB: a larger
+    // upload hangs. The API takes files up to 20 MB and answers 413 above that, so let a
+    // little more through and leave the limit to the API.
+    proxyClientMaxBodySize: "21mb",
   },
   async rewrites() {
     return [{ source: "/api/v1/:path*", destination: `${API_URL}/api/v1/:path*` }];

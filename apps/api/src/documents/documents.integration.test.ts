@@ -66,6 +66,7 @@ describe("uploading", () => {
       sizeBytes: 6,
       status: "uploaded",
       failureReason: null,
+      origin: "upload",
       uploadedBy: owner.userId,
       createdAt: expect.any(String),
     });

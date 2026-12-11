@@ -340,12 +340,12 @@ button:disabled { cursor: default; opacity: 0.4; }
 .sheet-body .pending, .sheet-body .gone { margin-top: 1.25rem; font-size: 0.88rem; color: var(--muted); }
 
 
-/* ---------- Chats / Agents switch ---------- */
+/* ---------- Chats / Documents / Agents switch ---------- */
 .views {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 2px; margin: 0 0.6rem 0.6rem; padding: 2px;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; margin: 0 0.6rem 0.6rem; padding: 2px;
   border-radius: var(--r-sm); background: var(--hover);
 }
-.view { height: 1.9rem; border-radius: 6px; font-size: 0.85rem; font-weight: 500; color: var(--muted); }
+.view { height: 1.9rem; border-radius: 6px; font-size: 0.82rem; font-weight: 500; color: var(--muted); }
 .view:not(:disabled):active { transform: none; }
 .view.active { background: var(--raised); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
 @media (hover: hover) and (pointer: fine) {
@@ -495,6 +495,62 @@ select.field { appearance: none; padding-right: 2.2rem; cursor: pointer;
 .tool-option span span { font-size: 0.82rem; color: var(--muted); }
 .form-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; padding-top: 0.25rem; }
 
+/* ---------- Documents: a workspace's files ---------- */
+.convo .open.with-icon { display: flex; align-items: center; gap: 0.55rem; }
+.convo .open.with-icon svg { flex-shrink: 0; color: var(--muted); }
+.convo .open.with-icon span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.docs { position: relative; }
+.docs-page { display: flex; flex-direction: column; gap: 1.25rem; }
+.docs-page > * { width: 100%; max-width: var(--measure); margin-inline: auto; }
+.docs-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin-top: -0.5rem; font-size: 0.85rem; color: var(--muted); }
+.docs-none { font-size: 0.9rem; color: var(--muted); text-wrap: pretty; }
+
+/* A quiet target, not a hero: the list is the content. The whole column also takes drops. */
+.dropzone {
+  display: flex; align-items: center; gap: 0.85rem; padding: 0.95rem 1.1rem;
+  border: 1px dashed var(--line-strong); border-radius: var(--r); text-align: left; color: var(--muted);
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+.dropzone > span { display: grid; gap: 0.1rem; }
+.dropzone b { font-weight: 500; font-size: 0.9rem; color: var(--ink); }
+.dropzone span span { font-size: 0.8rem; }
+.dropzone:not(:disabled):active { transform: scale(0.995); }
+.dropzone .on-touch { display: none; }
+@media (pointer: coarse) { .dropzone .on-touch { display: block; } .dropzone .on-mouse { display: none; } }
+@media (hover: hover) and (pointer: fine) { .dropzone:hover { border-color: var(--muted); background: var(--rail); } }
+
+.drop-veil {
+  position: absolute; inset: 3.5rem 0 0; z-index: 5; display: grid; place-content: center; justify-items: center; gap: 0.6rem;
+  margin: 0.75rem; border: 1.5px dashed var(--ink); border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(2px);
+  font-size: 0.95rem; font-weight: 500; color: var(--ink); pointer-events: none;
+  transition: opacity 160ms var(--ease-out); @starting-style { opacity: 0; }
+}
+
+.doc-list { list-style: none; margin: 0; padding: 0; }
+.doc-list li + li { border-top: 1px solid var(--line); }
+.doc-list.uploads { margin-bottom: -0.5rem; }
+.doc-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 7rem auto; align-items: center; gap: 1rem;
+  min-height: 3.6rem; padding: 0.6rem 0;
+}
+.doc-name { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 0.75rem; align-items: start; }
+.doc-name > svg { margin-top: 0.15rem; color: var(--muted); }
+.doc-name > span { display: grid; gap: 0.15rem; min-width: 0; }
+.doc-name b { font-weight: 500; font-size: 0.92rem; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.doc-facts { font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.doc-facts .run-auto { margin-right: 0.4rem; }
+.doc-why { font-size: 0.8rem; color: var(--danger); text-wrap: pretty; }
+.doc-status { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.82rem; color: var(--muted); }
+.doc-row.is-failed .doc-status { color: var(--danger); }
+.doc-row.is-processing .doc-status svg, .doc-row.is-uploaded .doc-status svg, .doc-row.is-uploading .doc-status svg { animation: breathe 1.6s ease-in-out infinite; }
+.doc-actions { display: flex; gap: 0.15rem; min-width: 4rem; justify-content: flex-end; }
+.doc-actions .icon-btn { width: 2rem; height: 2rem; }
+@media (hover: hover) and (pointer: fine) {
+  .doc-actions .danger:not(:disabled):hover { color: var(--danger); background: var(--danger-bg); }
+}
+
 /* ---------- Narrow screens ---------- */
 .scrim { display: none; }
 
@@ -528,6 +584,11 @@ select.field { appearance: none; padding-right: 2.2rem; cursor: pointer;
   .fineprint { display: none; }
   .run-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0.1rem; padding-block: 0.55rem; }
   .run-row .run-status { grid-column: 1 / -1; }
+  .doc-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0.35rem; }
+  .doc-status { grid-row: 2; grid-column: 1; padding-left: 1.75rem; }
+  .doc-actions { grid-row: 1 / 3; grid-column: 2; }
+  .doc-actions .icon-btn { width: 2.75rem; height: 2.75rem; }
+  .chat-bar .btn-quiet { height: 2.75rem; }
   .field { font-size: 16px; }
   .chat-bar .back { margin-left: 0; width: 2.75rem; height: 2.75rem; }
 
