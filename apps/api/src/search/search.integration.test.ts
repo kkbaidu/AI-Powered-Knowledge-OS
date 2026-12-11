@@ -185,7 +185,12 @@ describe("search", () => {
 });
 
 describe("the vector index with a visibility filter", () => {
-  it("still finds the caller's chunk when many other tenants' chunks are nearer", async () => {
+  // Retried: an HNSW index is approximate, so even a correct query can miss now and then,
+  // depending on how the graph was built (random levels per insert). This failed about one
+  // CI run in four (x86) and never in 300+ local runs (arm64, pgvector 0.8.7 and 1.0.0).
+  // Each attempt inserts fresh noise and builds a new graph. A real regression, such as
+  // iterative scans switched off, fails every attempt, so it is still caught.
+  it("still finds the caller's chunk when many other tenants' chunks are nearer", { retry: 2 }, async () => {
     const mine = await setup();
     const doc = await addDocument(mine.open, mine.owner.userId, "Refunds take a week.");
     const noise = await setup();
