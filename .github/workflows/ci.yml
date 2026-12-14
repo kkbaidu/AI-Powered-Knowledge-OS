@@ -170,6 +170,30 @@ jobs:
       - name: Image sizes
         run: docker image ls 'atlas-*'
 
+      # The same gate as publishing (publish.yml): a critical vulnerability with a fix
+      # fails the pull request, before it can reach main.
+      - name: Scan the API image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          image-ref: atlas-api:local
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Scan the web image
+        if: ${{ !cancelled() }}
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          skip-setup-trivy: true
+          image-ref: atlas-web:local
+          scanners: vuln
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
       - name: Logs
         if: failure()
         run: docker compose -f compose.production.yml --env-file .env.example logs --no-color

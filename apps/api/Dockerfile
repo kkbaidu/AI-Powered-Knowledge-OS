@@ -22,6 +22,14 @@ RUN pnpm --filter @atlas/api build \
 
 # ---- runtime: Node, production dependencies, compiled code. No compiler, no pnpm ----
 FROM node:${NODE_VERSION}-bookworm-slim AS runtime
+# The base image also ships npm, npx, corepack and yarn, and nothing here runs them:
+# they hold nearly everything a scanner finds in the image. Remove them, and take the
+# Debian security updates published since the base image was built (ADR-026).
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/* /opt/yarn-* /usr/local/lib/node_modules \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
+
 ENV NODE_ENV=production
 WORKDIR /app
 
