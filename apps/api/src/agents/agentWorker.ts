@@ -2,12 +2,17 @@ import { Worker } from "bullmq";
 import type { Config } from "../config.js";
 import { AGENT_QUEUE, type AgentJob } from "../infra/agentQueue.js";
 import { logger } from "../logger.js";
+import { continueTrace } from "../telemetry/index.js";
 import type { AgentDeps } from "./runAgent.js";
 import { runQueued } from "./runQueued.js";
 
 export function createAgentWorker(cfg: Config["redis"], deps: AgentDeps, { name = AGENT_QUEUE } = {}): Worker<AgentJob> {
   const shutdown = new AbortController();
-  const worker = new Worker<AgentJob>(name, (job) => runQueued(deps, job.data.runId, shutdown.signal).then(() => undefined), {
+  const run = (job: { id?: string; data: AgentJob }) =>
+    continueTrace(job.data.trace, `process ${name}`, { "messaging.system": "bullmq", "messaging.destination.name": name, "atlas.agent.run.id": job.data.runId, "messaging.message.id": job.id ?? "" }, () =>
+      runQueued(deps, job.data.runId, shutdown.signal).then(() => undefined),
+    );
+  const worker = new Worker<AgentJob>(name, run, {
     connection: { host: cfg.host, port: cfg.port },
     // One at a time: a run makes several model calls, and many new documents at once
     // (a folder uploaded) should not all hit the model's rate limit together.

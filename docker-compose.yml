@@ -50,7 +50,27 @@ services:
       timeout: 5s
       retries: 5
 
+  # Grafana with Tempo (traces), Prometheus (metrics) and Loki, behind one OpenTelemetry
+  # collector, in one container: for local use only (ADR-023). Starts only when asked:
+  #   docker compose --profile observability up -d
+  observability:
+    image: grafana/otel-lgtm:latest
+    profiles: ["observability"]
+    restart: unless-stopped
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true" # local only: no sign-in
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+    ports:
+      - "127.0.0.1:3001:3000" # Grafana (3000 is the web app)
+      - "127.0.0.1:4317:4317" # OTLP over gRPC
+      - "127.0.0.1:4318:4318" # OTLP over HTTP, what the API and worker send to
+    volumes:
+      - lgtm_data:/data
+      - ./observability/grafana/atlas.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/atlas.yaml:ro
+      - ./observability/grafana:/otel-lgtm/atlas-dashboards:ro
+
 volumes:
+  lgtm_data:
   postgres_data:
   redis_data:
   minio_data:

@@ -1,0 +1,7 @@
+# Loads the Atlas dashboard into the local Grafana (docker-compose.yml, profile observability).
+apiVersion: 1
+providers:
+  - name: Atlas
+    type: file
+    options:
+      path: /otel-lgtm/atlas-dashboards

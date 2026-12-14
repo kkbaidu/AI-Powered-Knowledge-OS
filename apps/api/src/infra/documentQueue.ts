@@ -1,6 +1,7 @@
 import { Queue } from "bullmq";
 import type { Config } from "../config.js";
 import { logger } from "../logger.js";
+import { traceCarrier, type TraceCarrier } from "../telemetry/index.js";
 
 export const DOCUMENT_QUEUE = "document-processing";
 
@@ -10,8 +11,16 @@ export interface DocumentQueue {
   add(documentId: string): Promise<void>;
 }
 
+// What the worker needs besides add: a name and counts for the queue-length metric, and close.
+export interface QueueHandle {
+  name: string;
+  counts(): Promise<Record<string, number>>;
+  close(): Promise<void>;
+}
+
 export interface DocumentJob {
   documentId: string;
+  trace?: TraceCarrier; // who added it, so the job continues that trace (ADR-023)
 }
 
 export function createDocumentQueue(cfg: Config["redis"], name = DOCUMENT_QUEUE) {
@@ -33,8 +42,10 @@ export function createDocumentQueue(cfg: Config["redis"], name = DOCUMENT_QUEUE)
 
   return {
     async add(documentId: string): Promise<void> {
-      await queue.add("process", { documentId }, { jobId: documentId });
+      await queue.add("process", { documentId, trace: traceCarrier() }, { jobId: documentId });
     },
+    name,
+    counts: () => queue.getJobCounts("waiting", "active", "delayed", "failed"),
     close: () => queue.close(),
-  } satisfies DocumentQueue & { close(): Promise<void> };
+  } satisfies DocumentQueue & QueueHandle;
 }

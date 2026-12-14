@@ -58,4 +58,5 @@ read-only getter in Express 5, so parsed values cannot be written back to it.
   across services.
 - *Why validate at the edge?* Never trust client data; reject early with one consistent shape.
 - *What would you add at scale?* OpenTelemetry trace context (W3C `traceparent`) instead of
-  a home-made ID, metrics (RED), and log shipping.
+  a home-made ID, metrics (RED), and log shipping. The first two are done in ADR-023; the
+  request id stays, and responses now carry `X-Trace-Id` as well.

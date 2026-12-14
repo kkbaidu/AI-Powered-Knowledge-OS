@@ -8,6 +8,7 @@ import { chunkBlocks } from "./chunk.js";
 import { UnprocessableFileError } from "./extract.js";
 import { failDocument, saveChunks, startAttempt } from "./ingestion.repository.js";
 import { runExtraction } from "./runExtraction.js";
+import { recordDocumentAttempt, withSpan } from "../telemetry/index.js";
 
 // Waits between attempts, for problems that pass, such as storage being down.
 export const RETRY_DELAYS_MS = [10_000, 60_000, 600_000];
@@ -40,21 +41,30 @@ export async function processDocument(
     return;
   }
 
+  const started = performance.now();
+  const took = () => (performance.now() - started) / 1000;
   try {
-    const content = await buffer(await storage.get(document.storageKey));
-    const chunks = chunkBlocks(await extract({ mimeType: document.mimeType, content }));
+    // One span per stage, so a slow document shows which stage was slow.
+    const chunks = await withSpan("document.extract", { "atlas.document.type": document.mimeType }, async (span) => {
+      const content = await buffer(await storage.get(document.storageKey));
+      const found = chunkBlocks(await extract({ mimeType: document.mimeType, content }));
+      span.setAttributes({ "atlas.document.size": content.length, "atlas.document.chunks": found.length });
+      return found;
+    });
     // Before the transaction: never hold database locks while waiting on the network.
-    const vectors = await embedder.embedDocuments(
-      chunks.map((chunk) => ({ title: [document.name, chunk.section].filter(Boolean).join(" > "), text: chunk.content })),
+    const vectors = await withSpan("document.embed", { "atlas.document.chunks": chunks.length }, () =>
+      embedder.embedDocuments(chunks.map((chunk) => ({ title: [document.name, chunk.section].filter(Boolean).join(" > "), text: chunk.content }))),
     );
     const embedded = chunks.map((chunk, i) => ({ ...chunk, embedding: vectors[i]! }));
-    const saved = await saveChunks(db, document, embedded, embedder.model);
+    const saved = await withSpan("document.store", {}, () => saveChunks(db, document, embedded, embedder.model));
+    recordDocumentAttempt(took(), "ready", document.mimeType);
     log.info({ chunks: chunks.length, saved: saved !== null, agentRuns: saved?.queuedRuns.length ?? 0 }, "Document processed");
     // The runs are already saved; if Redis is down now, the sweep queues them later.
     for (const runId of saved?.queuedRuns ?? []) {
       await agentQueue?.add(runId).catch((err: unknown) => log.error({ err, runId }, "Could not queue agent run; the sweep will"));
     }
   } catch (err) {
+    recordDocumentAttempt(took(), err instanceof UnprocessableFileError || attempt === MAX_ATTEMPTS ? "failed" : "retry", document.mimeType);
     if (err instanceof UnprocessableFileError) {
       log.warn({ err }, "Document cannot be processed");
       await failDocument(db, document, err.reason);
