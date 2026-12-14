@@ -2,7 +2,7 @@
 
 A multi-tenant knowledge platform: upload documents, search them with hybrid retrieval, and chat with citations. Built as a learning project, so every non-obvious decision is written down as an ADR.
 
-**Status:** Foundation and authentication are done, and organizations have tenant isolation, permission checks, member management, invitations, workspaces and document upload. A background worker extracts each document's text, splits it into chunks and embeds them with Gemini, and hybrid search finds chunks by meaning and by keyword. AI chat answers questions from those chunks, streaming the answer with citations, and an evaluation measures both on the repository's own docs. A Next.js web app signs in, streams answers and shows each citation's source, and manages workspaces and their documents: upload, processing status, download and delete. Agents run a hand-written tool-calling loop over the documents, with the caller's permissions and hard step limits, and pause for a person's approval before saving anything; they can be run from the web app, or switched on to run by themselves on each new document in a workspace. OpenTelemetry traces follow each request through the API, the queue and the worker, with metrics for latency, tokens, search and queues. Production images for the API, worker and web app run behind Caddy, with migrations in a release step, and CI builds and smoke-tests them. An append-only, hash-chained audit log records who changed what, written with each change, and admins read and verify it in the web app. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
+**Status:** Foundation and authentication are done, and organizations have tenant isolation, permission checks, member management, invitations, workspaces and document upload. A background worker extracts each document's text, splits it into chunks and embeds them with Gemini, and hybrid search finds chunks by meaning and by keyword. AI chat answers questions from those chunks, streaming the answer with citations, and an evaluation measures both on the repository's own docs. A Next.js web app signs in, streams answers and shows each citation's source, and manages workspaces and their documents: upload, processing status, download and delete. Agents run a hand-written tool-calling loop over the documents, with the caller's permissions and hard step limits, and pause for a person's approval before saving anything; they can be run from the web app, or switched on to run by themselves on each new document in a workspace. OpenTelemetry traces follow each request through the API, the queue and the worker, with metrics for latency, tokens, search and queues. Production images for the API, worker and web app run behind Caddy, with migrations in a release step, and CI builds, smoke-tests and scans them; merges to main publish them, signed, to GitHub Container Registry. An append-only, hash-chained audit log records who changed what, written with each change, and admins read and verify it in the web app. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
 
 ## Stack
 
@@ -44,6 +44,14 @@ The same images a deploy would use, beside development and without touching its 
 cp .env.example .env.production               # set real secrets, and GEMINI_API_KEY for the worker
 docker compose -f compose.production.yml --env-file .env.production up -d --build
 deploy/smoke.sh http://localhost:8080         # then open http://localhost:8080
+```
+
+Each merge to `main` publishes both images to GitHub Container Registry, once they pass a
+vulnerability scan, with a signed record of how each was built and what it contains (ADR-026):
+
+```bash
+docker pull ghcr.io/kkbaidu/atlas-api:main     # or :sha-<commit>; atlas-web likewise
+gh attestation verify oci://ghcr.io/kkbaidu/atlas-api:main --owner kkbaidu
 ```
 
 ## Scripts (run from the repo root with `pnpm --filter @atlas/api <script>`)
@@ -124,6 +132,7 @@ Decisions and the reasoning behind them:
 - [ADR-023 Traces and metrics with OpenTelemetry](docs/adr/023-observability.md)
 - [ADR-024 Production images](docs/adr/024-production-images.md)
 - [ADR-025 Audit log](docs/adr/025-audit-log.md)
+- [ADR-026 Publishing images](docs/adr/026-publishing-images.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions
