@@ -5,3 +5,4 @@ packages:
 allowBuilds:
   esbuild: false
   msgpackr-extract: false # optional speed-up for BullMQ, which works without it
+  protobufjs: false # its script only warns about version schemes; OpenTelemetry's exporters need nothing built

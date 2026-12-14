@@ -1,4 +1,5 @@
 import type { EmbeddingProvider } from "../ai/embeddings.js";
+import { recordSearch, withSpan } from "../telemetry/index.js";
 import type { Database } from "../db/client.js";
 import { logger } from "../logger.js";
 import { fuseRankings } from "./fuse.js";
@@ -23,7 +24,22 @@ export interface SearchResult {
 // Hybrid search: by meaning (vectors) and by words (full text), fused by rank. Each covers
 // the other's blind spot: "how do I get my money back" shares no words with "refunds", and
 // "ERR_AUTH_401" means nothing to an embedding model.
-export async function search(
+export function search(
+  deps: SearchDeps,
+  scope: SearchScope,
+  input: { query: string; limit: number },
+): Promise<{ mode: "hybrid" | "keyword"; results: SearchResult[] }> {
+  // The span carries counts, never the query: it is a person's own words.
+  return withSpan("search", { "atlas.search.limit": input.limit }, async (span) => {
+    const started = performance.now();
+    const found = await runSearch(deps, scope, input);
+    recordSearch((performance.now() - started) / 1000, found.mode);
+    span.setAttributes({ "atlas.search.mode": found.mode, "atlas.search.results": found.results.length });
+    return found;
+  });
+}
+
+async function runSearch(
   { db, embedder }: SearchDeps,
   scope: SearchScope,
   { query, limit }: { query: string; limit: number },
