@@ -4,9 +4,10 @@ import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEven
 import { ApiError, type Api } from "@/lib/api";
 import { relativeTime } from "@/lib/agentSteps";
 import { ACCEPT, failureText, fileKind, fileProblem, formatSize, inProgress, STATUS_LABEL } from "@/lib/documents";
-import type { AtlasDocument, Organization, Workspace } from "@/lib/types";
+import type { AtlasDocument, Organization, OrgMember, Person, Workspace } from "@/lib/types";
 import {
   AlertIcon,
+  BackIcon,
   CheckIcon,
   CloseIcon,
   DocumentIcon,
@@ -16,12 +17,17 @@ import {
   MenuIcon,
   NoteIcon,
   PlusIcon,
+  SlidersIcon,
   TrashIcon,
   UploadIcon,
   WaitingIcon,
 } from "./Icons";
 
-type Screen = { kind: "none" } | { kind: "workspace"; workspaceId: string } | { kind: "new" };
+type Screen =
+  | { kind: "none" }
+  | { kind: "workspace"; workspaceId: string }
+  | { kind: "settings"; workspaceId: string }
+  | { kind: "new" };
 
 // A file on its way up, or one that was refused before or during the upload.
 interface Upload {
@@ -38,7 +44,7 @@ const UPLOAD_TIMEOUT_MS = 5 * 60_000;
 // read the same state, as for agents.
 export function useDocuments(api: Api, org: Organization | null) {
   const [loaded, setLoaded] = useState(false);
-  const [allowed, setAllowed] = useState({ create: false, upload: false, remove: false });
+  const [allowed, setAllowed] = useState({ create: false, upload: false, remove: false, manage: false });
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [screen, setScreen] = useState<Screen>({ kind: "none" });
   const [documents, setDocuments] = useState<AtlasDocument[] | null>(null); // null: loading
@@ -46,8 +52,8 @@ export function useDocuments(api: Api, org: Organization | null) {
   const [refresh, setRefresh] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const base = org ? `/organizations/${org.id}/workspaces` : null;
-  const workspaceId = screen.kind === "workspace" ? screen.workspaceId : null;
-  const docsPath = base && workspaceId ? `${base}/${workspaceId}/documents` : null;
+  const workspaceId = screen.kind === "workspace" || screen.kind === "settings" ? screen.workspaceId : null;
+  const docsPath = base && workspaceId && screen.kind === "workspace" ? `${base}/${workspaceId}/documents` : null;
 
   const load = useCallback(async () => {
     if (!org || !base) return;
@@ -59,6 +65,7 @@ export function useDocuments(api: Api, org: Organization | null) {
       create: permissions.includes("workspace.create"),
       upload: permissions.includes("document.create"),
       remove: permissions.includes("document.delete"),
+      manage: permissions.includes("workspace.manage"),
     });
     setWorkspaces(list);
     const first = list.find((w) => !w.archivedAt) ?? list[0];
@@ -168,6 +175,47 @@ export function useDocuments(api: Api, org: Organization | null) {
     }
   }
 
+  // Name, visibility or archived. The list is re-sorted, since the name may have changed.
+  async function changeWorkspace(id: string, fields: { name?: string; visibility?: Workspace["visibility"]; archived?: boolean }) {
+    if (!base) return false;
+    setNotice(null);
+    try {
+      const { workspace } = await api.json<{ workspace: Workspace }>(`${base}/${id}`, { method: "PATCH", body: JSON.stringify(fields) });
+      setWorkspaces((list) => list.map((w) => (w.id === id ? workspace : w)).sort((a, b) => a.name.localeCompare(b.name)));
+      return true;
+    } catch (err) {
+      fail(err);
+      return false;
+    }
+  }
+
+  // Who is in the workspace, and who in the organization could be added.
+  async function loadPeople(id: string) {
+    if (!base || !org) return null;
+    try {
+      const [{ members }, { members: everyone }] = await Promise.all([
+        api.json<{ members: Person[] }>(`${base}/${id}/members`),
+        api.json<{ members: OrgMember[] }>(`/organizations/${org.id}/members`),
+      ]);
+      return { members, everyone: everyone.filter((m) => m.status === "active") };
+    } catch (err) {
+      fail(err);
+      return null;
+    }
+  }
+
+  async function setMember(id: string, userId: string, member: boolean) {
+    if (!base) return false;
+    setNotice(null);
+    try {
+      await api.json(`${base}/${id}/members/${userId}`, { method: member ? "PUT" : "DELETE" });
+      return true;
+    } catch (err) {
+      fail(err);
+      return false;
+    }
+  }
+
   return {
     loaded,
     load,
@@ -176,6 +224,14 @@ export function useDocuments(api: Api, org: Organization | null) {
     workspace: workspaces.find((w) => w.id === workspaceId) ?? null,
     screen,
     startNew: () => go({ kind: "new" }),
+    openSettings: (id: string) => go({ kind: "settings", workspaceId: id }),
+    closeSettings: (id: string) => {
+      setDocuments(null);
+      go({ kind: "workspace", workspaceId: id });
+    },
+    changeWorkspace,
+    loadPeople,
+    setMember,
     documents,
     uploads,
     uploading: uploads.some((u) => u.problem === null),
@@ -282,6 +338,23 @@ export function DocumentsMain({ state, org, onOpenNav }: { state: DocumentsState
     );
   }
 
+  if (workspace && screen.kind === "settings") {
+    return (
+      <main className="chat docs">
+        <header className="chat-bar">
+          <button type="button" className="icon-btn mobile" onClick={onOpenNav} aria-label="Show workspaces">
+            <MenuIcon />
+          </button>
+          <button type="button" className="icon-btn back" onClick={() => state.closeSettings(workspace.id)} aria-label={`Back to ${workspace.name}`}>
+            <BackIcon />
+          </button>
+          <h1 className="title">{workspace.name} settings</h1>
+        </header>
+        <WorkspaceSettings key={workspace.id} state={state} org={org} workspace={workspace} />
+      </main>
+    );
+  }
+
   if (workspace) return <WorkspacePage key={workspace.id} state={state} org={org} workspace={workspace} bar={bar} />;
 
   return (
@@ -324,6 +397,7 @@ function WorkspacePage({
   const depth = useRef(0); // dragenter/leave fire for every child; count them
   const { documents, uploads } = state;
   const canUpload = state.allowed.upload && !workspace.archivedAt;
+  const canDelete = state.allowed.remove && !workspace.archivedAt;
 
   const choose = () => input.current?.click();
   const take = (files: FileList | null) => files && files.length > 0 && void state.upload(Array.from(files));
@@ -355,12 +429,20 @@ function WorkspacePage({
     <main className={dragging ? "chat docs dragging" : "chat docs"} {...drag}>
       {bar(
         workspace.name,
-        canUpload && (
-          <button type="button" className="btn btn-quiet" onClick={choose}>
-            <UploadIcon />
-            Add files
-          </button>
-        ),
+        <>
+          {canUpload && (
+            <button type="button" className="btn btn-quiet" onClick={choose}>
+              <UploadIcon />
+              Add files
+            </button>
+          )}
+          {state.allowed.manage && (
+            <button type="button" className="btn btn-quiet" onClick={() => state.openSettings(workspace.id)} disabled={state.uploading}>
+              <SlidersIcon />
+              Settings
+            </button>
+          )}
+        </>,
       )}
       <input ref={input} type="file" multiple accept={ACCEPT} hidden onChange={(e) => (take(e.target.files), (e.target.value = ""))} />
       <div className="thread docs-page">
@@ -376,7 +458,7 @@ function WorkspacePage({
           {workspace.archivedAt && (
             <>
               <span aria-hidden="true">·</span>
-              <span>Archived: nothing can be added</span>
+              <span>Archived: nothing can be added or removed</span>
             </>
           )}
         </p>
@@ -444,7 +526,7 @@ function WorkspacePage({
         ) : (
           <ul className="doc-list" aria-label="Documents">
             {documents.map((d) => (
-              <DocumentRow key={d.id} doc={d} canDelete={state.allowed.remove} state={state} />
+              <DocumentRow key={d.id} doc={d} canDelete={canDelete} state={state} />
             ))}
           </ul>
         )}
@@ -545,6 +627,195 @@ function WorkspaceForm({ state, org }: { state: DocumentsState; org: Organizatio
           </button>
         </div>
       </form>
+    </div>
+  );
+}
+
+/* ───────────── Settings ───────────── */
+
+const personName = (p: Person) => p.displayName || p.email;
+
+function WorkspaceSettings({ state, org, workspace }: { state: DocumentsState; org: Organization; workspace: Workspace }) {
+  const [name, setName] = useState(workspace.name);
+  const [visibility, setVisibility] = useState(workspace.visibility);
+  const [busy, setBusy] = useState<string | null>(null); // what is being saved
+  const [saved, setSaved] = useState(false);
+  const [people, setPeople] = useState<{ members: Person[]; everyone: OrgMember[] } | null>(null);
+  const [adding, setAdding] = useState("");
+  const { loadPeople } = state;
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadPeople(workspace.id).then((p) => !cancelled && setPeople(p ?? { members: [], everyone: [] }));
+    return () => {
+      cancelled = true;
+    };
+    // Once per workspace: loadPeople is a new function on every render of the parent.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspace.id]);
+
+  const changed = name.trim() !== workspace.name || visibility !== workspace.visibility;
+  const candidates = people ? people.everyone.filter((p) => !people.members.some((m) => m.userId === p.userId)) : [];
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (!changed || !name.trim() || busy) return;
+    setBusy("details");
+    const ok = await state.changeWorkspace(workspace.id, {
+      ...(name.trim() !== workspace.name ? { name: name.trim() } : {}),
+      ...(visibility !== workspace.visibility ? { visibility } : {}),
+    });
+    setBusy(null);
+    setSaved(ok);
+  }
+
+  async function add(event: FormEvent) {
+    event.preventDefault();
+    const person = candidates.find((p) => p.userId === adding);
+    if (!person || busy) return;
+    setSaved(false);
+    setBusy("member");
+    if (await state.setMember(workspace.id, person.userId, true)) {
+      setPeople((p) => p && { ...p, members: [...p.members, person].sort((a, b) => a.email.localeCompare(b.email)) });
+      setAdding("");
+    }
+    setBusy(null);
+  }
+
+  async function remove(person: Person) {
+    if (busy) return;
+    setSaved(false);
+    setBusy(person.userId);
+    if (await state.setMember(workspace.id, person.userId, false)) {
+      setPeople((p) => p && { ...p, members: p.members.filter((m) => m.userId !== person.userId) });
+    }
+    setBusy(null);
+  }
+
+  async function archive(archived: boolean) {
+    setSaved(false);
+    setBusy("archive");
+    await state.changeWorkspace(workspace.id, { archived });
+    setBusy(null);
+  }
+
+  return (
+    <div className="thread docs-page">
+      {state.notice && (
+        <div className="notice" role="alert">
+          <AlertIcon />
+          <span>{state.notice}</span>
+        </div>
+      )}
+
+      <form className="ws-section" onSubmit={save} aria-labelledby="ws-details">
+        <h2 id="ws-details">Details</h2>
+        <label className="form-row">
+          Name
+          <input
+            className="field"
+            value={name}
+            onChange={(e) => (setName(e.target.value), setSaved(false))}
+            maxLength={100}
+            required
+          />
+        </label>
+        <fieldset className="tools">
+          <legend className="form-row">Who can see it</legend>
+          <label className="tool-option">
+            <input type="radio" name="visibility" checked={visibility === "organization"} onChange={() => (setVisibility("organization"), setSaved(false))} />
+            <span>
+              <b>Everyone in {org.name}</b>
+              <span>Every member can search and read its documents.</span>
+            </span>
+          </label>
+          <label className="tool-option">
+            <input type="radio" name="visibility" checked={visibility === "private"} onChange={() => (setVisibility("private"), setSaved(false))} />
+            <span>
+              <b>Private</b>
+              <span>Only its members below, plus people who manage workspaces (owners and admins).</span>
+            </span>
+          </label>
+        </fieldset>
+        <div className="form-actions">
+          <button type="submit" className="btn btn-secondary" disabled={!changed || !name.trim() || busy !== null}>
+            {busy === "details" ? "Saving…" : "Save changes"}
+          </button>
+          <span className="ws-saved" role="status">
+            {saved && !changed && (
+              <>
+                <CheckIcon />
+                Saved
+              </>
+            )}
+          </span>
+        </div>
+      </form>
+
+      <section className="ws-section" aria-labelledby="ws-members">
+        <h2 id="ws-members">Members</h2>
+        <p>
+          {workspace.visibility === "private"
+            ? "The people who can open this workspace, besides owners and admins."
+            : `Everyone in ${org.name} can open this workspace now. Members listed here keep access if it becomes private.`}
+        </p>
+        {people === null ? null : people.members.length === 0 ? (
+          <p className="ws-none">No members yet.</p>
+        ) : (
+          <ul className="doc-list" aria-label="Members">
+            {people.members.map((m) => (
+              <li key={m.userId} className="ws-member">
+                <span>
+                  <b>{personName(m)}</b>
+                  {m.displayName && <span>{m.email}</span>}
+                </span>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => void remove(m)}
+                  disabled={busy !== null}
+                  aria-label={`Remove ${personName(m)} from ${workspace.name}`}
+                  title="Remove"
+                >
+                  <CloseIcon />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {people && candidates.length > 0 && (
+          <form className="ws-add" onSubmit={add}>
+            <label className="sr-only" htmlFor="ws-add-person">
+              Person to add
+            </label>
+            <select id="ws-add-person" className="field" value={adding} onChange={(e) => setAdding(e.target.value)}>
+              <option value="">Choose someone in {org.name}…</option>
+              {candidates.map((p) => (
+                <option key={p.userId} value={p.userId}>
+                  {p.displayName ? `${p.displayName} (${p.email})` : p.email}
+                </option>
+              ))}
+            </select>
+            <button type="submit" className="btn btn-secondary" disabled={!adding || busy !== null}>
+              {busy === "member" ? "Adding…" : "Add"}
+            </button>
+          </form>
+        )}
+      </section>
+
+      <section className="ws-section" aria-labelledby="ws-archive">
+        <h2 id="ws-archive">{workspace.archivedAt ? "Archived" : "Archive"}</h2>
+        <p>
+          {workspace.archivedAt
+            ? `Archived ${new Date(workspace.archivedAt).toLocaleDateString("en", { dateStyle: "medium" })}. Its documents can still be read and searched, but nothing can be added or removed until it is restored.`
+            : "Freeze this workspace: its documents can still be read and searched, but nothing can be added or removed. You can restore it at any time."}
+        </p>
+        <div className="form-actions">
+          <button type="button" className="btn btn-secondary" onClick={() => void archive(!workspace.archivedAt)} disabled={busy !== null}>
+            {busy === "archive" ? "Saving…" : workspace.archivedAt ? "Restore workspace" : "Archive workspace"}
+          </button>
+        </div>
+      </section>
     </div>
   );
 }

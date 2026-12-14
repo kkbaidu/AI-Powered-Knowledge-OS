@@ -122,13 +122,17 @@ describe("uploading", () => {
 
   it("refuses an archived workspace, but its documents stay readable", async () => {
     const { owner, workspace, base } = await setup();
-    await upload(owner.token, base);
+    const kept = (await upload(owner.token, base)).body.data.document.id as string;
     await db.update(workspaces).set({ archivedAt: new Date() }).where(eq(workspaces.id, workspace.id));
 
     const res = await upload(owner.token, base, "b.txt", "new");
 
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe("WORKSPACE_ARCHIVED");
+    // Nothing leaves it either, until it is restored.
+    const removed = await request(app).delete(`${base}/${kept}`).set("Authorization", `Bearer ${owner.token}`);
+    expect(removed.status).toBe(409);
+    expect(removed.body.error.code).toBe("WORKSPACE_ARCHIVED");
     expect((await get(owner.token, base)).body.data.documents).toHaveLength(1);
   });
 });

@@ -45,6 +45,17 @@ export interface Workspace {
   archivedAt: string | null;
 }
 
+// Someone in a workspace's member list, or in the organization's (GET .../members).
+export interface Person {
+  userId: string;
+  email: string;
+  displayName: string | null;
+}
+export interface OrgMember extends Person {
+  role: string;
+  status: string;
+}
+
 // Documents (see apps/api/src/http/routes/documents.ts, ADR-010 and ADR-011).
 export type DocumentStatus = "uploaded" | "processing" | "ready" | "failed";
 
