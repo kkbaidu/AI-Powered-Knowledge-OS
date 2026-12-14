@@ -1,8 +1,10 @@
+import { recordAudit } from "../audit/audit.js";
 import type { Database } from "../db/client.js";
 import { lockAsActor } from "../organizations/members.service.js";
 import { findMembership } from "../organizations/organizations.repository.js";
 import { NotFoundError } from "../types/errors.js";
 import {
+  deleteWorkspaceMember,
   insertWorkspace,
   insertWorkspaceMember,
   updateWorkspace,
@@ -38,6 +40,13 @@ export async function createWorkspace(
     await lockAsActor(tx, organizationId, userId, "workspace.create");
     const workspace = await insertWorkspace(tx, { organizationId, createdBy: userId, ...input });
     await insertWorkspaceMember(tx, { organizationId, workspaceId: workspace.id, userId });
+    await recordAudit(tx, {
+      organizationId,
+      actorId: userId,
+      action: "workspace.created",
+      target: { type: "workspace", id: workspace.id },
+      metadata: { name: workspace.name, visibility: workspace.visibility },
+    });
     return workspace;
   });
 }
@@ -46,18 +55,59 @@ export async function createWorkspace(
 export async function changeWorkspace(
   db: Database,
   current: Workspace,
+  actorId: string,
   { archived, ...fields }: UpdateWorkspaceInput,
 ): Promise<Workspace> {
-  const updated = await updateWorkspace(
-    db,
-    { organizationId: current.organizationId, workspaceId: current.id },
-    {
-      ...fields,
-      ...(archived === undefined ? {} : { archivedAt: archived ? (current.archivedAt ?? new Date()) : null }),
-    },
-  );
+  const { organizationId, id: workspaceId } = current;
+  const updated = await db.transaction(async (tx) => {
+    const row = await updateWorkspace(
+      tx,
+      { organizationId, workspaceId },
+      {
+        ...fields,
+        ...(archived === undefined ? {} : { archivedAt: archived ? (current.archivedAt ?? new Date()) : null }),
+      },
+    );
+    if (!row) return null;
+    // Only what actually changed: saving the same name again is not an event.
+    const changes: Record<string, { from: unknown; to: unknown }> = {};
+    if (row.name !== current.name) changes.name = { from: current.name, to: row.name };
+    if (row.visibility !== current.visibility) changes.visibility = { from: current.visibility, to: row.visibility };
+    if ((row.archivedAt === null) !== (current.archivedAt === null)) {
+      changes.archived = { from: current.archivedAt !== null, to: row.archivedAt !== null };
+    }
+    if (Object.keys(changes).length > 0) {
+      await recordAudit(tx, {
+        organizationId,
+        actorId,
+        action: "workspace.updated",
+        target: { type: "workspace", id: workspaceId },
+        metadata: { workspace: row.name, ...changes },
+      });
+    }
+    return row;
+  });
   if (!updated) throw workspaceNotFound(); // deleted since it was looked up
   return updated;
+}
+
+export async function removeWorkspaceMember(
+  db: Database,
+  workspace: Workspace,
+  actorId: string,
+  userId: string,
+): Promise<void> {
+  const { id: workspaceId, organizationId } = workspace;
+  await db.transaction(async (tx) => {
+    if (!(await deleteWorkspaceMember(tx, workspaceId, userId))) throw memberNotFound();
+    await recordAudit(tx, {
+      organizationId,
+      actorId,
+      action: "workspace.member_removed",
+      target: { type: "workspace", id: workspaceId },
+      metadata: { userId, workspace: workspace.name },
+    });
+  });
 }
 
 export async function addWorkspaceMember(
@@ -71,6 +121,14 @@ export async function addWorkspaceMember(
     await lockAsActor(tx, organizationId, actorId, "workspace.manage");
     // The foreign key enforces this too; checking first gives a clear 404 instead of a 500.
     if (!(await findMembership(tx, { organizationId, userId }))) throw memberNotFound();
-    await insertWorkspaceMember(tx, { organizationId, workspaceId, userId });
+    if (await insertWorkspaceMember(tx, { organizationId, workspaceId, userId })) {
+      await recordAudit(tx, {
+        organizationId,
+        actorId,
+        action: "workspace.member_added",
+        target: { type: "workspace", id: workspaceId },
+        metadata: { userId, workspace: workspace.name },
+      });
+    }
   });
 }

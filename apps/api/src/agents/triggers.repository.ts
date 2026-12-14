@@ -22,8 +22,12 @@ export async function setTrigger(executor: DbExecutor, values: { agentId: string
   return row!;
 }
 
-export async function removeTrigger(executor: DbExecutor, agentId: string): Promise<void> {
-  await executor.delete(agentTriggers).where(eq(agentTriggers.agentId, agentId));
+export async function removeTrigger(executor: DbExecutor, agentId: string): Promise<boolean> {
+  const rows = await executor
+    .delete(agentTriggers)
+    .where(eq(agentTriggers.agentId, agentId))
+    .returning({ agentId: agentTriggers.agentId });
+  return rows.length > 0; // false: it was already off
 }
 
 export async function triggersFor(executor: DbExecutor, agentIds: string[]): Promise<Map<string, AgentTrigger>> {

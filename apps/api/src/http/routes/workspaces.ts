@@ -2,7 +2,6 @@ import { Router, type Request } from "express";
 import { z } from "zod";
 import type { DocumentDeps } from "../../documents/documents.service.js";
 import {
-  deleteWorkspaceMember,
   listWorkspaceMembers,
   listWorkspaces,
 } from "../../workspaces/workspaces.repository.js";
@@ -12,6 +11,7 @@ import {
   changeWorkspace,
   createWorkspace,
   memberNotFound,
+  removeWorkspaceMember,
   toPublicWorkspace,
 } from "../../workspaces/workspaces.service.js";
 import { getAuth } from "../middleware/requireAuth.js";
@@ -58,7 +58,7 @@ export function workspacesRouter(deps: DocumentDeps): Router {
 
   router.patch("/:workspaceId", canManage, validate({ body: updateWorkspaceBody }), async (_req, res) => {
     const { body } = res.locals.validated as Validated<{ body: typeof updateWorkspaceBody }>;
-    const workspace = await changeWorkspace(db, getWorkspace(res), body);
+    const workspace = await changeWorkspace(db, getWorkspace(res), getAuth(res).userId, body);
     res.status(200).json({ success: true, data: { workspace: toPublicWorkspace(workspace) } });
   });
 
@@ -78,7 +78,7 @@ export function workspacesRouter(deps: DocumentDeps): Router {
   router.delete("/:workspaceId/members/:userId", canManage, async (req, res) => {
     const userId = targetUserId(req);
     const workspace = getWorkspace(res);
-    if (!(await deleteWorkspaceMember(db, workspace.id, userId))) throw memberNotFound();
+    await removeWorkspaceMember(db, workspace, getAuth(res).userId, userId);
     req.log.info({ workspaceId: workspace.id, userId }, "Workspace member removed");
     res.status(204).end();
   });

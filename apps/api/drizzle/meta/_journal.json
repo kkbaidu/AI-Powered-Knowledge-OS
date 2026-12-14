@@ -92,6 +92,13 @@
       "when": 1797021135818,
       "tag": "0012_agent_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797248772414,
+      "tag": "0013_audit_events",
+      "breakpoints": true
     }
   ]
 }

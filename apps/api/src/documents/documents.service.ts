@@ -1,3 +1,4 @@
+import { recordAudit } from "../audit/audit.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Database } from "../db/client.js";
 import type { DocumentQueue } from "../infra/documentQueue.js";
@@ -65,17 +66,30 @@ export async function uploadDocument(
 
   let document: Document | null;
   try {
-    document = await insertDocumentIfNew(db, {
-      id,
-      organizationId,
-      workspaceId,
-      name: file.name,
-      mimeType,
-      sizeBytes: file.content.length,
-      checksum: createHash("sha256").update(file.content).digest("hex"),
-      storageKey,
-      uploadedBy: userId,
-      origin,
+    document = await db.transaction(async (tx) => {
+      const inserted = await insertDocumentIfNew(tx, {
+        id,
+        organizationId,
+        workspaceId,
+        name: file.name,
+        mimeType,
+        sizeBytes: file.content.length,
+        checksum: createHash("sha256").update(file.content).digest("hex"),
+        storageKey,
+        uploadedBy: userId,
+        origin,
+      });
+      if (inserted) {
+        await recordAudit(tx, {
+          organizationId,
+          actorId: userId,
+          action: "document.uploaded",
+          target: { type: "document", id },
+          // origin "agent": an agent saved it, with this person's approval (ADR-018).
+          metadata: { name: file.name, workspaceId, workspace: workspace.name, mimeType, sizeBytes: file.content.length, origin },
+        });
+      }
+      return inserted;
     });
   } catch (err) {
     await removeFile(storage, storageKey);
@@ -99,8 +113,21 @@ export async function deleteDocument(
   { db, storage }: Pick<DocumentDeps, "db" | "storage">,
   workspaceId: string,
   id: string,
+  actorId: string | null,
 ): Promise<void> {
-  const deleted = await deleteDocumentRow(db, workspaceId, id);
+  const deleted = await db.transaction(async (tx) => {
+    const row = await deleteDocumentRow(tx, workspaceId, id);
+    if (row) {
+      await recordAudit(tx, {
+        organizationId: row.organizationId,
+        actorId,
+        action: "document.deleted",
+        target: { type: "document", id },
+        metadata: { name: row.name, workspaceId },
+      });
+    }
+    return row;
+  });
   if (!deleted) throw documentNotFound();
   await removeFile(storage, deleted.storageKey);
 }

@@ -2,7 +2,7 @@
 
 A multi-tenant knowledge platform: upload documents, search them with hybrid retrieval, and chat with citations. Built as a learning project, so every non-obvious decision is written down as an ADR.
 
-**Status:** Foundation and authentication are done, and organizations have tenant isolation, permission checks, member management, invitations, workspaces and document upload. A background worker extracts each document's text, splits it into chunks and embeds them with Gemini, and hybrid search finds chunks by meaning and by keyword. AI chat answers questions from those chunks, streaming the answer with citations, and an evaluation measures both on the repository's own docs. A Next.js web app signs in, streams answers and shows each citation's source, and manages workspaces and their documents: upload, processing status, download and delete. Agents run a hand-written tool-calling loop over the documents, with the caller's permissions and hard step limits, and pause for a person's approval before saving anything; they can be run from the web app, or switched on to run by themselves on each new document in a workspace. OpenTelemetry traces follow each request through the API, the queue and the worker, with metrics for latency, tokens, search and queues. Production images for the API, worker and web app run behind Caddy, with migrations in a release step, and CI builds and smoke-tests them. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
+**Status:** Foundation and authentication are done, and organizations have tenant isolation, permission checks, member management, invitations, workspaces and document upload. A background worker extracts each document's text, splits it into chunks and embeds them with Gemini, and hybrid search finds chunks by meaning and by keyword. AI chat answers questions from those chunks, streaming the answer with citations, and an evaluation measures both on the repository's own docs. A Next.js web app signs in, streams answers and shows each citation's source, and manages workspaces and their documents: upload, processing status, download and delete. Agents run a hand-written tool-calling loop over the documents, with the caller's permissions and hard step limits, and pause for a person's approval before saving anything; they can be run from the web app, or switched on to run by themselves on each new document in a workspace. OpenTelemetry traces follow each request through the API, the queue and the worker, with metrics for latency, tokens, search and queues. Production images for the API, worker and web app run behind Caddy, with migrations in a release step, and CI builds and smoke-tests them. An append-only, hash-chained audit log records who changed what, written with each change, and admins read and verify it in the web app. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
 
 ## Stack
 
@@ -73,7 +73,7 @@ apps/api/src
   app.ts, server.ts    Express wiring, graceful shutdown
   worker.ts            second process: document processing
   http/middleware/     requestId, httpLogger, validate, rateLimit, requireAuth, requireMembership, requireWorkspace, notFound, errorHandler
-  http/routes/         health, auth, organizations, members, invitations, workspaces, documents, search, chat, agents
+  http/routes/         health, auth, organizations, members, invitations, workspaces, documents, search, chat, agents, audit
   auth/                passwords, tokens, sessions, auth service, rate limit policy
   organizations/       organizations, membership lookup, member management, invitations
   workspaces/          workspaces and the rule for who can see them
@@ -81,6 +81,7 @@ apps/api/src
   search/              hybrid search: vectors, full text, rank fusion
   chat/                conversations, prompt with numbered sources, answering, citations
   agents/              saved agents, tools, the tool-calling loop, approvals, run traces, triggers
+  audit/               audit events: written with each change, hash chain, verify, read
   ai/                  embedding, chat and agent model interfaces, Gemini clients
   eval/                labelled questions, metrics, evaluation runner (not in CI)
   ingestion/           text extraction, chunking, retries, sweep for lost jobs
@@ -122,6 +123,7 @@ Decisions and the reasoning behind them:
 - [ADR-022 Documents in the web app](docs/adr/022-web-documents.md)
 - [ADR-023 Traces and metrics with OpenTelemetry](docs/adr/023-observability.md)
 - [ADR-024 Production images](docs/adr/024-production-images.md)
+- [ADR-025 Audit log](docs/adr/025-audit-log.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

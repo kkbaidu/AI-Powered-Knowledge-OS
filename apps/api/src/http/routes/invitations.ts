@@ -1,3 +1,4 @@
+import { recordAudit } from "../../audit/audit.js";
 import { Router } from "express";
 import { z } from "zod";
 import type { Config } from "../../config.js";
@@ -33,7 +34,22 @@ export function invitationsRouter(db: Database): Router {
   router.delete("/:invitationId", async (req, res) => {
     const id = z.uuid().safeParse(req.params.invitationId);
     const { organizationId } = getMembership(res);
-    if (!id.success || !(await deleteInvitation(db, organizationId, id.data))) {
+    const revoked =
+      id.success &&
+      (await db.transaction(async (tx) => {
+        const invitation = await deleteInvitation(tx, organizationId, id.data);
+        if (invitation) {
+          await recordAudit(tx, {
+            organizationId,
+            actorId: getAuth(res).userId,
+            action: "invitation.revoked",
+            target: { type: "invitation", id: id.data },
+            metadata: { email: invitation.email },
+          });
+        }
+        return invitation !== null;
+      }));
+    if (!revoked) {
       throw new NotFoundError("Invitation not found", "INVITATION_NOT_FOUND");
     }
     req.log.info({ organizationId, invitationId: id.data }, "Invitation revoked");

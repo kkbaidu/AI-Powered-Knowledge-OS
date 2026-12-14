@@ -184,3 +184,19 @@ export const LockIcon = (p: { size?: number }) => (
     <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" />
   </Icon>
 );
+
+// A shield with a tick: the audit chain was checked.
+export const ShieldIcon = ({ size = 15 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M12 3 5 6v5.5c0 4.2 2.9 7.9 7 9.5 4.1-1.6 7-5.3 7-9.5V6l-7-3Z" />
+    <path d="m9 12 2.2 2.2L15.5 10" />
+  </Icon>
+);
+
+export const HistoryIcon = ({ size = 14 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M3.5 12a8.5 8.5 0 1 0 2.5-6" />
+    <path d="M3.5 4.5V8H7" />
+    <path d="M12 7.5V12l3 2" />
+  </Icon>
+);

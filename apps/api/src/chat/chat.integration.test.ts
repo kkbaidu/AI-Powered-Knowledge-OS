@@ -254,7 +254,7 @@ describe("citations later", () => {
     expect(await sourceOf()).toBeNull();
 
     await db.update(workspaces).set({ visibility: "organization" }).where(eq(workspaces.id, open.id));
-    await deleteDocument({ db, storage }, open.id, doc.id);
+    await deleteDocument({ db, storage }, open.id, doc.id, null);
     expect(await sourceOf()).toBeNull();
     expect(await db.select().from(documents).where(eq(documents.id, doc.id))).toEqual([]);
     expect((await db.select().from(citations)).some((c) => c.chunkId === null)).toBe(true);

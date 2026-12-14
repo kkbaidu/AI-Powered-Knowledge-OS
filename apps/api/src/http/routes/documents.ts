@@ -92,7 +92,7 @@ export function documentsRouter(deps: DocumentDeps): Router {
 
   router.delete("/:documentId", requirePermission("document.delete"), async (req, res) => {
     const id = documentId(req);
-    await deleteDocument(deps, getWorkspace(res).id, id);
+    await deleteDocument(deps, getWorkspace(res).id, id, getAuth(res).userId);
     req.log.info({ documentId: id }, "Document deleted");
     res.status(204).end();
   });

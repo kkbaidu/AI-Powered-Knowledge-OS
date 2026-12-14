@@ -91,8 +91,13 @@ export function listWorkspaceMembers(executor: DbExecutor, workspaceId: string) 
 export async function insertWorkspaceMember(
   executor: DbExecutor,
   values: WorkspaceIds & { userId: string },
-): Promise<void> {
-  await executor.insert(workspaceMembers).values(values).onConflictDoNothing();
+): Promise<boolean> {
+  const rows = await executor
+    .insert(workspaceMembers)
+    .values(values)
+    .onConflictDoNothing()
+    .returning({ userId: workspaceMembers.userId });
+  return rows.length > 0; // false: already a member
 }
 
 export async function deleteWorkspaceMember(

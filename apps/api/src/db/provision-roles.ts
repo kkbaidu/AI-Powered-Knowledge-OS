@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
+import type { Database } from "./client.js";
 import type { DbExecutor } from "./client.js";
-import { permissions, rolePermissions, roles } from "./schema/index.js";
+import { organizations, permissions, rolePermissions, roles } from "./schema/index.js";
 import { DEFAULT_ROLES } from "./seed-data.js";
 
 // Copies the default roles (and their permissions) into one organization.
@@ -43,4 +44,16 @@ export async function provisionDefaultRoles(
       await executor.insert(rolePermissions).values(rows).onConflictDoNothing();
     }
   }
+}
+
+// Brings every organization's default roles up to date with DEFAULT_ROLES: a permission
+// added to the catalogue later (audit.read, say) reaches roles that already exist. Only
+// adds, never removes. Safe while default roles cannot be edited; once they can, this must
+// skip roles someone has changed.
+export async function syncDefaultRoles(db: Database): Promise<number> {
+  const all = await db.select({ id: organizations.id }).from(organizations);
+  for (const { id } of all) {
+    await db.transaction((tx) => provisionDefaultRoles(tx, id));
+  }
+  return all.length;
 }

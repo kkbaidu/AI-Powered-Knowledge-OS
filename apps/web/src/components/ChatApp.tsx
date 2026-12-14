@@ -6,6 +6,7 @@ import { readServerEvents } from "@/lib/serverEvents";
 import type { Conversation, Message, Organization, SourceSummary } from "@/lib/types";
 import { Answer } from "./Answer";
 import { AgentList, AgentsMain, useAgents } from "./Agents";
+import { AuditFilters, AuditMain, useAudit } from "./Audit";
 import { DocumentsMain, useDocuments, WorkspaceList } from "./Documents";
 import { citedNumbers } from "@/lib/answerText";
 import { groupByDate } from "@/lib/dateGroups";
@@ -36,9 +37,9 @@ interface Live {
   sources: SourceSummary[] | null; // null until the search is done
 }
 
-type View = "chats" | "agents" | "documents";
-const VIEWS: View[] = ["chats", "documents", "agents"];
-const VIEW_LABEL: Record<View, string> = { chats: "Chats", documents: "Documents", agents: "Agents" };
+type View = "chats" | "agents" | "documents" | "audit";
+const VIEWS: View[] = ["chats", "documents", "agents", "audit"];
+const VIEW_LABEL: Record<View, string> = { chats: "Chats", documents: "Documents", agents: "Agents", audit: "Audit" };
 
 export function ChatApp() {
   const [phase, setPhase] = useState<"starting" | "signed-out" | "ready">("starting");
@@ -55,6 +56,7 @@ export function ChatApp() {
   const [view, setView] = useState<View>("chats");
   const agents = useAgents(api, org);
   const docs = useDocuments(api, org);
+  const audit = useAudit(api, org);
   const stopRef = useRef<AbortController | null>(null);
   const answerRef = useRef(""); // the live answer so far, readable after the stream ends
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -112,6 +114,7 @@ export function ChatApp() {
     if (next === "agents" && !agents.loaded) agents.load().catch(() => undefined);
     // Every time, not once: another view may have changed them (an agent's note).
     if (next === "documents") docs.load().catch(() => undefined);
+    if (next === "audit") void audit.load();
   }
 
   async function open(id: string | null) {
@@ -349,7 +352,7 @@ export function ChatApp() {
         </div>
         {org && (
           <div className="views" role="tablist" aria-label="Show">
-            {VIEWS.map((v) => (
+            {VIEWS.filter((v) => v !== "audit" || audit.allowed).map((v) => (
               <button
                 key={v}
                 type="button"
@@ -368,6 +371,8 @@ export function ChatApp() {
           <AgentList state={agents} onPicked={() => setNavOpen(false)} />
         ) : view === "documents" ? (
           <WorkspaceList state={docs} onPicked={() => setNavOpen(false)} />
+        ) : view === "audit" ? (
+          <AuditFilters state={audit} onPicked={() => setNavOpen(false)} />
         ) : (
           <>
             <div className="rail-new">
@@ -423,6 +428,8 @@ export function ChatApp() {
         <AgentsMain state={agents} org={org} shown={shown} onShow={setShown} onOpenNav={() => setNavOpen(true)} />
       ) : view === "documents" && org ? (
         <DocumentsMain state={docs} org={org} onOpenNav={() => setNavOpen(true)} />
+      ) : view === "audit" && org ? (
+        <AuditMain state={audit} org={org} onOpenNav={() => setNavOpen(true)} />
       ) : (
           <main className={empty ? "chat is-empty" : "chat"}>
             <header className="chat-bar">

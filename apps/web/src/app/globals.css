@@ -342,10 +342,11 @@ button:disabled { cursor: default; opacity: 0.4; }
 
 /* ---------- Chats / Documents / Agents switch ---------- */
 .views {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; margin: 0 0.6rem 0.6rem; padding: 2px;
+  /* One row however many views a role sees: each tab as wide as its label, the rest shared out. */
+  display: grid; grid-auto-flow: column; grid-auto-columns: auto; gap: 2px; margin: 0 0.6rem 0.6rem; padding: 2px;
   border-radius: var(--r-sm); background: var(--hover);
 }
-.view { height: 1.9rem; border-radius: 6px; font-size: 0.82rem; font-weight: 500; color: var(--muted); }
+.view { height: 1.9rem; padding: 0 0.45rem; border-radius: 6px; font-size: 0.82rem; font-weight: 500; color: var(--muted); }
 .view:not(:disabled):active { transform: none; }
 .view.active { background: var(--raised); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / 0.08); }
 @media (hover: hover) and (pointer: fine) {
@@ -607,3 +608,24 @@ select.field { appearance: none; padding-right: 2.2rem; cursor: pointer;
   .sheet { transition: opacity 150ms ease; @starting-style { opacity: 0; transform: none; } }
   .rail { transition: none !important; }
 }
+
+/* ---------- Audit log: who did what, newest first ---------- */
+.audit-check {
+  display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.7rem 0.85rem;
+  border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--rail);
+  font-size: 0.9rem; line-height: 1.45; color: var(--ink-2);
+}
+.audit-check svg { margin-top: 0.12rem; flex-shrink: 0; color: var(--ink); }
+.audit-day h2 {
+  margin: 0 0 0.15rem; font-size: 0.75rem; font-weight: 500; color: var(--muted);
+}
+.audit-row { display: grid; gap: 0.2rem; padding: 0.7rem 0; }
+.audit-what { margin: 0; font-size: 0.92rem; line-height: 1.45; color: var(--ink-2); text-wrap: pretty; overflow-wrap: anywhere; }
+.audit-what b { font-weight: 500; color: var(--ink); }
+.audit-facts {
+  display: flex; flex-wrap: wrap; gap: 0.2rem 0.75rem; margin: 0;
+  font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums;
+}
+/* The event's number: the one the chain check names when something is wrong. */
+.audit-facts .seq { margin-left: auto; font: 0.75rem var(--font-mono), ui-monospace, monospace; }
+.docs-page > .audit-more { width: auto; align-self: center; }

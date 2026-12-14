@@ -1,3 +1,4 @@
+import { recordAudit } from "../audit/audit.js";
 import type { AgentModel, AgentTurn, ModelPart } from "../ai/agentModel.js";
 import { ChatModelError } from "../ai/geminiChat.js";
 import { citedNumbers } from "../chat/prompt.js";
@@ -261,14 +262,24 @@ async function settleHeld(
     const message = `The person running this agent declined this action${decision.reason ? `: ${decision.reason}` : "."}`;
     outcome = { output: { error: message }, error: "REJECTED" };
   }
-  await decideStep(db, {
-    runId,
-    position: held.stepPosition,
-    approval: decision.approved ? "approved" : "rejected",
-    decidedBy: userId,
-    result: outcome.error ? null : withoutText(outcome.output),
-    error: outcome.error ?? null,
-    durationMs: Date.now() - began,
+  await db.transaction(async (tx) => {
+    await decideStep(tx, {
+      runId,
+      position: held.stepPosition,
+      approval: decision.approved ? "approved" : "rejected",
+      decidedBy: userId,
+      result: outcome.error ? null : withoutText(outcome.output),
+      error: outcome.error ?? null,
+      durationMs: Date.now() - began,
+    });
+    // The decision, not what the action did: a saved note is its own document.uploaded.
+    await recordAudit(tx, {
+      organizationId: agent.organizationId,
+      actorId: userId,
+      action: decision.approved ? "agent.action_approved" : "agent.action_declined",
+      target: { type: "agent", id: agent.id },
+      metadata: { runId, tool: call.name },
+    });
   });
 
   const results = held.results.map((r) => r ?? { ...(call.id ? { id: call.id } : {}), name: call.name, output: outcome.output });
