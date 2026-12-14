@@ -1,5 +1,5 @@
 import { pipeline } from "node:stream/promises";
-import express, { Router, type Request } from "express";
+import express, { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { findDocument, listDocuments, type Document } from "../../documents/documents.repository.js";
 import {
@@ -16,6 +16,14 @@ import { requirePermission } from "../middleware/requireMembership.js";
 import { getWorkspace } from "../middleware/requireWorkspace.js";
 
 export const MAX_FILE_SIZE = "20mb";
+
+// An archived workspace is a frozen record: what is in it can be read, but nothing is
+// added or removed until it is restored.
+function refuseIfArchived(res: Response): void {
+  if (getWorkspace(res).archivedAt) {
+    throw new BusinessRuleError("This workspace is archived", "WORKSPACE_ARCHIVED");
+  }
+}
 
 function documentId(req: Request): string {
   const id = z.uuid().safeParse(req.params.documentId);
@@ -41,9 +49,7 @@ export function documentsRouter(deps: DocumentDeps): Router {
     "/",
     requirePermission("document.create"),
     (req, res, next) => {
-      if (getWorkspace(res).archivedAt) {
-        throw new BusinessRuleError("This workspace is archived", "WORKSPACE_ARCHIVED");
-      }
+      refuseIfArchived(res);
       res.locals.fileName = parseFileName(req.get("x-file-name"));
       next();
     },
@@ -92,6 +98,7 @@ export function documentsRouter(deps: DocumentDeps): Router {
 
   router.delete("/:documentId", requirePermission("document.delete"), async (req, res) => {
     const id = documentId(req);
+    refuseIfArchived(res);
     await deleteDocument(deps, getWorkspace(res).id, id, getAuth(res).userId);
     req.log.info({ documentId: id }, "Document deleted");
     res.status(204).end();

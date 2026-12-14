@@ -163,6 +163,7 @@ Radii step 5 / 8 / 12 / 20px: 5 for citation numerals, 8 for buttons, chips and 
 - **View switch:** Chats / Documents / Agents, plus Audit for roles with audit.read; a segmented control at the top of the rail, one row, each tab as wide as its label.
 - **Drop zone:** a quiet dashed hairline box above the list, never a hero; the whole column takes drops and shows a dashed veil while a file is over it. On touch it reads "Choose files to add".
 - **Document row:** hairline-divided; file icon, name, then kind · size · time in Muted; status with its icon; download and delete as icon buttons. Failure text in Danger under the name, saying what to do.
+- **Workspace settings:** reached from Settings in the workspace's bar (roles with workspace.manage), with a back button to its documents. Sections divided by hairlines, never cards: Details (name and who can see it, one Save), Members (people in Ink at 500 with the email in Muted, remove as an icon button, then a select of everyone else in the organization and Add), Archive or Restore. Archiving is reversible, so it is a secondary button, not Danger.
 - **Audit row:** hairline-divided under a Muted day heading; one sentence in Ink 2 with the names in Ink at 500 weight, then time and IP in Muted, and the event number in mono at the right edge (the number the chain check names). The check's result sits above the list: intact on Rail with a hairline and a shield; broken as the Danger notice.
 
 ## Do's and Don'ts

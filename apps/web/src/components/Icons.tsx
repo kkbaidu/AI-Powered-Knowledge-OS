@@ -200,3 +200,13 @@ export const HistoryIcon = ({ size = 14 }: { size?: number }) => (
     <path d="M12 7.5V12l3 2" />
   </Icon>
 );
+
+// Three sliders: a workspace's settings.
+export const SlidersIcon = ({ size = 15 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1" />
+    <circle cx="15" cy="6" r="2" />
+    <circle cx="9" cy="12" r="2" />
+    <circle cx="17" cy="18" r="2" />
+  </Icon>
+);

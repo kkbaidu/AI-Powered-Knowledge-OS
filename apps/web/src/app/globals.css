@@ -629,3 +629,18 @@ select.field { appearance: none; padding-right: 2.2rem; cursor: pointer;
 /* The event's number: the one the chain check names when something is wrong. */
 .audit-facts .seq { margin-left: auto; font: 0.75rem var(--font-mono), ui-monospace, monospace; }
 .docs-page > .audit-more { width: auto; align-self: center; }
+
+/* ---------- Workspace settings: sections divided by hairlines, no cards ---------- */
+/* minmax(0, 1fr): a long name in the people list must not widen the page. */
+.ws-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; padding-top: 1.4rem; border-top: 1px solid var(--line); }
+.docs-page > .ws-section:first-of-type, .docs-page > .notice + .ws-section { border-top: none; padding-top: 0; }
+.ws-section h2 { margin: 0; font-size: 0.93rem; font-weight: 500; color: var(--ink); }
+.ws-section > p { margin: -0.4rem 0 0; font-size: 0.87rem; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
+.ws-section > p.ws-none { margin: 0; }
+.ws-saved { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.85rem; color: var(--muted); }
+.ws-member { display: flex; align-items: center; gap: 1rem; padding: 0.6rem 0; }
+.ws-member > span { flex: 1; min-width: 0; display: grid; gap: 0.05rem; }
+.ws-member b { font-weight: 500; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-member > span span { font-size: 0.8rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.ws-add { display: flex; gap: 0.5rem; }
+.ws-add .field { flex: 1; min-width: 0; }
