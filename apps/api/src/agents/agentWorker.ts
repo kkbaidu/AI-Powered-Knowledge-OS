@@ -1,5 +1,6 @@
 import { Worker } from "bullmq";
 import type { Config } from "../config.js";
+import { redisConnection } from "../infra/redis.js";
 import { AGENT_QUEUE, type AgentJob } from "../infra/agentQueue.js";
 import { logger } from "../logger.js";
 import { continueTrace } from "../telemetry/index.js";
@@ -13,7 +14,7 @@ export function createAgentWorker(cfg: Config["redis"], deps: AgentDeps, { name 
       runQueued(deps, job.data.runId, shutdown.signal).then(() => undefined),
     );
   const worker = new Worker<AgentJob>(name, run, {
-    connection: { host: cfg.host, port: cfg.port },
+    connection: redisConnection(cfg),
     // One at a time: a run makes several model calls, and many new documents at once
     // (a folder uploaded) should not all hit the model's rate limit together.
     concurrency: 1,

@@ -32,8 +32,11 @@ async function main() {
   } finally {
     await pool.end();
   }
-  await createS3Storage(config.minio).createBucket();
-  logger.info(`Bucket ready: ${config.minio.bucket}`);
+  // On AWS the infrastructure owns the bucket (and its encryption and access rules).
+  if (config.storage.kind === "minio") {
+    await createS3Storage(config.storage).createBucket();
+    logger.info(`Bucket ready: ${config.storage.bucket}`);
+  }
 }
 
 main().catch((err) => {

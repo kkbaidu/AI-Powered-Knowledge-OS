@@ -26,7 +26,7 @@ const pgPool = createPostgresPool(config.postgres);
 const db = createDb(pgPool);
 const queue = createDocumentQueue(config.redis);
 const agentQueue = createAgentQueue(config.redis);
-const storage = createS3Storage(config.minio);
+const storage = createS3Storage(config.storage);
 const embedder = measuredEmbeddings(createGeminiEmbeddings({ apiKey: config.gemini.apiKey }));
 const worker = createDocumentWorker(config.redis, { db, storage, embedder, agentQueue });
 // Runs that triggers start when a document is ready (ADR-020). Same tools as the API's runs.

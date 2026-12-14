@@ -146,3 +146,46 @@ describe("parseConfig: auth", () => {
     }
   });
 });
+
+describe("parseConfig: storage", () => {
+  const withoutMinio: Record<string, string> = { ...validEnv };
+  delete withoutMinio.MINIO_ROOT_USER;
+  delete withoutMinio.MINIO_ROOT_PASSWORD;
+
+  it("uses MinIO by default, with its credentials", () => {
+    expect(parseConfig(validEnv).storage).toEqual({
+      kind: "minio",
+      bucket: "atlas-documents",
+      host: "localhost",
+      port: 9000,
+      rootUser: "minio",
+      rootPassword: "miniosecret",
+    });
+  });
+
+  it("uses AWS S3 when S3_BUCKET is set, with no stored keys", () => {
+    const cfg = parseConfig({ ...withoutMinio, S3_BUCKET: "atlas-docs-123", AWS_REGION: "eu-north-1" });
+    expect(cfg.storage).toEqual({ kind: "s3", bucket: "atlas-docs-123", region: "eu-north-1" });
+  });
+
+  it("needs a region for S3, and MinIO's credentials otherwise", () => {
+    expect(() => parseConfig({ ...withoutMinio, S3_BUCKET: "atlas-docs-123" })).toThrow(/AWS_REGION/);
+    expect(() => parseConfig(withoutMinio)).toThrow(/MINIO_ROOT_USER[\s\S]*MINIO_ROOT_PASSWORD/);
+  });
+});
+
+describe("parseConfig: TLS", () => {
+  it("is off by default, for local Postgres and Redis", () => {
+    const cfg = parseConfig(validEnv);
+    expect(cfg.postgres.ssl).toBe(false);
+    expect(cfg.redis.tls).toBe(false);
+  });
+
+  it("turns on with \"true\" and rejects anything else", () => {
+    const cfg = parseConfig({ ...validEnv, POSTGRES_SSL: "true", REDIS_TLS: "true" });
+    expect(cfg.postgres.ssl).toBe(true);
+    expect(cfg.redis.tls).toBe(true);
+    expect(cfg.redis.password).toBeUndefined();
+    expect(() => parseConfig({ ...validEnv, POSTGRES_SSL: "yes" })).toThrow(ConfigError);
+  });
+});
