@@ -149,3 +149,31 @@ jobs:
 
       - name: Integration tests
         run: pnpm --filter @atlas/api test:integration
+
+  # Builds the production images and runs them as compose.production.yml would in a deploy:
+  # release step, API, web app and Caddy, checked from outside (ADR-024). The worker is not
+  # started: it needs a Gemini key, which CI does not have.
+  images:
+    name: Production images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # .env.example's development values are enough for a throwaway stack.
+      - name: Build and start
+        run: docker compose -f compose.production.yml --env-file .env.example up -d --build --wait --wait-timeout 180 proxy
+
+      - name: Smoke test
+        run: deploy/smoke.sh http://localhost:8080
+
+      - name: Image sizes
+        run: docker image ls 'atlas-*'
+
+      - name: Logs
+        if: failure()
+        run: docker compose -f compose.production.yml --env-file .env.example logs --no-color
+
+      - name: Stop
+        if: always()
+        run: docker compose -f compose.production.yml --env-file .env.example down --volumes

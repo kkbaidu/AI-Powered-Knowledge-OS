@@ -1,0 +1,11 @@
+# The one entry point of compose.production.yml (ADR-024). In front of the web app so that
+# X-Forwarded-For is written here, from the connection, and never taken from the client:
+# Caddy ignores the header from anyone not listed as a trusted proxy (nobody is). The web
+# app's proxy passes the header on unchanged and adds nothing, so without this hop a client
+# could name any address and get around rate limits (found live).
+#
+# Locally it listens on plain HTTP. On a server, put the domain name here instead of :80
+# and Caddy obtains and renews a TLS certificate by itself.
+:80 {
+	reverse_proxy web:3000
+}
