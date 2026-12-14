@@ -10,6 +10,8 @@ import { createGeminiAgent } from "./ai/geminiAgent.js";
 import { createGeminiChat } from "./ai/geminiChat.js";
 import { createDocumentQueue } from "./infra/documentQueue.js";
 import { createS3Storage } from "./infra/storage.js";
+import { shutdownTelemetry } from "./telemetry/index.js";
+import { measuredAgentModel, measuredChatModel, measuredEmbeddings } from "./telemetry/models.js";
 
 async function main() {
   const pgPool = createPostgresPool(config.postgres);
@@ -19,10 +21,11 @@ async function main() {
   // A person is waiting: a short timeout and no retries. If Gemini is slow or down,
   // search falls back to keywords instead of making them wait.
   const embedder = config.gemini.apiKey
-    ? createGeminiEmbeddings({ apiKey: config.gemini.apiKey, timeoutMs: 5_000, retryDelaysMs: [] })
+    ? measuredEmbeddings(createGeminiEmbeddings({ apiKey: config.gemini.apiKey, timeoutMs: 5_000, retryDelaysMs: [] }))
     : undefined;
-  const chatModel = config.gemini.apiKey ? createGeminiChat({ apiKey: config.gemini.apiKey }) : undefined;
-  const agentModel = config.gemini.apiKey ? createGeminiAgent({ apiKey: config.gemini.apiKey }) : undefined;
+  // Measured: a span and metrics per call (ADR-023); nothing when telemetry is off.
+  const chatModel = config.gemini.apiKey ? measuredChatModel(createGeminiChat({ apiKey: config.gemini.apiKey })) : undefined;
+  const agentModel = config.gemini.apiKey ? measuredAgentModel(createGeminiAgent({ apiKey: config.gemini.apiKey })) : undefined;
   if (!embedder) logger.warn("GEMINI_API_KEY is not set: search will use keywords only, and chat and agents are off");
 
   let shuttingDown = false;
@@ -54,6 +57,7 @@ async function main() {
       await pgPool.end();
       redis.disconnect();
       await documentQueue.close();
+      await shutdownTelemetry(); // send the last spans and metrics
       logger.info("Connections closed. Exiting.");
       process.exit(0);
     });

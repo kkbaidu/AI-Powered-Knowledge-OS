@@ -11,6 +11,8 @@ import { createS3Storage } from "./infra/storage.js";
 import { createDocumentWorker } from "./ingestion/documentWorker.js";
 import { sweepQueuedRuns, sweepUnfinished } from "./ingestion/sweep.js";
 import { logger } from "./logger.js";
+import { observeQueue, shutdownTelemetry, withSpan } from "./telemetry/index.js";
+import { measuredAgentModel, measuredEmbeddings } from "./telemetry/models.js";
 
 const SWEEP_EVERY_MS = 60_000;
 
@@ -25,7 +27,7 @@ const db = createDb(pgPool);
 const queue = createDocumentQueue(config.redis);
 const agentQueue = createAgentQueue(config.redis);
 const storage = createS3Storage(config.minio);
-const embedder = createGeminiEmbeddings({ apiKey: config.gemini.apiKey });
+const embedder = measuredEmbeddings(createGeminiEmbeddings({ apiKey: config.gemini.apiKey }));
 const worker = createDocumentWorker(config.redis, { db, storage, embedder, agentQueue });
 // Runs that triggers start when a document is ready (ADR-020). Same tools as the API's runs.
 const agentWorker = createAgentWorker(config.redis, {
@@ -33,10 +35,15 @@ const agentWorker = createAgentWorker(config.redis, {
   storage,
   embedder,
   documentQueue: queue,
-  agentModel: createGeminiAgent({ apiKey: config.gemini.apiKey }),
+  agentModel: measuredAgentModel(createGeminiAgent({ apiKey: config.gemini.apiKey })),
 });
 
-async function sweep() {
+observeQueue(queue.name, queue.counts);
+observeQueue(agentQueue.name, agentQueue.counts);
+
+// A span of its own, so its queries appear in traces (they are dropped without a parent).
+const sweep = () => withSpan("sweep", {}, runSweep).catch(() => undefined);
+async function runSweep() {
   try {
     const count = await sweepUnfinished(db, queue);
     if (count > 0) logger.info({ count }, "Checked unfinished documents");
@@ -62,6 +69,7 @@ async function shutdown(signal: string): Promise<void> {
   await Promise.all([worker.close(), agentWorker.close()]);
   await Promise.all([queue.close(), agentQueue.close()]);
   await pgPool.end();
+  await shutdownTelemetry();
   process.exit(0);
 }
 process.on("SIGTERM", () => void shutdown("SIGTERM"));

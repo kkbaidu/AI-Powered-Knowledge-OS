@@ -5,6 +5,7 @@ import type { DocumentDeps } from "../documents/documents.service.js";
 import { logger } from "../logger.js";
 import type { SearchDeps } from "../search/search.service.js";
 import type { WorkspaceViewer } from "../workspaces/workspaces.repository.js";
+import { recordAgentRun } from "../telemetry/index.js";
 import { decideStep, finishRun, insertRun, insertStep, pauseRun, type Agent, type AgentRun } from "./agents.repository.js";
 import { agentSystemPrompt } from "./prompt.js";
 import { prepareCall, runPrepared, SourceRegistry, TOOLS, type ToolContext } from "./tools.js";
@@ -207,6 +208,7 @@ async function drive(
         state.sources = context.sources.chunkIds();
         const paused = await pauseRun(db, runId, state);
         logger.info({ runId, agentId: agent.id, tool: calls[held.callIndex]!.name }, "Agent run waiting for approval");
+        recordAgentRun("awaiting_approval", paused.documentId ? "trigger" : "person");
         return paused;
       }
       state.turns.push({ role: "tool", results: results as ToolResult[] });
@@ -219,6 +221,7 @@ async function drive(
   const error = status === "failed" ? errorCode(failure, timeout.aborted) : null;
   const cited = citedNumbers(answer, context.sources.size).map((number) => ({ number, chunkId: context.sources.chunkId(number)! }));
   const finished = await finishRun(db, runId, { status, output: answer || null, error, ...state.usage }, status === "completed" ? cited : []);
+  recordAgentRun(status, finished.documentId ? "trigger" : "person");
 
   // Sizes only: tasks and answers can be confidential (as in chat).
   logger.info(

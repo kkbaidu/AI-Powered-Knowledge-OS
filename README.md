@@ -2,7 +2,7 @@
 
 A multi-tenant knowledge platform: upload documents, search them with hybrid retrieval, and chat with citations. Built as a learning project, so every non-obvious decision is written down as an ADR.
 
-**Status:** Foundation and authentication are done, and organizations have tenant isolation, permission checks, member management, invitations, workspaces and document upload. A background worker extracts each document's text, splits it into chunks and embeds them with Gemini, and hybrid search finds chunks by meaning and by keyword. AI chat answers questions from those chunks, streaming the answer with citations, and an evaluation measures both on the repository's own docs. A Next.js web app signs in, streams answers and shows each citation's source, and manages workspaces and their documents: upload, processing status, download and delete. Agents run a hand-written tool-calling loop over the documents, with the caller's permissions and hard step limits, and pause for a person's approval before saving anything; they can be run from the web app, or switched on to run by themselves on each new document in a workspace. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
+**Status:** Foundation and authentication are done, and organizations have tenant isolation, permission checks, member management, invitations, workspaces and document upload. A background worker extracts each document's text, splits it into chunks and embeds them with Gemini, and hybrid search finds chunks by meaning and by keyword. AI chat answers questions from those chunks, streaming the answer with citations, and an evaluation measures both on the repository's own docs. A Next.js web app signs in, streams answers and shows each citation's source, and manages workspaces and their documents: upload, processing status, download and delete. Agents run a hand-written tool-calling loop over the documents, with the caller's permissions and hard step limits, and pause for a person's approval before saving anything; they can be run from the web app, or switched on to run by themselves on each new document in a workspace. OpenTelemetry traces follow each request through the API, the queue and the worker, with metrics for latency, tokens, search and queues. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
 
 ## Stack
 
@@ -20,6 +20,13 @@ pnpm --filter @atlas/api db:migrate           # creates the schema and enables p
 pnpm --filter @atlas/api db:seed              # permissions; run again after pulling (idempotent)
 pnpm --filter @atlas/api storage:init         # creates the document bucket (safe to repeat)
 pnpm dev                                      # API on :4000, the worker, and the web app on http://localhost:3000
+```
+
+Traces and metrics (optional, ADR-023):
+
+```bash
+docker compose --profile observability up -d  # Grafana, Tempo and Prometheus on http://localhost:3001
+# then set OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318 in .env and restart pnpm dev
 ```
 
 Check it is up:
@@ -101,6 +108,7 @@ Decisions and the reasoning behind them:
 - [ADR-020 Agents that run on new documents](docs/adr/020-agent-triggers.md)
 - [ADR-021 Closing agent runs nobody will finish](docs/adr/021-agent-run-sweep.md)
 - [ADR-022 Documents in the web app](docs/adr/022-web-documents.md)
+- [ADR-023 Traces and metrics with OpenTelemetry](docs/adr/023-observability.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions
