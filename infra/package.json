@@ -1,0 +1,29 @@
+{
+  "name": "@atlas/infra",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "AWS infrastructure for Atlas (CDK). See docs/adr/028-aws-deployment.md.",
+  "scripts": {
+    "cdk": "cdk",
+    "synth": "cdk synth --strict",
+    "diff": "cdk diff",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint bin lib test --max-warnings=0",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "2.279.0",
+    "constructs": "^10.8.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.4",
+    "aws-cdk": "2.1150.0",
+    "eslint": "^10.12.0",
+    "tsx": "^4.23.16",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.71.1",
+    "vitest": "^5.0.3"
+  }
+}

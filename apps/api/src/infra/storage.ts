@@ -20,15 +20,20 @@ export interface S3Storage extends FileStorage {
   createBucket(): Promise<void>;
 }
 
-export function createS3Storage(cfg: Config["minio"]): S3Storage {
-  const client = new S3Client({
-    endpoint: `http://${cfg.host}:${cfg.port}`,
-    region: "us-east-1", // MinIO ignores it, the SDK requires one
-    forcePathStyle: true, // host/bucket/key; MinIO has no per-bucket hostnames
-    credentials: { accessKeyId: cfg.rootUser, secretAccessKey: cfg.rootPassword },
-    // Bounded, so a hung storage server fails the request instead of holding it forever.
-    requestHandler: { connectionTimeout: 3_000, requestTimeout: 30_000, throwOnRequestTimeout: true },
-  });
+export function createS3Storage(cfg: Config["storage"]): S3Storage {
+  // Bounded, so a hung storage server fails the request instead of holding it forever.
+  const requestHandler = { connectionTimeout: 3_000, requestTimeout: 30_000, throwOnRequestTimeout: true };
+  const client =
+    cfg.kind === "s3"
+      ? // AWS: no endpoint and no keys. The SDK finds the ECS task role's credentials itself.
+        new S3Client({ region: cfg.region, requestHandler })
+      : new S3Client({
+          endpoint: `http://${cfg.host}:${cfg.port}`,
+          region: "us-east-1", // MinIO ignores it, the SDK requires one
+          forcePathStyle: true, // host/bucket/key; MinIO has no per-bucket hostnames
+          credentials: { accessKeyId: cfg.rootUser, secretAccessKey: cfg.rootPassword },
+          requestHandler,
+        });
   const Bucket = cfg.bucket;
 
   return {

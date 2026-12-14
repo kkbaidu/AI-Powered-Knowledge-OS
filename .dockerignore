@@ -12,6 +12,7 @@
 .github
 .claude
 docs
+infra
 observability
 **/.eval-cache
 **/*.log

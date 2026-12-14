@@ -5,7 +5,9 @@ import { unique } from "../test/integration.js";
 import { createS3Storage } from "./storage.js";
 
 // Real MinIO, because the point is that our S3 calls work against it.
-const storage = createS3Storage(config.minio);
+if (config.storage.kind !== "minio") throw new Error("These tests run against MinIO; unset S3_BUCKET");
+const minio = config.storage;
+const storage = createS3Storage(minio);
 
 beforeAll(async () => {
   try {
@@ -35,7 +37,7 @@ describe("createS3Storage", () => {
   it("does not serve files to anonymous callers", async () => {
     const key = unique("test");
     await storage.put(key, Buffer.from("secret"), "text/plain");
-    const { host, port, bucket } = config.minio;
+    const { host, port, bucket } = minio;
     const res = await fetch(`http://${host}:${port}/${bucket}/${key}`);
     expect(res.status).toBe(403);
     await storage.delete(key);

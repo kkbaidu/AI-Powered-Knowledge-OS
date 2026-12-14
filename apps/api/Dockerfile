@@ -37,6 +37,11 @@ COPY --from=build /out/package.json ./
 COPY --from=build /out/node_modules ./node_modules
 COPY --from=build /out/dist ./dist
 COPY --from=build /out/drizzle ./drizzle
+# Amazon RDS's certificate authorities (from truststore.pki.rds.amazonaws.com), added to
+# the ones Node trusts, so POSTGRES_SSL=true can verify the database's certificate rather
+# than just encrypt (ADR-028). Kept in the repository: a build never downloads it.
+COPY apps/api/certs/rds-global-bundle.pem ./certs/
+ENV NODE_EXTRA_CA_CERTS=/app/certs/rds-global-bundle.pem
 
 # Not root: a hole in the app cannot rewrite its own code. Files stay owned by root,
 # so the "node" user can read them and nothing more.
