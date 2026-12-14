@@ -21,7 +21,9 @@ const envSchema = z.object({
 
   // Only the worker needs it (it embeds documents), so the API starts without it.
   // Get one at https://aistudio.google.com/apikey
-  GEMINI_API_KEY: z.string().min(1).optional(),
+  // Empty counts as unset: .env.example ships `GEMINI_API_KEY=`, and Compose passes an
+  // unset variable on as "". Either way the API starts without AI, as intended.
+  GEMINI_API_KEY: z.preprocess((v) => (v === "" ? undefined : v), z.string().min(1).optional()),
 
   // How many reverse proxies / load balancers sit in front of the API. Controls which
   // X-Forwarded-For entry is believed as the client IP (rate limiting depends on it).

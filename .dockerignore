@@ -1,0 +1,18 @@
+# Only what the images need goes to the Docker daemon. Anything left out here is also
+# kept out of an image by mistake: local secrets above all.
+**/node_modules
+**/dist
+**/.next
+**/coverage
+**/*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.git
+.github
+.claude
+docs
+observability
+**/.eval-cache
+**/*.log
+**/.DS_Store

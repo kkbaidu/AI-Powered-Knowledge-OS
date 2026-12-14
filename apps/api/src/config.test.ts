@@ -61,6 +61,13 @@ describe("parseConfig", () => {
   });
 });
 
+describe("parseConfig: Gemini", () => {
+  it("treats an empty key as unset, so the API starts without AI", () => {
+    expect(parseConfig({ ...validEnv, GEMINI_API_KEY: "" }).gemini.apiKey).toBeUndefined();
+    expect(parseConfig({ ...validEnv, GEMINI_API_KEY: "k" }).gemini.apiKey).toBe("k");
+  });
+});
+
 describe("parseConfig: trust proxy", () => {
   it("defaults to 0 hops (X-Forwarded-For is ignored) and coerces overrides", () => {
     expect(parseConfig(validEnv).trustProxyHops).toBe(0);
