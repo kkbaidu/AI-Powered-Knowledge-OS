@@ -1,3 +1,4 @@
+import { recordAudit } from "../audit/audit.js";
 import { isIP } from "node:net";
 import type { Config } from "../config.js";
 import type { DbExecutor } from "../db/client.js";
@@ -100,29 +101,58 @@ export async function loginUser(
 
   // One message, one code, for "no such user" and "wrong password" (and for an
   // OAuth-only user with no password): the caller learns nothing about which it was.
-  if (!user || !passwordOk) {
+  // An address with no account is not recorded: it belongs to nobody's history, and what
+  // people type there is sometimes their password. Logs and rate limits still see it.
+  if (!user) throw new AuthError("Invalid email or password", "INVALID_CREDENTIALS");
+
+  // Recorded on the account it was aimed at, with nobody as the actor: whoever tried is
+  // not known to be its owner.
+  const failed = (reason: string) =>
+    db.transaction((tx) =>
+      recordAudit(tx, {
+        organizationId: null,
+        actorId: null,
+        action: "auth.sign_in_failed",
+        target: { type: "user", id: user.id },
+        metadata: { reason },
+      }),
+    );
+  if (!passwordOk) {
+    await failed("wrong_password");
     throw new AuthError("Invalid email or password", "INVALID_CREDENTIALS");
   }
 
   // Status is checked only AFTER the password is proven right, so these messages
   // are shown to the account owner and cannot be used to probe for accounts.
   if (user.status === "suspended") {
+    await failed("suspended");
     throw new PermissionError("This account is suspended", "ACCOUNT_SUSPENDED");
   }
   if (user.status === "pending_verification") {
+    await failed("email_not_verified");
     throw new PermissionError("Verify your email before signing in", "EMAIL_NOT_VERIFIED");
   }
 
   const refreshToken = generateRefreshToken();
   const now = new Date();
-  const session = await insertSession(db, {
-    userId: user.id,
-    refreshTokenHash: hashRefreshToken(refreshToken), // the raw token is never stored
-    deviceInfo: context.userAgent?.slice(0, MAX_DEVICE_INFO_LENGTH) ?? null,
-    // Guard the inet column: only store something Postgres will accept.
-    ipAddress: context.ipAddress && isIP(context.ipAddress) ? context.ipAddress : null,
-    expiresAt: new Date(now.getTime() + settings.refreshTokenTtlSeconds * 1000),
-    lastUsedAt: now,
+  const session = await db.transaction(async (tx) => {
+    const created = await insertSession(tx, {
+      userId: user.id,
+      refreshTokenHash: hashRefreshToken(refreshToken), // the raw token is never stored
+      deviceInfo: context.userAgent?.slice(0, MAX_DEVICE_INFO_LENGTH) ?? null,
+      // Guard the inet column: only store something Postgres will accept.
+      ipAddress: context.ipAddress && isIP(context.ipAddress) ? context.ipAddress : null,
+      expiresAt: new Date(now.getTime() + settings.refreshTokenTtlSeconds * 1000),
+      lastUsedAt: now,
+    });
+    await recordAudit(tx, {
+      organizationId: null,
+      actorId: user.id,
+      action: "auth.signed_in",
+      target: { type: "user", id: user.id },
+      metadata: { sessionId: created.id },
+    });
+    return created;
   });
 
   // We hold the plaintext only now, so this is the one chance to upgrade an old hash.
@@ -248,7 +278,17 @@ export async function logoutSession(
 
 // Ends every session of the user, on every device. Returns how many were live.
 export function logoutEverywhere(db: DbExecutor, userId: string): Promise<number> {
-  return revokeAllUserSessions(db, userId);
+  return db.transaction(async (tx) => {
+    const revoked = await revokeAllUserSessions(tx, userId);
+    await recordAudit(tx, {
+      organizationId: null,
+      actorId: userId,
+      action: "auth.signed_out_everywhere",
+      target: { type: "user", id: userId },
+      metadata: { sessions: revoked },
+    });
+    return revoked;
+  });
 }
 
 // The current user for GET /auth/me. Reads the database (so profile changes show up at

@@ -164,7 +164,7 @@ describe("processDocument", () => {
   it("saves nothing for a document deleted while it was being processed", async () => {
     const doc = await uploaded();
     const extract = async () => {
-      await deleteDocument({ db, storage }, doc.workspaceId, doc.id);
+      await deleteDocument({ db, storage }, doc.workspaceId, doc.id, null);
       return [{ text: "x" }];
     };
     await processDocument({ db, storage, embedder, extract }, doc.id);
@@ -182,7 +182,7 @@ describe("document_chunks", () => {
     const move = db.update(documentChunks).set({ workspaceId: other.workspaceId });
     expect(await expectPgError(async () => move.where(eq(documentChunks.id, chunk!.id)))).toBe("23503");
 
-    await deleteDocument({ db, storage }, doc.workspaceId, doc.id);
+    await deleteDocument({ db, storage }, doc.workspaceId, doc.id, null);
     expect(await chunksOf(doc.id)).toEqual([]);
   });
 });

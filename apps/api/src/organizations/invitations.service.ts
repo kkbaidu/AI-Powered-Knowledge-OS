@@ -1,3 +1,4 @@
+import { recordAudit } from "../audit/audit.js";
 import { generateRefreshToken, hashRefreshToken } from "../auth/tokens.js";
 import { findUserById } from "../auth/users.repository.js";
 import type { Database } from "../db/client.js";
@@ -49,6 +50,13 @@ export async function createInvitation(
       tokenHash: hashRefreshToken(token),
       invitedBy: inviterId,
       expiresAt: new Date(Date.now() + INVITATION_TTL_DAYS * 86_400_000),
+    });
+    await recordAudit(tx, {
+      organizationId,
+      actorId: inviterId,
+      action: "invitation.created",
+      target: { type: "invitation", id },
+      metadata: { email, role: input.role },
     });
     return { invitation: { id, email, role: input.role, expiresAt }, token };
   });
@@ -111,6 +119,13 @@ export async function acceptInvitation(
       throw new BusinessRuleError("You are already a member", "ALREADY_MEMBER");
     }
     await insertMember(tx, { organizationId, userId, roleId });
+    await recordAudit(tx, {
+      organizationId,
+      actorId: userId,
+      action: "invitation.accepted",
+      target: { type: "invitation", id: invitation.id },
+      metadata: { role: role.name, invitedBy },
+    });
     return { organization: toPublicOrganization(organization), role: role.name };
   });
 }

@@ -82,8 +82,8 @@ export async function deleteInvitation(
   executor: DbExecutor,
   organizationId: string,
   id: string,
-): Promise<boolean> {
-  const rows = await executor
+): Promise<{ email: string } | null> {
+  const [row] = await executor
     .delete(organizationInvitations)
     .where(
       and(
@@ -91,8 +91,8 @@ export async function deleteInvitation(
         eq(organizationInvitations.organizationId, organizationId),
       ),
     )
-    .returning({ id: organizationInvitations.id });
-  return rows.length > 0;
+    .returning({ email: organizationInvitations.email });
+  return row ?? null;
 }
 
 export async function isEmailMember(

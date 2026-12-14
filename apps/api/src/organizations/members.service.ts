@@ -1,3 +1,4 @@
+import { recordAudit } from "../audit/audit.js";
 import type { Database, Transaction } from "../db/client.js";
 import type { PermissionName } from "../db/seed-data.js";
 import { BusinessRuleError, NotFoundError, PermissionError } from "../types/errors.js";
@@ -52,7 +53,7 @@ async function changeMember(
   db: Database,
   { organizationId, actorId, targetId }: MemberChange,
   requiredPermission: PermissionName | null,
-  apply: (tx: Transaction, actorPermissions: string[]) => Promise<void>,
+  apply: (tx: Transaction, actorPermissions: string[], targetRole: string) => Promise<void>,
 ): Promise<void> {
   await db.transaction(async (tx) => {
     const actor = await lockAsActor(tx, organizationId, actorId, requiredPermission);
@@ -70,7 +71,7 @@ async function changeMember(
     }
     assertWithinOwnPermissions(actor.permissions, target.permissions);
 
-    await apply(tx, actor.permissions);
+    await apply(tx, actor.permissions, target.role);
   });
 }
 
@@ -79,7 +80,7 @@ export async function changeMemberRole(
   change: MemberChange,
   roleName: string,
 ): Promise<void> {
-  await changeMember(db, change, "member.manage_roles", async (tx, actorPermissions) => {
+  await changeMember(db, change, "member.manage_roles", async (tx, actorPermissions, currentRole) => {
     const role = await findRoleWithPermissions(tx, change.organizationId, roleName);
     if (!role) throw new NotFoundError("Role not found", "ROLE_NOT_FOUND");
     assertWithinOwnPermissions(actorPermissions, role.permissions);
@@ -88,13 +89,29 @@ export async function changeMemberRole(
       { organizationId: change.organizationId, userId: change.targetId },
       role.id,
     );
+    if (currentRole !== role.name) {
+      await recordAudit(tx, {
+        organizationId: change.organizationId,
+        actorId: change.actorId,
+        action: "member.role_changed",
+        target: { type: "user", id: change.targetId },
+        metadata: { role: { from: currentRole, to: role.name } },
+      });
+    }
   });
 }
 
 // Removing yourself is leaving, which needs no permission.
 export async function removeMember(db: Database, change: MemberChange): Promise<void> {
   const leaving = change.actorId === change.targetId;
-  await changeMember(db, change, leaving ? null : "member.remove", (tx) =>
-    deleteMember(tx, { organizationId: change.organizationId, userId: change.targetId }),
-  );
+  await changeMember(db, change, leaving ? null : "member.remove", async (tx, _actor, role) => {
+    await deleteMember(tx, { organizationId: change.organizationId, userId: change.targetId });
+    await recordAudit(tx, {
+      organizationId: change.organizationId,
+      actorId: change.actorId,
+      action: leaving ? "member.left" : "member.removed",
+      target: { type: "user", id: change.targetId },
+      metadata: { role },
+    });
+  });
 }
