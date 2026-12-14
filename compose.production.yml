@@ -1,0 +1,147 @@
+# Atlas as it would run in production, from the images in apps/api and apps/web (ADR-024).
+# A separate project from docker-compose.yml (its own containers, network and volumes), so
+# it runs beside development without touching its data. Only Caddy is published.
+#
+#   cp .env.example .env.production    # then set real secrets and GEMINI_API_KEY
+#   docker compose -f compose.production.yml --env-file .env.production up -d --build
+#   open http://localhost:8080
+name: atlas-production
+
+# What the API, the worker and the release step all need. Hosts are the service names.
+# ${VAR:?} stops Compose with "required variable VAR is missing a value" when it is unset.
+x-backend-env: &backend-env
+  NODE_ENV: production
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: 5432
+  POSTGRES_USER: ${POSTGRES_USER:?}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+  POSTGRES_DB: ${POSTGRES_DB:?}
+  REDIS_HOST: redis
+  REDIS_PORT: 6379
+  MINIO_HOST: minio
+  MINIO_PORT: 9000
+  MINIO_ROOT_USER: ${MINIO_ROOT_USER:?}
+  MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?}
+  MINIO_BUCKET: ${MINIO_BUCKET:-atlas-documents}
+  JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+
+x-api-image: &api-image
+  image: atlas-api:${ATLAS_VERSION:-local}
+  build:
+    context: .
+    dockerfile: apps/api/Dockerfile
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Jobs live here: save them to disk, and never evict a key to make room.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: bitnamilegacy/minio:latest
+    user: root
+    restart: unless-stopped
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Migrations, the permission catalogue and the bucket, once per deploy. It exits when
+  # done; the API and worker start only if it succeeded.
+  release:
+    <<: *api-image
+    command: ["node", "dist/release.js"]
+    environment: *backend-env
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+      minio: { condition: service_healthy }
+
+  api:
+    <<: *api-image
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      PORT: 4000
+      # Rate limits need the client's address. Caddy writes it into X-Forwarded-For and the
+      # web app passes it on: one entry, so trust one. With 0 every client would share the
+      # web app's address; a client's own header never survives Caddy.
+      TRUST_PROXY_HOPS: 1
+    depends_on:
+      release: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  worker:
+    <<: *api-image
+    command: ["node", "--import", "./dist/telemetry/instrumentation.js", "dist/worker.js"]
+    restart: unless-stopped
+    environment: *backend-env
+    # The worker answers no HTTP; the image's check is for the API.
+    healthcheck: { disable: true }
+    # It forks a process per file it parses; an init reaps any that outlive their parent.
+    init: true
+    # Its stop waits up to 25 s for jobs in progress (worker.ts); Docker's default is 10 s.
+    stop_grace_period: 30s
+    depends_on:
+      release: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+
+  web:
+    image: atlas-web:${ATLAS_VERSION:-local}
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        ATLAS_API_URL: http://api:4000
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ATLAS_WEB_PORT:-8080}:80"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # certificates, when it has a domain
+    depends_on:
+      web: { condition: service_healthy }
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+  caddy_data:
