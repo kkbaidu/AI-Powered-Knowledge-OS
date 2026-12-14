@@ -1,3 +1,4 @@
+import { recordAudit } from "../../audit/audit.js";
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import {
@@ -115,14 +116,24 @@ export function agentsRouter(deps: AgentsRouterDeps): Router {
     const { body } = res.locals.validated as Validated<{ body: typeof createAgentBody }>;
     const viewer = viewerOf(res);
     await checkWorkspace(db, viewer, body.workspaceId);
-    const agent = await insertAgent(db, {
-      organizationId: viewer.organizationId,
-      name: body.name,
-      description: body.description ?? null,
-      instructions: body.instructions,
-      workspaceId: body.workspaceId ?? null,
-      tools: body.tools,
-      createdBy: viewer.userId,
+    const agent = await db.transaction(async (tx) => {
+      const created = await insertAgent(tx, {
+        organizationId: viewer.organizationId,
+        name: body.name,
+        description: body.description ?? null,
+        instructions: body.instructions,
+        workspaceId: body.workspaceId ?? null,
+        tools: body.tools,
+        createdBy: viewer.userId,
+      });
+      await recordAudit(tx, {
+        organizationId: viewer.organizationId,
+        actorId: viewer.userId,
+        action: "agent.created",
+        target: { type: "agent", id: created.id },
+        metadata: { name: created.name, workspaceId: created.workspaceId, tools: created.tools },
+      });
+      return created;
     });
     res.status(201).json({ success: true, data: { agent: await publicAgent(agent, viewer) } });
   });
@@ -140,7 +151,22 @@ export function agentsRouter(deps: AgentsRouterDeps): Router {
     if (body.workspaceId === null && (await triggersFor(db, [agent.id])).has(agent.id)) {
       throw new BusinessRuleError("Turn off running on new documents before removing the agent's workspace", "TRIGGER_NEEDS_WORKSPACE");
     }
-    const updated = await updateAgent(db, agent.id, body);
+    const viewer = viewerOf(res);
+    const updated = await db.transaction(async (tx) => {
+      const row = await updateAgent(tx, agent.id, body);
+      if (row) {
+        await recordAudit(tx, {
+          organizationId: viewer.organizationId,
+          actorId: viewer.userId,
+          action: "agent.updated",
+          target: { type: "agent", id: agent.id },
+          // Which fields, and the tools in full: they decide what the agent may do. The
+          // instructions' text is not copied here.
+          metadata: { name: row.name, fields: Object.keys(body).sort(), tools: row.tools },
+        });
+      }
+      return row;
+    });
     if (!updated) throw agentNotFound(); // deleted in between
     res.status(200).json({ success: true, data: { agent: await publicAgent(updated, viewerOf(res)) } });
   });
@@ -154,19 +180,49 @@ export function agentsRouter(deps: AgentsRouterDeps): Router {
       throw new BusinessRuleError("Only an agent that works in one workspace can run on its new documents", "AGENT_NEEDS_WORKSPACE");
     }
     const viewer = viewerOf(res);
-    await setTrigger(db, { agentId: agent.id, organizationId: viewer.organizationId, userId: viewer.userId });
+    await db.transaction(async (tx) => {
+      await setTrigger(tx, { agentId: agent.id, organizationId: viewer.organizationId, userId: viewer.userId });
+      await recordAudit(tx, {
+        organizationId: viewer.organizationId,
+        actorId: viewer.userId,
+        action: "agent.trigger_enabled",
+        target: { type: "agent", id: agent.id },
+        metadata: { name: agent.name, workspaceId: agent.workspaceId },
+      });
+    });
     res.status(200).json({ success: true, data: { agent: await publicAgent(agent, viewer) } });
   });
 
   router.delete("/:agentId/trigger", requirePermission("agent.create"), async (req, res) => {
     const agent = await loadAgent(req, res);
-    await removeTrigger(db, agent.id);
+    const viewer = viewerOf(res);
+    await db.transaction(async (tx) => {
+      if (await removeTrigger(tx, agent.id)) {
+        await recordAudit(tx, {
+          organizationId: viewer.organizationId,
+          actorId: viewer.userId,
+          action: "agent.trigger_disabled",
+          target: { type: "agent", id: agent.id },
+          metadata: { name: agent.name },
+        });
+      }
+    });
     res.status(200).json({ success: true, data: { agent: await publicAgent(agent, viewerOf(res)) } });
   });
 
   router.delete("/:agentId", requirePermission("agent.create"), async (req, res) => {
     const agent = await loadAgent(req, res);
-    await deleteAgent(db, agent.id);
+    const viewer = viewerOf(res);
+    await db.transaction(async (tx) => {
+      await deleteAgent(tx, agent.id);
+      await recordAudit(tx, {
+        organizationId: viewer.organizationId,
+        actorId: viewer.userId,
+        action: "agent.deleted",
+        target: { type: "agent", id: agent.id },
+        metadata: { name: agent.name },
+      });
+    });
     res.status(204).end();
   });
 

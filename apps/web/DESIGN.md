@@ -160,9 +160,10 @@ Radii step 5 / 8 / 12 / 20px: 5 for citation numerals, 8 for buttons, chips and 
 - **Sources row:** under each answer, one chip per cited source (numeral + document name); opens the sheet. While streaming it lists only the sources the answer has cited so far.
 - **Source sheet:** bar with the numeral, document with section, page, then the passage on Subtle.
 - **Conversation rail:** grouped Today / Yesterday / Previous 7 days / Previous 30 days / month; delete fades in on hover or focus.
-- **View switch:** Chats / Documents / Agents, a segmented control at the top of the rail.
+- **View switch:** Chats / Documents / Agents, plus Audit for roles with audit.read; a segmented control at the top of the rail, one row, each tab as wide as its label.
 - **Drop zone:** a quiet dashed hairline box above the list, never a hero; the whole column takes drops and shows a dashed veil while a file is over it. On touch it reads "Choose files to add".
 - **Document row:** hairline-divided; file icon, name, then kind · size · time in Muted; status with its icon; download and delete as icon buttons. Failure text in Danger under the name, saying what to do.
+- **Audit row:** hairline-divided under a Muted day heading; one sentence in Ink 2 with the names in Ink at 500 weight, then time and IP in Muted, and the event number in mono at the right edge (the number the chain check names). The check's result sits above the list: intact on Rail with a hairline and a shield; broken as the Danger notice.
 
 ## Do's and Don'ts
 

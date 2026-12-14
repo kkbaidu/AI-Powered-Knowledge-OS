@@ -1,3 +1,5 @@
+import { auditRouter } from "./audit.js";
+import { recordAudit } from "../../audit/audit.js";
 import { Router } from "express";
 import type { Config } from "../../config.js";
 import type { Database } from "../../db/client.js";
@@ -79,7 +81,22 @@ export function organizationsRouter(deps: OrganizationsRouterDeps): Router {
     validate({ body: updateOrganizationBody }),
     async (_req, res) => {
       const { body } = res.locals.validated as Validated<{ body: typeof updateOrganizationBody }>;
-      const organization = await updateOrganizationName(db, getMembership(res).organizationId, body.name);
+      const { organizationId } = getMembership(res);
+      const organization = await db.transaction(async (tx) => {
+        const before = await findOrganizationById(tx, organizationId);
+        const updated = await updateOrganizationName(tx, organizationId, body.name);
+        if (!before || !updated) return null;
+        if (before.name !== updated.name) {
+          await recordAudit(tx, {
+            organizationId,
+            actorId: getAuth(res).userId,
+            action: "organization.updated",
+            target: { type: "organization", id: organizationId },
+            metadata: { name: { from: before.name, to: updated.name } },
+          });
+        }
+        return updated;
+      });
       if (!organization) throw organizationNotFound(); // deleted since the membership check
       res.status(200).json({ success: true, data: { organization: toPublicOrganization(organization) } });
     },
@@ -87,6 +104,7 @@ export function organizationsRouter(deps: OrganizationsRouterDeps): Router {
 
   router.use("/:organizationId/members", requireMembership(db), membersRouter(db));
   router.use("/:organizationId/invitations", requireMembership(db), invitationsRouter(db));
+  router.use("/:organizationId/audit", requireMembership(db), auditRouter(db));
   router.use("/:organizationId/workspaces", requireMembership(db), workspacesRouter({ db, storage, documentQueue }));
   router.use(
     "/:organizationId/search",

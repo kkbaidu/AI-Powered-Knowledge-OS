@@ -243,7 +243,7 @@ describe("running an agent", () => {
     expect((await request(app).get(`${base}/${agentId}/runs`).set(as(colleague.token))).body.data.runs).toEqual([]);
     expect((await request(app).get(`${base}/${agentId}/runs/${runId}`).set(as(colleague.token))).status).toBe(404);
 
-    await deleteDocument({ db, storage }, open.id, doc.id);
+    await deleteDocument({ db, storage }, open.id, doc.id, null);
     const after = await request(app).get(`${base}/${agentId}/runs/${runId}`).set(as(owner.token));
     expect(after.body.data.citations).toEqual([{ number: 1, source: null }]);
     expect(JSON.stringify(after.body.data.steps)).not.toContain("five days");

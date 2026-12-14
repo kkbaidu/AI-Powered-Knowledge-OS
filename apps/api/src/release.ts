@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { config } from "./config.js";
 import { createDb } from "./db/client.js";
+import { syncDefaultRoles } from "./db/provision-roles.js";
 import { seedPermissions } from "./db/seed-permissions.js";
 import { createPostgresPool } from "./infra/postgres.js";
 import { createS3Storage } from "./infra/storage.js";
@@ -27,6 +28,7 @@ async function main() {
     await migrate(db, { migrationsFolder });
     logger.info("Migrations applied");
     logger.info(`Seeded ${await seedPermissions(db)} permissions`);
+    logger.info(`Default roles up to date in ${await syncDefaultRoles(db)} organizations`);
   } finally {
     await pool.end();
   }

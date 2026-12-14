@@ -1,5 +1,6 @@
 import express, { type Express } from "express";
 import { requestId } from "./http/middleware/requestId.js";
+import { auditContext } from "./http/middleware/auditContext.js";
 import { httpLogger } from "./http/middleware/httpLogger.js";
 import { errorHandler } from "./http/middleware/errorHandler.js";
 import { notFound } from "./http/middleware/notFound.js";
@@ -46,6 +47,7 @@ export function createApp(deps: AppDependencies): Express {
   app.set("trust proxy", deps.trustProxyHops ?? false);
 
   app.use(requestId);
+  app.use(auditContext);
   app.use(httpLogger);
   // The auth routes are unauthenticated and their largest legitimate body (a register
   // request with every field at its maximum, fully JSON-escaped) is under 2 KB. Parse them

@@ -108,3 +108,25 @@ export interface RunDetail {
   steps: AgentStep[];
   citations: { number: number; source: CitedSource | null }[];
 }
+
+export interface AuditPerson {
+  id: string;
+  email: string | null; // null: the account no longer exists
+  displayName: string | null;
+}
+
+export interface AuditEvent {
+  id: string;
+  seq: number;
+  occurredAt: string;
+  action: string;
+  actor: AuditPerson | null;
+  subject: AuditPerson | null;
+  target: { type: string; id: string } | null;
+  metadata: Record<string, unknown>;
+  ip: string | null;
+}
+
+export type ChainCheck =
+  | { valid: true; events: number }
+  | { valid: false; events: number; brokenAt: number; reason: "edited" | "missing" | "relinked" };

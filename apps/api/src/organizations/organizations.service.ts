@@ -1,3 +1,4 @@
+import { recordAudit } from "../audit/audit.js";
 import type { DbExecutor } from "../db/client.js";
 import { provisionDefaultRoles } from "../db/provision-roles.js";
 import { BusinessRuleError } from "../types/errors.js";
@@ -49,6 +50,13 @@ export async function createOrganization(
     // owner_id records who is accountable for the organization; permissions come only from
     // the membership's role, so the owner needs a membership like everyone else.
     await insertMember(tx, { organizationId: organization.id, userId, roleId });
+    await recordAudit(tx, {
+      organizationId: organization.id,
+      actorId: userId,
+      action: "organization.created",
+      target: { type: "organization", id: organization.id },
+      metadata: { name: organization.name, slug: organization.slug },
+    });
 
     return { organization: toPublicOrganization(organization), role: OWNER_ROLE };
   });
