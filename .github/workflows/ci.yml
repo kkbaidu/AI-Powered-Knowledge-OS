@@ -64,6 +64,14 @@ jobs:
       - name: Web build
         run: pnpm --filter @atlas/web build
 
+      # The AWS infrastructure (CDK). Its tests synthesize the templates offline, with a
+      # placeholder account: no AWS credentials in CI.
+      - name: Infra lint
+        run: pnpm --filter @atlas/infra lint
+
+      - name: Infra typecheck
+        run: pnpm --filter @atlas/infra typecheck
+
       # Catches a broken docker-compose.yml (bad interpolation, typos) before anyone runs it.
       - name: Validate docker-compose.yml
         run: cp .env.example .env && docker compose config --quiet
@@ -82,6 +90,9 @@ jobs:
 
       - name: Web unit tests
         run: pnpm --filter @atlas/web test
+
+      - name: Infra template tests
+        run: pnpm --filter @atlas/infra test
 
   # Runs the real migrations and real queries against Postgres (with pgvector), Redis and MinIO.
   # This is the only place that proves the schema, constraints, seed and health checks work.

@@ -1,5 +1,6 @@
 import { Queue } from "bullmq";
 import type { Config } from "../config.js";
+import { redisConnection } from "./redis.js";
 import { logger } from "../logger.js";
 import { traceCarrier, type TraceCarrier } from "../telemetry/index.js";
 
@@ -25,7 +26,7 @@ export interface DocumentJob {
 
 export function createDocumentQueue(cfg: Config["redis"], name = DOCUMENT_QUEUE) {
   const queue = new Queue<DocumentJob>(name, {
-    connection: { host: cfg.host, port: cfg.port },
+    connection: redisConnection(cfg),
     defaultJobOptions: {
       // How often to try is decided by the database's attempt count, which survives worker
       // crashes and a lost Redis (see processDocument). This only has to be higher.

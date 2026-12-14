@@ -1,5 +1,6 @@
 import { Worker } from "bullmq";
 import type { Config } from "../config.js";
+import { redisConnection } from "../infra/redis.js";
 import { DOCUMENT_QUEUE, type DocumentJob } from "../infra/documentQueue.js";
 import { logger } from "../logger.js";
 import { continueTrace } from "../telemetry/index.js";
@@ -17,7 +18,7 @@ export function createDocumentWorker(
         processDocument(deps, job.data.documentId),
       ),
     {
-    connection: { host: cfg.host, port: cfg.port },
+    connection: redisConnection(cfg),
     concurrency: 2, // each job can hold a 20 MB file and a parser process
     settings: {
       backoffStrategy: (attemptsMade) => retryDelaysMs[attemptsMade - 1] ?? retryDelaysMs.at(-1)!,

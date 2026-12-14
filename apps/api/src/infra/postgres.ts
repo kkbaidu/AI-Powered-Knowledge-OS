@@ -9,6 +9,9 @@ export function createPostgresPool(cfg: Config["postgres"]): Pool {
     user: cfg.user,
     password: cfg.password,
     database: cfg.database,
+    // Verified TLS: Node checks the certificate against its own authorities plus those in
+    // NODE_EXTRA_CA_CERTS, which the image points at Amazon RDS's bundle.
+    ssl: cfg.ssl ? { rejectUnauthorized: true } : undefined,
     max: 10,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,

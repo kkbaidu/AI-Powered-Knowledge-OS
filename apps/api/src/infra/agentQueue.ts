@@ -1,5 +1,6 @@
 import { Queue } from "bullmq";
 import type { Config } from "../config.js";
+import { redisConnection } from "./redis.js";
 import { logger } from "../logger.js";
 import { traceCarrier, type TraceCarrier } from "../telemetry/index.js";
 import type { QueueHandle } from "./documentQueue.js";
@@ -20,7 +21,7 @@ export interface AgentJob {
 
 export function createAgentQueue(cfg: Config["redis"], name = AGENT_QUEUE) {
   const queue = new Queue<AgentJob>(name, {
-    connection: { host: cfg.host, port: cfg.port },
+    connection: redisConnection(cfg),
     defaultJobOptions: {
       // Never retried by the queue: a run that got halfway has already called tools, and a
       // second go would repeat them. It ends as failed, with its trace, instead.

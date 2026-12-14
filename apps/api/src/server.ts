@@ -34,7 +34,7 @@ async function main() {
     redis,
     auth: config.auth,
     rateLimiter: createRedisRateLimiter(redis),
-    storage: createS3Storage(config.minio),
+    storage: createS3Storage(config.storage),
     documentQueue,
     ...(embedder ? { embedder } : {}),
     ...(chatModel ? { chatModel } : {}),

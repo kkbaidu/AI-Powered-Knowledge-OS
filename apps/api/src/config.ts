@@ -9,13 +9,25 @@ const envSchema = z.object({
   POSTGRES_DB: z.string().min(1),
   POSTGRES_PORT: z.coerce.number().int().positive(),
   POSTGRES_HOST: z.string().default("localhost"),
+  // "true" on AWS: connect over TLS and check the server's certificate (the image carries
+  // Amazon RDS's certificate authorities). Off locally, where Postgres has no certificate.
+  POSTGRES_SSL: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
 
   REDIS_PORT: z.coerce.number().int().positive(),
   REDIS_HOST: z.string().default("localhost"),
+  // "true" for ElastiCache with encryption in transit. Its certificates are publicly trusted.
+  // ElastiCache's AUTH token. Unset locally, where Redis has no password.
+  REDIS_PASSWORD: z.string().min(16).optional(),
+  REDIS_TLS: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
 
-  MINIO_ROOT_USER: z.string().min(1),
-  MINIO_ROOT_PASSWORD: z.string().min(1),
-  MINIO_PORT: z.coerce.number().int().positive(),
+  // Where files are stored. With S3_BUCKET set: that AWS S3 bucket, with the credentials
+  // the platform provides (an ECS task role), never a stored key; the bucket is created
+  // by the infrastructure. Without it: MinIO, which needs the MINIO_* settings below.
+  S3_BUCKET: z.string().min(3).optional(),
+  AWS_REGION: z.string().min(1).optional(),
+  MINIO_ROOT_USER: z.string().min(1).optional(),
+  MINIO_ROOT_PASSWORD: z.string().min(1).optional(),
+  MINIO_PORT: z.coerce.number().int().positive().default(9000),
   MINIO_HOST: z.string().default("localhost"),
   MINIO_BUCKET: z.string().min(3).default("atlas-documents"),
 
@@ -45,6 +57,14 @@ const envSchema = z.object({
 }).refine((e) => e.REFRESH_TOKEN_TTL_SECONDS > e.ACCESS_TOKEN_TTL_SECONDS, {
   path: ["REFRESH_TOKEN_TTL_SECONDS"],
   message: "must be longer than ACCESS_TOKEN_TTL_SECONDS",
+}).superRefine((e, ctx) => {
+  if (e.S3_BUCKET) {
+    if (!e.AWS_REGION) ctx.addIssue({ code: "custom", path: ["AWS_REGION"], message: "is required with S3_BUCKET" });
+    return;
+  }
+  for (const key of ["MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD"] as const) {
+    if (!e[key]) ctx.addIssue({ code: "custom", path: [key], message: "is required unless S3_BUCKET is set" });
+  }
 });
 
 export class ConfigError extends Error {
@@ -78,20 +98,28 @@ export function parseConfig(env: NodeJS.ProcessEnv) {
       user: e.POSTGRES_USER,
       password: e.POSTGRES_PASSWORD,
       database: e.POSTGRES_DB,
+      ssl: e.POSTGRES_SSL,
     }),
 
     redis: Object.freeze({
       host: e.REDIS_HOST,
       port: e.REDIS_PORT,
+      tls: e.REDIS_TLS,
+      password: e.REDIS_PASSWORD,
     }),
 
-    minio: Object.freeze({
-      host: e.MINIO_HOST,
-      port: e.MINIO_PORT,
-      rootUser: e.MINIO_ROOT_USER,
-      rootPassword: e.MINIO_ROOT_PASSWORD,
-      bucket: e.MINIO_BUCKET,
-    }),
+    storage: Object.freeze(
+      e.S3_BUCKET
+        ? { kind: "s3" as const, bucket: e.S3_BUCKET, region: e.AWS_REGION! }
+        : {
+            kind: "minio" as const,
+            bucket: e.MINIO_BUCKET,
+            host: e.MINIO_HOST,
+            port: e.MINIO_PORT,
+            rootUser: e.MINIO_ROOT_USER!,
+            rootPassword: e.MINIO_ROOT_PASSWORD!,
+          },
+    ),
 
     gemini: Object.freeze({ apiKey: e.GEMINI_API_KEY }),
 
