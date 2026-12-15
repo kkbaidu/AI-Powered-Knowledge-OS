@@ -46,6 +46,18 @@
       ]
     },
     {
+      "Sid": "ResolveImportsBetweenAtlasStacks",
+      "Effect": "Allow",
+      "Action": "cloudformation:DescribeStacks",
+      "Resource": "arn:aws:cloudformation:${REGION}:${ACCOUNT}:stack/Atlas*/*"
+    },
+    {
+      "Sid": "ListExportsHasNoResourceScope",
+      "Effect": "Allow",
+      "Action": "cloudformation:ListExports",
+      "Resource": "*"
+    },
+    {
       "Sid": "CdkBootstrapVersion",
       "Effect": "Allow",
       "Action": [
