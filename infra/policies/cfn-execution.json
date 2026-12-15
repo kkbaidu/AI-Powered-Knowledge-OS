@@ -114,7 +114,7 @@
       ],
       "Condition": {
         "StringEquals": {
-          "iam:PermissionsBoundary": "arn:aws:iam::${ACCOUNT}:policy/cdk-hnb659fds-permissions-boundary-${ACCOUNT}-${REGION}"
+          "iam:PermissionsBoundary": "arn:aws:iam::${ACCOUNT}:policy/atlas-permissions-boundary"
         }
       }
     },
@@ -137,7 +137,7 @@
           ]
         },
         "StringEquals": {
-          "iam:PermissionsBoundary": "arn:aws:iam::${ACCOUNT}:policy/cdk-hnb659fds-permissions-boundary-${ACCOUNT}-${REGION}"
+          "iam:PermissionsBoundary": "arn:aws:iam::${ACCOUNT}:policy/atlas-permissions-boundary"
         }
       }
     },

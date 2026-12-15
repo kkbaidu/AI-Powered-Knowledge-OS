@@ -9,6 +9,7 @@ import { DataStack } from "../lib/data-stack.js";
 // ADR-032: what CloudFormation may do when deploying, and the boundary every role carries.
 const cdkJson = JSON.parse(readFileSync(new URL("../cdk.json", import.meta.url), "utf8"));
 const policy = JSON.parse(readFileSync(new URL("../policies/cfn-execution.json", import.meta.url), "utf8"));
+const boundary = JSON.parse(readFileSync(new URL("../policies/permissions-boundary.json", import.meta.url), "utf8"));
 type Statement = { Sid: string; Effect: string; Action?: string | string[]; NotAction?: string[]; Resource: string | string[]; Condition?: Record<string, Record<string, unknown>> };
 const statements = policy.Statement as Statement[];
 const list = (v: string | string[] | undefined) => (v === undefined ? [] : Array.isArray(v) ? v : [v]);
@@ -28,7 +29,7 @@ describe("every role the stacks create", () => {
   it("carries CDK's permissions boundary, or the execution role could not create it", () => {
     expect(roles.length).toBeGreaterThan(5);
     for (const role of roles) {
-      expect(JSON.stringify(role.PermissionsBoundary)).toContain(":iam::123456789012:policy/cdk-hnb659fds-permissions-boundary-123456789012-eu-north-1");
+      expect(JSON.stringify(role.PermissionsBoundary)).toContain(":iam::123456789012:policy/atlas-permissions-boundary");
     }
   });
 
@@ -63,7 +64,7 @@ describe("the CloudFormation execution policy", () => {
     const granting = ["iam:CreateRole", "iam:PutRolePolicy", "iam:PutRolePermissionsBoundary", "iam:AttachRolePolicy"];
     for (const s of allows.filter((st) => list(st.Action).some((a) => granting.includes(a)))) {
       expect(s.Condition?.StringEquals?.["iam:PermissionsBoundary"]).toBe(
-        "arn:aws:iam::${ACCOUNT}:policy/cdk-hnb659fds-permissions-boundary-${ACCOUNT}-${REGION}",
+        "arn:aws:iam::${ACCOUNT}:policy/atlas-permissions-boundary",
       );
     }
   });
@@ -75,7 +76,35 @@ describe("the CloudFormation execution policy", () => {
     expect(deny.Condition).toEqual({ StringNotEquals: { "aws:RequestedRegion": "${REGION}" } });
   });
 
+  it("cannot edit itself or the boundary: only an administrator, outside CI, can widen them", () => {
+    const iamActions = allows.flatMap((s) => list(s.Action));
+    for (const a of ["iam:CreatePolicyVersion", "iam:SetDefaultPolicyVersion", "iam:DeletePolicy"]) expect(iamActions).not.toContain(a);
+  });
+
   it("stays within IAM's size limit for a managed policy", () => {
     expect(JSON.stringify(policy).length).toBeLessThan(6144);
+  });
+});
+
+describe("the permissions boundary", () => {
+  const st = boundary.Statement as Statement[];
+  const self = "arn:aws:iam::${ACCOUNT}:policy/atlas-permissions-boundary";
+
+  it("is the boundary cdk.json gives every role", () => {
+    expect(cdkJson.context["@aws-cdk/core:permissionsBoundary"]).toEqual({ name: "atlas-permissions-boundary" });
+  });
+
+  it("refuses any new role or user that does not carry it", () => {
+    const deny = st.find((s) => s.Sid === "NewRolesAndUsersMustCarryThisBoundary")!;
+    expect(deny.Effect).toBe("Deny");
+    expect(list(deny.Action)).toEqual(expect.arrayContaining(["iam:CreateRole", "iam:CreateUser", "iam:PutRolePermissionsBoundary"]));
+    expect(deny.Condition).toEqual({ StringNotEquals: { "iam:PermissionsBoundary": self } });
+  });
+
+  it("cannot be removed, and neither it nor the deploy policy can be edited from inside", () => {
+    expect(list(st.find((s) => s.Sid === "NoRemovingTheBoundary")!.Action)).toContain("iam:DeleteRolePermissionsBoundary");
+    const noEdit = st.find((s) => s.Sid === "NoEditingThisOrTheDeployPolicy")!;
+    expect(noEdit.Effect).toBe("Deny");
+    expect(list(noEdit.Resource)).toEqual([self, "arn:aws:iam::${ACCOUNT}:policy/atlas-cfn-execution"]);
   });
 });

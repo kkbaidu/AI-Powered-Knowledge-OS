@@ -110,7 +110,7 @@
     "@aws-cdk/customresources:installLatestAwsSdkDefault": false,
     "@aws-cdk/s3-notifications:addS3TrustKeyPolicyForSnsSubscriptions": true,
     "@aws-cdk/core:permissionsBoundary": {
-      "name": "cdk-hnb659fds-permissions-boundary-${AWS::AccountId}-${AWS::Region}"
+      "name": "atlas-permissions-boundary"
     }
   }
 }
