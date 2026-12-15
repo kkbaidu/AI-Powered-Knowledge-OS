@@ -1,0 +1,95 @@
+name: Deploy to AWS
+
+# Deploys a published image to AWS by hand: Actions → Deploy to AWS → Run workflow, from
+# main, with the image tag. No AWS key is stored anywhere: the job proves who it is to AWS
+# with a short-lived token from GitHub (OIDC) and gets an hour's credentials for a role that
+# trusts only this repository's "production" environment (ADR-029).
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image to deploy: sha-<commit>, published by the Publish images workflow"
+        required: true
+        type: string
+
+# One deploy at a time, and never cancelled halfway: an interrupted CloudFormation update
+# is worse than a queued one.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.image_tag }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # The environment is what the AWS role trusts. Its protection rules (deploy only from
+    # main, a required reviewer) are set in the repository's settings, not here.
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+    permissions:
+      contents: read
+      id-token: write # ask GitHub for the OIDC token
+      attestations: read # check the images' signed build records
+    env:
+      AWS_REGION: eu-north-1
+      IMAGE_TAG: ${{ inputs.image_tag }}
+      OWNER: ${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The tag goes into a shell and into the stacks: refuse anything else before either.
+      - name: Check the image tag
+        run: |
+          [[ "$IMAGE_TAG" =~ ^sha-[0-9a-f]{7,40}$ ]] || { echo "::error::image_tag must look like sha-1a2b3c4"; exit 1; }
+
+      # Deploy only what this repository's publish workflow built and signed (ADR-026): an
+      # image pushed to the registry any other way fails here.
+      - name: Verify the images' provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for image in api web; do
+            gh attestation verify "oci://ghcr.io/$OWNER/atlas-$image:$IMAGE_TAG" \
+              --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/publish.yml" \
+              --format json > /dev/null
+            echo "atlas-$image:$IMAGE_TAG was built and signed by publish.yml"
+          done
+
+      - uses: ./.github/actions/setup
+
+      - name: AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-north-1
+          role-duration-seconds: 3600
+
+      - name: What will change
+        working-directory: infra
+        run: |
+          {
+            echo "## cdk diff for $IMAGE_TAG"
+            echo '```'
+            pnpm exec cdk diff AtlasData AtlasApp -c "imageTag=$IMAGE_TAG" --no-color 2>&1 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The release task (migrations) runs inside this, before the services update; if it
+      # fails, the deploy fails and the running version is left alone (ADR-028).
+      - name: Deploy
+        id: deploy
+        working-directory: infra
+        run: |
+          pnpm exec cdk deploy AtlasData AtlasApp -c "imageTag=$IMAGE_TAG" \
+            --require-approval never --progress events --outputs-file outputs.json
+          echo "url=$(jq -r '.AtlasApp.Url' outputs.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke test
+        run: deploy/smoke.sh "${{ steps.deploy.outputs.url }}"
