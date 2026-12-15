@@ -53,8 +53,11 @@ else
     | sed 's/^/Policy created: /'
 fi
 
-cd "$ROOT/infra"
-pnpm exec cdk bootstrap "aws://$ACCOUNT/$REGION" \
+# From an empty folder: inside infra/ the CLI would first synthesize the app, which needs an
+# image tag that has nothing to do with bootstrapping.
+CDK="$ROOT/infra/node_modules/.bin/cdk"
+cd "$(mktemp -d)"
+"$CDK" bootstrap "aws://$ACCOUNT/$REGION" \
   --cloudformation-execution-policies "$ARN" \
   --example-permissions-boundary
 echo "CloudFormation now deploys with $NAME, inside CDK's permissions boundary."
