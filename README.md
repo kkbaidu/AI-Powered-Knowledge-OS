@@ -66,6 +66,10 @@ pnpm --filter @atlas/infra test                                       # template
 AWS_PROFILE=atlas pnpm --filter @atlas/infra cdk diff -c imageTag=sha-<commit>
 ```
 
+Deploys run from GitHub Actions: **Deploy to AWS → Run workflow** with an image tag. The job
+holds no AWS key. It gets an hour's credentials through OIDC, verifies the images' signatures,
+deploys and smoke-tests (ADR-029).
+
 Two helpers for a deployed stack, both of which read secrets without echo:
 `deploy/set-gemini-key.sh` checks the Gemini key with Google, stores it, and restarts the API and
 worker. `deploy/create-account.sh` creates the first account and organization.
@@ -151,6 +155,7 @@ Decisions and the reasoning behind them:
 - [ADR-026 Publishing images](docs/adr/026-publishing-images.md)
 - [ADR-027 Workspace settings](docs/adr/027-workspace-settings.md)
 - [ADR-028 Deploying to AWS](docs/adr/028-aws-deployment.md)
+- [ADR-029 Deploying from GitHub Actions with OIDC](docs/adr/029-ci-deploy-oidc.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

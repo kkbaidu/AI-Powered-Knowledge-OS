@@ -1,5 +1,6 @@
 import { App, Tags } from "aws-cdk-lib";
 import { AppStack } from "../lib/app-stack.js";
+import { CiStack } from "../lib/ci-stack.js";
 import { DataStack } from "../lib/data-stack.js";
 
 // Deploy with: pnpm --filter @atlas/infra cdk deploy --all -c imageTag=sha-<commit>
@@ -25,6 +26,15 @@ new AppStack(app, "AtlasApp", {
   imageRepository: (app.node.tryGetContext("imageRepository") as string | undefined) ?? "ghcr.io/kkbaidu",
   imageTag,
   geminiSecretName: "atlas/gemini-api-key",
+});
+
+// The role GitHub Actions deploys with (.github/workflows/deploy.yml). Deployed once by
+// hand; it does not depend on the other two.
+new CiStack(app, "AtlasCi", {
+  env,
+  description: "Atlas: GitHub Actions deploy role (OIDC)",
+  githubRepository: "kkbaidu/AI-Powered-Knowledge-OS",
+  githubEnvironment: "production",
 });
 
 Tags.of(app).add("project", "atlas");
