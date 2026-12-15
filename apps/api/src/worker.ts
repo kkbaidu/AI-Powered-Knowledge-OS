@@ -7,7 +7,9 @@ import { createDb } from "./db/client.js";
 import { createAgentQueue } from "./infra/agentQueue.js";
 import { createDocumentQueue } from "./infra/documentQueue.js";
 import { createPostgresPool } from "./infra/postgres.js";
+import { createCloudWatchSink, publishQueueMetrics } from "./infra/queueMetrics.js";
 import { createS3Storage } from "./infra/storage.js";
+import { createTaskProtection, protectWhileBusy } from "./infra/taskProtection.js";
 import { createDocumentWorker } from "./ingestion/documentWorker.js";
 import { sweepQueuedRuns, sweepUnfinished } from "./ingestion/sweep.js";
 import { logger } from "./logger.js";
@@ -41,6 +43,13 @@ const agentWorker = createAgentWorker(config.redis, {
 observeQueue(queue.name, queue.counts);
 observeQueue(agentQueue.name, agentQueue.counts);
 
+// On AWS: the backlog the worker is scaled on, and protection from scale-in while a job
+// runs, so removing a task never cuts off an agent run (ADR-031).
+const stopQueueMetrics = config.queueMetrics
+  ? publishQueueMetrics([queue, agentQueue], createCloudWatchSink(config.queueMetrics.region))
+  : () => undefined;
+protectWhileBusy(createTaskProtection(config.ecsAgentUri), [worker, agentWorker]);
+
 // A span of its own, so its queries appear in traces (they are dropped without a parent).
 const sweep = () => withSpan("sweep", {}, runSweep).catch(() => undefined);
 async function runSweep() {
@@ -63,6 +72,7 @@ logger.info("Atlas worker started");
 async function shutdown(signal: string): Promise<void> {
   logger.info(`Received ${signal}, finishing current documents...`);
   clearInterval(sweepTimer);
+  stopQueueMetrics();
   // Anything cut off here is picked up again by another worker.
   setTimeout(() => process.exit(1), 25_000).unref();
   // Both take no new jobs and wait for running ones; a run in progress is stopped and saved.

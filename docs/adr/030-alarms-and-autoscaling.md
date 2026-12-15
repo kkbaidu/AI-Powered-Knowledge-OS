@@ -62,7 +62,7 @@ aws sns subscribe --topic-arn "$(aws cloudformation describe-stacks --stack-name
 AWS then sends a confirmation email. Nothing is delivered until the link in it is clicked.
 
 ## Known limitations
-- The worker is not scaled, and there is no alarm on queue depth. A stuck or slow queue with a live worker goes unnoticed until users complain.
+- The worker is not scaled here, and there is no alarm on queue depth. Both arrived later, in ADR-031.
 - The alarms are about availability, not correctness. A wrong answer from the model is the evaluation suite's job (ADR-015).
 - Alarms go to one email address. No on-call rotation and no escalation.
 - Deleting `AtlasApp` also deletes the database and cache alarms.

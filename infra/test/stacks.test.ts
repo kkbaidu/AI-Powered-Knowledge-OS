@@ -120,9 +120,11 @@ describe("app stack", () => {
 describe("monitoring", () => {
   const alarms = Object.values(web.findResources("AWS::CloudWatch::Alarm")).map((a) => a.Properties);
   const byName = (name: string) => alarms.find((a) => a.AlarmName === name)!;
+  // Ours have a name; the step scaling policy's own two alarms do not, and page nobody.
+  const paging = alarms.filter((a) => typeof a.AlarmName === "string");
 
   it("sends every alarm, and its recovery, to the one topic", () => {
-    expect(alarms.map((a) => a.AlarmName).sort()).toEqual(
+    expect(paging.map((a) => a.AlarmName).sort()).toEqual(
       [
         "atlas-api-down",
         "atlas-api-errors",
@@ -131,12 +133,13 @@ describe("monitoring", () => {
         "atlas-database-cpu",
         "atlas-database-storage",
         "atlas-load-balancer-errors",
+        "atlas-queue-stuck",
         "atlas-web-down",
         "atlas-worker-down",
       ].sort(),
     );
     const [topicId] = Object.keys(web.findResources("AWS::SNS::Topic", { Properties: { TopicName: "atlas-alarms" } }));
-    for (const a of alarms) {
+    for (const a of paging) {
       expect(a.AlarmActions).toEqual([{ Ref: topicId }]);
       expect(a.OKActions).toEqual([{ Ref: topicId }]);
     }
@@ -154,18 +157,39 @@ describe("monitoring", () => {
     expect(byName("atlas-api-errors").TreatMissingData).toBe("notBreaching");
   });
 
-  it("scales the API and web on CPU, within a ceiling, and leaves their count to the scaler", () => {
+  it("scales the API and web on CPU, within a ceiling, and leaves every count to the scaler", () => {
     const targets = Object.values(web.findResources("AWS::ApplicationAutoScaling::ScalableTarget")).map((t) => t.Properties);
     expect(targets.map((t) => [t.MinCapacity, t.MaxCapacity]).sort()).toEqual([
       [1, 2],
+      [1, 3],
       [1, 4],
     ]);
-    web.resourceCountIs("AWS::ApplicationAutoScaling::ScalingPolicy", 2);
     web.hasResourceProperties("AWS::ApplicationAutoScaling::ScalingPolicy", {
       TargetTrackingScalingPolicyConfiguration: Match.objectLike({ TargetValue: 60, ScaleInCooldown: 300, ScaleOutCooldown: 60 }),
     });
     // A deploy must not reset a scaled service to one task; the worker is not scaled.
     const services = Object.values(web.findResources("AWS::ECS::Service")).map((s) => s.Properties);
-    expect(services.map((s) => s.DesiredCount).sort()).toEqual([1, undefined, undefined]);
+    expect(services.map((s) => s.DesiredCount)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("scales the worker to an exact task count for each band of waiting jobs", () => {
+    const steps = Object.values(web.findResources("AWS::ApplicationAutoScaling::ScalingPolicy"))
+      .map((p) => p.Properties.StepScalingPolicyConfiguration)
+      .filter(Boolean);
+    expect(steps.length).toBeGreaterThan(0);
+    for (const s of steps) expect(s.AdjustmentType).toBe("ExactCapacity");
+    const counts = steps.flatMap((s) => s.StepAdjustments.map((a: { ScalingAdjustment: number }) => a.ScalingAdjustment)).sort();
+    expect(counts).toEqual([1, 2, 3]);
+    const backlogAlarms = alarms.filter((a) => a.MetricName === "JobsWaiting");
+    expect(backlogAlarms.length).toBe(2); // one to scale out, one to scale in
+    for (const a of backlogAlarms) expect(a.Namespace).toBe("Atlas");
+  });
+
+  it("lets the worker publish metrics only into the Atlas namespace", () => {
+    const policies = JSON.stringify(web.findResources("AWS::IAM::Policy"));
+    expect(policies).toContain('"cloudwatch:PutMetricData"');
+    expect(policies).toContain('"cloudwatch:namespace":"Atlas"');
+    const json = JSON.stringify(web.findResources("AWS::ECS::TaskDefinition"));
+    expect(json.match(/CLOUDWATCH_METRICS/g)).toHaveLength(1); // the worker's, nobody else's
   });
 });

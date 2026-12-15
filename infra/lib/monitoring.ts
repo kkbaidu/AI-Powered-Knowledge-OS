@@ -17,6 +17,8 @@ export interface MonitoringProps {
   worker: ecs.FargateService;
   database: rds.DatabaseInstance;
   cache: elasticache.CfnReplicationGroup;
+  /** The namespace of the worker's queue metrics. */
+  queueMetricNamespace: string;
 }
 
 // The alarms that page someone, the topic they go to, and one dashboard (ADR-030).
@@ -28,7 +30,7 @@ export class Monitoring extends Construct {
 
   constructor(scope: Construct, id: string, props: MonitoringProps) {
     super(scope, id);
-    const { loadBalancer, apiTargets, webTargets, api, web, worker, database, cache } = props;
+    const { loadBalancer, apiTargets, webTargets, api, web, worker, database, cache, queueMetricNamespace } = props;
 
     // A fixed name, so a subscription made by hand (an email address, which stays out of
     // the repository) survives every deploy. Subscribing is a one-time step (ADR-030).
@@ -115,6 +117,25 @@ export class Monitoring extends Construct {
       { missing: cloudwatch.TreatMissingData.BREACHING },
     );
 
+    // The worker is running but the work is not moving: a job has waited 15 minutes even
+    // with the worker scaled out. Gemini down or rate-limited, a poison job, a full Valkey.
+    const queueMetric = (metricName: string) =>
+      new cloudwatch.Metric({
+        namespace: queueMetricNamespace,
+        metricName,
+        dimensionsMap: { Queue: "all" },
+        period: fiveMinutes,
+        statistic: "Maximum",
+      });
+    alarm(
+      "QueueStuck",
+      "A job has waited over 15 minutes to start, for 10 minutes: documents or agent runs are not being processed.",
+      queueMetric("OldestJobAgeSeconds"),
+      15 * 60,
+      GT,
+      { periods: 2 },
+    );
+
     // ---- The data is about to become the problem ----
     alarm(
       "DatabaseCpu",
@@ -183,6 +204,10 @@ export class Monitoring extends Construct {
         [database.metricCPUUtilization()],
         [database.metric("DatabaseConnections", { statistic: "Maximum" })],
       ),
+    );
+    dashboard.addWidgets(
+      graph("Queue: jobs waiting, oldest wait (s)", [queueMetric("JobsWaiting")], [queueMetric("OldestJobAgeSeconds")]),
+      graph("Worker tasks", [worker.metricCpuUtilization({ statistic: "SampleCount", period: Duration.minutes(1), label: "Running tasks" })]),
     );
   }
 }

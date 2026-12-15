@@ -16,6 +16,8 @@ export interface DocumentQueue {
 export interface QueueHandle {
   name: string;
   counts(): Promise<Record<string, number>>;
+  /** When the job that has waited longest was added (ms since epoch), or null if none waits. */
+  oldestWaitingAt(): Promise<number | null>;
   close(): Promise<void>;
 }
 
@@ -47,6 +49,8 @@ export function createDocumentQueue(cfg: Config["redis"], name = DOCUMENT_QUEUE)
     },
     name,
     counts: () => queue.getJobCounts("waiting", "active", "delayed", "failed"),
+    // Oldest first, one job. Its timestamp is when it was added.
+    oldestWaitingAt: async () => (await queue.getJobs(["waiting"], 0, 0, true))[0]?.timestamp ?? null,
     close: () => queue.close(),
   } satisfies DocumentQueue & QueueHandle;
 }

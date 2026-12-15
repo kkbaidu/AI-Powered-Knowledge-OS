@@ -2,6 +2,8 @@ import { CfnOutput, Duration, Stack, type StackProps } from "aws-cdk-lib";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
+import * as appscaling from "aws-cdk-lib/aws-applicationautoscaling";
+import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as ecs from "aws-cdk-lib/aws-ecs";
 import * as elbv2 from "aws-cdk-lib/aws-elasticloadbalancingv2";
 import * as iam from "aws-cdk-lib/aws-iam";
@@ -13,6 +15,9 @@ import type { Construct } from "constructs";
 import type { DataStack } from "./data-stack.js";
 import { Monitoring } from "./monitoring.js";
 import { RUN_RELEASE_TASK } from "./release-task.js";
+
+/** Where the worker publishes its queue backlog (apps/api/src/infra/queueMetrics.ts). */
+export const QUEUE_METRIC_NAMESPACE = "Atlas";
 
 export interface AppStackProps extends StackProps {
   data: DataStack;
@@ -110,6 +115,17 @@ export class AppStack extends Stack {
     const workerTaskDef = apiTask("Worker", 512, 1024, ["node", "--import", "./dist/telemetry/instrumentation.js", "dist/worker.js"]);
     const releaseTaskDef = apiTask("Release", 256, 512, ["node", "dist/release.js"]);
 
+    // The worker publishes its queue backlog, which its scaling reads (ADR-031). Only into
+    // the Atlas namespace: PutMetricData has no resource to scope it to, only this condition.
+    workerTaskDef.defaultContainer!.addEnvironment("CLOUDWATCH_METRICS", "true");
+    workerTaskDef.taskRole.addToPrincipalPolicy(
+      new iam.PolicyStatement({
+        actions: ["cloudwatch:PutMetricData"],
+        resources: ["*"],
+        conditions: { StringEquals: { "cloudwatch:namespace": QUEUE_METRIC_NAMESPACE } },
+      }),
+    );
+
     const webTaskDef = new ecs.FargateTaskDefinition(this, "WebTask", {
       cpu: 256,
       memoryLimitMiB: 512,
@@ -178,7 +194,7 @@ export class AppStack extends Stack {
     const web = service("WebService", webTaskDef, { scaled: true });
     // Spot: about 70% cheaper. An interruption gives two minutes' notice (SIGTERM); a job
     // in progress is retried, and the database counts its attempts (ADR-011).
-    const worker = service("WorkerService", workerTaskDef, { spot: true });
+    const worker = service("WorkerService", workerTaskDef, { spot: true, scaled: true });
 
     const apiTargets = listener.addTargets("Api", {
       priority: 10,
@@ -205,7 +221,7 @@ export class AppStack extends Stack {
     // Out fast (a minute), in slowly (five): adding a task costs cents, while removing one
     // too early under a burst means errors. The ceilings cap the bill as much as the load.
     // The worker is not scaled on CPU: it mostly waits on Gemini, so its CPU says little
-    // about the queue behind it (ADR-030).
+    // about the queue behind it (ADR-030). It is scaled on the backlog instead, below.
     for (const [svc, max, target] of [
       [api, 4, 60],
       [web, 2, 70],
@@ -218,6 +234,29 @@ export class AppStack extends Stack {
           scaleInCooldown: Duration.minutes(5),
         });
     }
+
+    // The worker: an exact number of tasks for each band of waiting jobs, across both queues.
+    // Each task works on two documents and one agent run at a time. Scale-in only removes
+    // idle tasks: a task with a job running is protected (ADR-031).
+    const backlog = new cloudwatch.Metric({
+      namespace: QUEUE_METRIC_NAMESPACE,
+      metricName: "JobsWaiting",
+      dimensionsMap: { Queue: "all" },
+      period: Duration.minutes(1),
+      statistic: "Maximum", // every task publishes the same number
+    });
+    worker.autoScaleTaskCount({ minCapacity: 1, maxCapacity: 3 }).scaleOnMetric("Backlog", {
+      metric: backlog,
+      adjustmentType: appscaling.AdjustmentType.EXACT_CAPACITY,
+      scalingSteps: [
+        { upper: 5, change: 1 },
+        { lower: 5, change: 2 },
+        { lower: 20, change: 3 },
+      ],
+      evaluationPeriods: 2, // two minutes in a row, so one burst does not flap it
+      cooldown: Duration.minutes(2),
+      metricAggregationType: appscaling.MetricAggregationType.MAXIMUM,
+    });
 
     // ---- CloudFront: HTTPS on its own domain, no certificate or domain to buy ----
     const origin = new origins.HttpOrigin(alb.loadBalancerDnsName, {
@@ -294,6 +333,7 @@ export class AppStack extends Stack {
       worker,
       database: data.database,
       cache: data.cache,
+      queueMetricNamespace: QUEUE_METRIC_NAMESPACE,
     });
 
     new CfnOutput(this, "Url", { value: `https://${distribution.distributionDomainName}` });

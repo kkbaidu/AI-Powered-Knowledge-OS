@@ -37,6 +37,8 @@ export function createAgentQueue(cfg: Config["redis"], name = AGENT_QUEUE) {
     },
     name,
     counts: () => queue.getJobCounts("waiting", "active", "delayed", "failed"),
+    // Oldest first, one job. Its timestamp is when it was added.
+    oldestWaitingAt: async () => (await queue.getJobs(["waiting"], 0, 0, true))[0]?.timestamp ?? null,
     close: () => queue.close(),
   } satisfies AgentQueue & QueueHandle;
 }
