@@ -69,6 +69,14 @@ describe("the CloudFormation execution policy", () => {
     }
   });
 
+  it("lets CloudFormation read the Atlas stacks, to resolve the app's imports from the data stack", () => {
+    // The first deploy under this policy failed without it: CloudFormation itself calls
+    // DescribeStacks on AtlasData for every Fn::ImportValue (ADR-032).
+    const read = statements.find((s) => s.Sid === "ResolveImportsBetweenAtlasStacks")!;
+    expect(read.Action).toBe("cloudformation:DescribeStacks");
+    expect(read.Resource).toBe("arn:aws:cloudformation:${REGION}:${ACCOUNT}:stack/Atlas*/*");
+  });
+
   it("refuses every other region, except the global services", () => {
     const deny = statements.find((s) => s.Sid === "OnlyThisRegion")!;
     expect(deny.Effect).toBe("Deny");

@@ -47,6 +47,11 @@ The order matters: the boundary has to be on the execution role before any role 
 - **The script built the app.** Run from `infra/`, `cdk bootstrap` first synthesizes the app, which refuses to build without an image tag. The script now runs the CLI from an empty folder.
 - **The example boundary couldn't be created.** With `--example-permissions-boundary`, CLI 2.1150 looks for `cdk-hnb659fds-permissions-boundary` and is meant to create it when it's missing. But IAM's SDK reports `NoSuchEntityException`, while the CLI only checks for `NoSuchEntity`, so it gives up with "not found". That name also differs from the template's own `…-<account>-<region>`, which this ADR first expected. The fix is our own boundary file, passed with `--custom-permissions-boundary`.
 - Neither failure changed the bootstrap stack. Each stopped before CloudFormation was called.
+- **The first deploy under the policy failed, and couldn't roll back.**
+  - CloudFormation calls `cloudformation:DescribeStacks` on `AtlasData` itself, to resolve every `Fn::ImportValue` in `AtlasApp`. The policy simulator was only asked about resource APIs, so it never checked that call. The policy now allows `DescribeStacks` on `stack/Atlas*/*`, plus `ListExports`, which IAM can't scope to a resource.
+  - The rollback then had to remove the boundary that the update had just added to 9 roles. That's exactly what the boundary forbids, so `AtlasApp` stopped in `UPDATE_ROLLBACK_FAILED`. The running services were never touched: their task definitions hadn't changed, and health stayed at 200.
+  - Recovery without administrator access: `continue-update-rollback` skipping those 9 roles. They keep the boundary, which is the state the next deploy wants anyway. Then apply the policy and deploy again.
+  - Lesson: the deploy that first adds a boundary can't roll back under that boundary. Every later deploy can, because the boundary is then already in the template on both sides.
 
 ## Known limitations
 - Within the allowed services the execution role is still broad. For example, `rds:*` includes deleting the database. Deletion protection, retained resources and termination protection on `AtlasData` are what stop that.
