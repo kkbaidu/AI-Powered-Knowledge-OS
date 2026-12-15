@@ -1,0 +1,40 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CeilingIsEverythingElse",
+      "Effect": "Allow",
+      "Action": "*",
+      "Resource": "*"
+    },
+    {
+      "Sid": "NewRolesAndUsersMustCarryThisBoundary",
+      "Effect": "Deny",
+      "Action": ["iam:CreateRole", "iam:PutRolePermissionsBoundary", "iam:CreateUser", "iam:PutUserPermissionsBoundary"],
+      "Resource": "*",
+      "Condition": {
+        "StringNotEquals": { "iam:PermissionsBoundary": "arn:aws:iam::${ACCOUNT}:policy/atlas-permissions-boundary" }
+      }
+    },
+    {
+      "Sid": "NoRemovingTheBoundary",
+      "Effect": "Deny",
+      "Action": ["iam:DeleteRolePermissionsBoundary", "iam:DeleteUserPermissionsBoundary"],
+      "Resource": "*"
+    },
+    {
+      "Sid": "NoEditingThisOrTheDeployPolicy",
+      "Effect": "Deny",
+      "Action": [
+        "iam:CreatePolicyVersion",
+        "iam:DeletePolicy",
+        "iam:DeletePolicyVersion",
+        "iam:SetDefaultPolicyVersion"
+      ],
+      "Resource": [
+        "arn:aws:iam::${ACCOUNT}:policy/atlas-permissions-boundary",
+        "arn:aws:iam::${ACCOUNT}:policy/atlas-cfn-execution"
+      ]
+    }
+  ]
+}

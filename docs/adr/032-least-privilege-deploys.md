@@ -15,18 +15,22 @@ ADR-029 left two loose ends.
   - **One region:** a deny on every other region, except the global services (IAM, CloudFront, STS).
   - **KMS:** only through RDS, Secrets Manager and ElastiCache, for their AWS-managed keys.
   - **IAM:** only on roles named `Atlas*` or `atlas-*`, and on GitHub's OIDC provider. Anything that grants permissions (creating a role, putting a policy on it, setting its boundary) also requires the role to carry the boundary below. A managed policy can only be attached if it's one of the two Lambda logging policies. No managed policy can be created or edited at all.
-- **CDK's permissions boundary.** Bootstrap with `--example-permissions-boundary` creates `cdk-hnb659fds-permissions-boundary-<account>-<region>` and puts it on the execution role. It denies creating or changing any role or user that doesn't carry the same boundary, editing the boundary itself, and removing it from anything. `cdk.json` sets `@aws-cdk/core:permissionsBoundary`, so every role in the three stacks carries it, including the roles CDK's custom resource providers create.
+- **A permissions boundary, `atlas-permissions-boundary`** (`infra/policies/permissions-boundary.json`). Bootstrap with `--custom-permissions-boundary` puts it on the execution role.
+  - It denies creating or changing any role or user that doesn't carry the same boundary.
+  - It denies removing a boundary from anything.
+  - It denies editing itself or the execution policy.
+  - `cdk.json` sets `@aws-cdk/core:permissionsBoundary`, so every role in the three stacks carries it, including the roles CDK's custom resource providers create.
 - **`deploy/set-execution-policy.sh`**, run once by an administrator:
-  - checks the policy with IAM Access Analyzer and refuses to apply it if there are findings;
-  - creates the policy, or adds a new version, keeping within IAM's five-version limit;
-  - re-bootstraps CDK with the policy and the boundary.
+  - checks both policies with IAM Access Analyzer. Any finding stops the execution policy. Only errors stop the boundary, whose `Allow *` is a ceiling, not a grant.
+  - creates each policy, or adds a new version, keeping within IAM's five-version limit. The boundary goes first.
+  - re-bootstraps CDK with both, from an empty folder so the CLI doesn't build the app.
 - **A read-only smoke test in production.** `deploy/smoke.sh <url> --read-only` checks the web page, readiness, and a login as an unknown account, which must return 401. That request goes through validation, the rate limiter (Valkey) and a user lookup (Postgres), and writes nothing. The Deploy to AWS workflow uses this mode. CI's throwaway Compose stack still runs the full register-and-login check.
 
 ## Decisions
 | Decision | Chosen | Instead of | Why |
 |---|---|---|---|
 | How narrow | Each service named, IAM narrowed by role name and boundary | Action-level least privilege generated from CloudTrail (IAM Access Analyzer policy generation) | Action-level generation needs a CloudTrail trail and a history of every kind of change, including create and delete, which a young stack hasn't had. Service-level scoping removes most of the blast radius now. IAM is the one service where an extra action means escalation, and it's narrowed to the action. |
-| Escalation guard | CDK's permissions boundary | Only the execution policy | Without a boundary, a deploy could create an Atlas-named role with any policy, then assume it. The boundary makes "create a role with more power than the deployer's" impossible, whatever the policy allows. |
+| Escalation guard | Our own permissions boundary | Only the execution policy, or CDK's example boundary | Without a boundary, a deploy could create an Atlas-named role with any policy, then assume it. The boundary makes "create a role with more power than the deployer's" impossible, whatever the policy allows. CDK's example boundary would do the same, but in CLI 2.1150 it can't be created (see below), and its name differs between the CLI and the template. Owning the file keeps the name, the content and the review in the repo. |
 | Where the execution policy lives | A JSON file applied by an administrator's script | A resource in a CDK stack | A policy that a deploy can edit lets a deploy grant itself anything. Keeping it out of every stack means only an administrator, outside CI, can widen it. |
 | Region | Explicit deny outside `eu-north-1`, except global services | Allow only | A deny can't be outweighed by a later allow. It also stops a mistaken `env` from building a copy of the stack in another region. |
 | Checking it | Access Analyzer validation, template tests, and the IAM policy simulator on the expected allow and deny cases | Find out on the next deploy | A missing permission in production fails a deploy halfway. The simulator answers "would this call be allowed?" without making it. |
@@ -35,9 +39,14 @@ ADR-029 left two loose ends.
 ## Rollout
 The order matters: the boundary has to be on the execution role before any role can carry it.
 1. Merge, so the code and `main` agree.
-2. `AWS_PROFILE=atlas deploy/set-execution-policy.sh`: creates the policy and re-bootstraps.
+2. `AWS_PROFILE=atlas deploy/set-execution-policy.sh`: creates both policies and re-bootstraps.
 3. Run **Deploy to AWS** with the current tag. The only change is the boundary added to each of the 12 existing roles. This deploy is also the first real test of the policy.
 4. If a deploy fails for lack of a permission, CloudFormation rolls back with the same role. If even the rollback fails, re-bootstrap with `AdministratorAccess` (the command is in the script's header), finish the rollback, add the missing permission to the JSON, and run the script again.
+
+## What went wrong on the first rollout
+- **The script built the app.** Run from `infra/`, `cdk bootstrap` first synthesizes the app, which refuses to build without an image tag. The script now runs the CLI from an empty folder.
+- **The example boundary couldn't be created.** With `--example-permissions-boundary`, CLI 2.1150 looks for `cdk-hnb659fds-permissions-boundary` and is meant to create it when it's missing. But IAM's SDK reports `NoSuchEntityException`, while the CLI only checks for `NoSuchEntity`, so it gives up with "not found". That name also differs from the template's own `…-<account>-<region>`, which this ADR first expected. The fix is our own boundary file, passed with `--custom-permissions-boundary`.
+- Neither failure changed the bootstrap stack. Each stopped before CloudFormation was called.
 
 ## Known limitations
 - Within the allowed services the execution role is still broad. For example, `rds:*` includes deleting the database. Deletion protection, retained resources and termination protection on `AtlasData` are what stop that.
