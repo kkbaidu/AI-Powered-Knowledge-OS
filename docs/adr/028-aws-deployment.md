@@ -119,7 +119,7 @@ needs three deliberate steps:
 ## Known limitations
 - One task per service in one zone's worth of capacity, and a single-AZ database: no high availability.
 - No autoscaling, alarms or WAF yet.
-- No CI deploy: deploys run from a laptop with the `atlas` profile. The next step is a GitHub OIDC role.
+- Deploys from CI arrived later, in ADR-029 (GitHub OIDC). The steps above still work from a laptop.
 - Database password rotation is not set up.
 - The images are amd64 only; Graviton would be about 20% cheaper.
 - Observability export (OTLP) is not wired to a backend on AWS.
