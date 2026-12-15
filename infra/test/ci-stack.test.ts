@@ -8,6 +8,7 @@ const ci = Template.fromStack(
   new CiStack(app, "Ci", {
     env: { account: "123456789012", region: "eu-north-1" },
     githubRepository: "example/atlas",
+    githubSubjectPrefix: "repo:example@111/atlas@222",
     githubEnvironment: "production",
   }),
 );
@@ -28,7 +29,7 @@ describe("CI deploy role", () => {
     expect(statement.Condition).toEqual({
       StringEquals: {
         "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-        "token.actions.githubusercontent.com:sub": "repo:example/atlas:environment:production",
+        "token.actions.githubusercontent.com:sub": "repo:example@111/atlas@222:environment:production",
       },
     });
     expect(role!.Properties.MaxSessionDuration).toBe(3600);
