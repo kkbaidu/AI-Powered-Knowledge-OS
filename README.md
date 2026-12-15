@@ -70,6 +70,11 @@ Deploys run from GitHub Actions: **Deploy to AWS → Run workflow** with an imag
 holds no AWS key. It gets an hour's credentials through OIDC, verifies the images' signatures,
 deploys and smoke-tests (ADR-029).
 
+Nine CloudWatch alarms email the `atlas-alarms` topic when users would notice something: 5xx
+errors, slow responses, no healthy task, a missing worker, or Postgres or Valkey running out
+of room. A dashboard called `Atlas` shows the rest. The API and web scale on CPU between one
+task and a small ceiling (ADR-030, which also has the one-time email subscription).
+
 Two helpers for a deployed stack, both of which read secrets without echo:
 `deploy/set-gemini-key.sh` checks the Gemini key with Google, stores it, and restarts the API and
 worker. `deploy/create-account.sh` creates the first account and organization.
@@ -156,6 +161,7 @@ Decisions and the reasoning behind them:
 - [ADR-027 Workspace settings](docs/adr/027-workspace-settings.md)
 - [ADR-028 Deploying to AWS](docs/adr/028-aws-deployment.md)
 - [ADR-029 Deploying from GitHub Actions with OIDC](docs/adr/029-ci-deploy-oidc.md)
+- [ADR-030 Alarms, a dashboard and autoscaling](docs/adr/030-alarms-and-autoscaling.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

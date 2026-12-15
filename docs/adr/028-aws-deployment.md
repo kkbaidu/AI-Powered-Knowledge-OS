@@ -118,7 +118,7 @@ needs three deliberate steps:
 
 ## Known limitations
 - One task per service in one zone's worth of capacity, and a single-AZ database: no high availability.
-- No autoscaling, alarms or WAF yet.
+- No WAF yet. Alarms and autoscaling arrived later, in ADR-030.
 - Deploys from CI arrived later, in ADR-029 (GitHub OIDC). The steps above still work from a laptop.
 - Database password rotation is not set up.
 - The images are amd64 only; Graviton would be about 20% cheaper.
