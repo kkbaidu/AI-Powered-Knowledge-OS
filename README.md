@@ -66,6 +66,10 @@ pnpm --filter @atlas/infra test                                       # template
 AWS_PROFILE=atlas pnpm --filter @atlas/infra cdk diff -c imageTag=sha-<commit>
 ```
 
+Two helpers for a deployed stack, both of which read secrets without echo:
+`deploy/set-gemini-key.sh` checks the Gemini key with Google, stores it, and restarts the API and
+worker. `deploy/create-account.sh` creates the first account and organization.
+
 ## Scripts (run from the repo root with `pnpm --filter @atlas/api <script>`)
 
 | Script | What it does |
