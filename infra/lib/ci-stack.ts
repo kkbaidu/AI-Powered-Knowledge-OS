@@ -5,6 +5,14 @@ import type { Construct } from "constructs";
 export interface CiStackProps extends StackProps {
   /** owner/name of the one repository allowed to deploy. */
   githubRepository: string;
+  /**
+   * How GitHub names this repository in a token's subject: `sub_claim_prefix` from
+   * `gh api repos/<owner>/<repo>/actions/oidc/customization/sub`. With immutable subjects,
+   * GitHub's default for new repositories, it carries the owner's and the repository's
+   * numeric ids, `repo:owner@123/name@456`, so a deleted repository re-created under the
+   * same name does not inherit the trust (ADR-029).
+   */
+  githubSubjectPrefix: string;
   /** The GitHub environment a deploy job must run in (ADR-029). */
   githubEnvironment: string;
 }
@@ -32,7 +40,7 @@ export class CiStack extends Stack {
       assumedBy: new iam.WebIdentityPrincipal(github.oidcProviderArn, {
         StringEquals: {
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-          "token.actions.githubusercontent.com:sub": `repo:${props.githubRepository}:environment:${props.githubEnvironment}`,
+          "token.actions.githubusercontent.com:sub": `${props.githubSubjectPrefix}:environment:${props.githubEnvironment}`,
         },
       }),
     });
