@@ -68,7 +68,9 @@ AWS_PROFILE=atlas pnpm --filter @atlas/infra cdk diff -c imageTag=sha-<commit>
 
 Deploys run from GitHub Actions: **Deploy to AWS → Run workflow** with an image tag. The job
 holds no AWS key. It gets an hour's credentials through OIDC, verifies the images' signatures,
-deploys and smoke-tests (ADR-029).
+deploys and smoke-tests (ADR-029). CloudFormation deploys with a scoped policy inside a
+permissions boundary, not as an administrator, and the production smoke test writes nothing
+(ADR-032; an administrator applies the policy with `deploy/set-execution-policy.sh`).
 
 Ten CloudWatch alarms email the `atlas-alarms` topic when users would notice something: 5xx
 errors, slow responses, no healthy task, a missing worker, a stuck queue, or Postgres or Valkey running out
@@ -165,6 +167,7 @@ Decisions and the reasoning behind them:
 - [ADR-029 Deploying from GitHub Actions with OIDC](docs/adr/029-ci-deploy-oidc.md)
 - [ADR-030 Alarms, a dashboard and autoscaling](docs/adr/030-alarms-and-autoscaling.md)
 - [ADR-031 Scaling the worker on its queue](docs/adr/031-worker-queue-scaling.md)
+- [ADR-032 Least-privilege deploys](docs/adr/032-least-privilege-deploys.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

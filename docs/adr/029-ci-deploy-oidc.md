@@ -37,7 +37,7 @@ cdk-hnb659fds-deploy-role ──▶ CloudFormation (execution role) ──▶ At
 | OIDC instead of an access key secret | Nothing long-lived exists to leak. Each run gets credentials that expire within an hour, and CloudTrail shows which run used them | A one-time setup: the provider and the role |
 | Trust bound to the exact subject `repo:<owner>@<owner id>/<repo>@<repo id>:environment:production`, with `StringEquals` | A fork, a pull request, or a workflow on another branch that does not use the environment gets a different subject and is refused. A wildcard (`repo:x/*`) is the classic mistake that lets any branch deploy. The numeric ids come from GitHub's immutable subjects: a repository deleted and re-created under the same name gets new ids, so it does not inherit the trust | Renaming the environment means updating the stack |
 | The environment's rules guard the trust | The subject proves only that the job ran in `production`. The environment's settings (deploy only from `main`, optionally a required reviewer) decide who can get there | Set in GitHub's settings, not in code: they must be checked by hand |
-| The role may only become CDK's bootstrap roles | What a deploy can change is decided in one place, CloudFormation's execution role, exactly as from a laptop. Stealing this role's credentials gains nothing beyond what a deploy could do | The execution role is still AdministratorAccess (the bootstrap default). Narrow it with `--cloudformation-execution-policies` later |
+| The role may only become CDK's bootstrap roles | What a deploy can change is decided in one place, CloudFormation's execution role, exactly as from a laptop. Stealing this role's credentials gains nothing beyond what a deploy could do | ADR-032 replaces the bootstrap default (AdministratorAccess) with a scoped policy and a permissions boundary |
 | Provenance check before deploying | Only images that this repository's publish workflow built, scanned and signed reach AWS. An image pushed to the registry any other way, even under a valid tag, fails here | A few seconds per run |
 | Manual trigger, image tag as the input | Deploying costs money and changes a live system, so a person chooses when. The tag is the one immutable name for what runs | No continuous deployment. Trigger it after publish once there are real users and alarms |
 | `cdk diff` in the run summary | The record of what each deploy changed lives next to who ran it | The summary is not an approval gate; a required reviewer on the environment is |
@@ -69,8 +69,7 @@ from `gh api repos/<owner>/<repo>/actions/oidc/customization/sub`, is now what t
 given. The ids are not secrets: they appear in every public API response about the repository.
 
 ## Known limitations
-- The CloudFormation execution role is still the bootstrap default, AdministratorAccess.
-- Every deploy's smoke test registers a `smoke-…@example.com` account in the production database.
+- The CloudFormation execution role was the bootstrap default, AdministratorAccess, and every deploy's smoke test registered a `smoke-…@example.com` account in production. ADR-032 fixes both.
 - The account id appears in the role's ARN, which is stored as a GitHub variable. That is fine, since an account id is not a secret, but it is visible to anyone with access to the repository's settings.
 - No automatic rollback to a previous tag. To go back, run the workflow again with the older tag. The database migrations must stay backward-compatible for that to be safe (ADR-011).
 
