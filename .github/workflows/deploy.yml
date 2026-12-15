@@ -92,4 +92,5 @@ jobs:
           echo "url=$(jq -r '.AtlasApp.Url' outputs.json)" >> "$GITHUB_OUTPUT"
 
       - name: Smoke test
-        run: deploy/smoke.sh "${{ steps.deploy.outputs.url }}"
+        # Read-only: production keeps no trace of the check (ADR-032).
+        run: deploy/smoke.sh "${{ steps.deploy.outputs.url }}" --read-only
