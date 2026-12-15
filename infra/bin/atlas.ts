@@ -34,6 +34,8 @@ new CiStack(app, "AtlasCi", {
   env,
   description: "Atlas: GitHub Actions deploy role (OIDC)",
   githubRepository: "kkbaidu/AI-Powered-Knowledge-OS",
+  // Immutable subject: the owner's and the repository's ids, which survive renames.
+  githubSubjectPrefix: "repo:kkbaidu@102754766/AI-Powered-Knowledge-OS@1408731976",
   githubEnvironment: "production",
 });
 

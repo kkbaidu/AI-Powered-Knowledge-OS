@@ -35,7 +35,7 @@ cdk-hnb659fds-deploy-role ──▶ CloudFormation (execution role) ──▶ At
 | Decision | Why | Cost / when to change |
 |---|---|---|
 | OIDC instead of an access key secret | Nothing long-lived exists to leak. Each run gets credentials that expire within an hour, and CloudTrail shows which run used them | A one-time setup: the provider and the role |
-| Trust bound to `repo:<owner>/<repo>:environment:production`, with `StringEquals` | A fork, a pull request, or a workflow on another branch that does not use the environment gets a different subject and is refused. A wildcard (`repo:x/*`) is the classic mistake that lets any branch deploy | Renaming the repository or the environment means updating the stack |
+| Trust bound to the exact subject `repo:<owner>@<owner id>/<repo>@<repo id>:environment:production`, with `StringEquals` | A fork, a pull request, or a workflow on another branch that does not use the environment gets a different subject and is refused. A wildcard (`repo:x/*`) is the classic mistake that lets any branch deploy. The numeric ids come from GitHub's immutable subjects: a repository deleted and re-created under the same name gets new ids, so it does not inherit the trust | Renaming the environment means updating the stack |
 | The environment's rules guard the trust | The subject proves only that the job ran in `production`. The environment's settings (deploy only from `main`, optionally a required reviewer) decide who can get there | Set in GitHub's settings, not in code: they must be checked by hand |
 | The role may only become CDK's bootstrap roles | What a deploy can change is decided in one place, CloudFormation's execution role, exactly as from a laptop. Stealing this role's credentials gains nothing beyond what a deploy could do | The execution role is still AdministratorAccess (the bootstrap default). Narrow it with `--cloudformation-execution-policies` later |
 | Provenance check before deploying | Only images that this repository's publish workflow built, scanned and signed reach AWS. An image pushed to the registry any other way, even under a valid tag, fails here | A few seconds per run |
@@ -45,14 +45,28 @@ cdk-hnb659fds-deploy-role ──▶ CloudFormation (execution role) ──▶ At
 | The AtlasCi stack is deployed by hand | The role cannot create itself (a chicken-and-egg problem). It has no dependency on the other stacks | One manual `cdk deploy AtlasCi` per account |
 
 ## Setting it up (once)
-1. Deploy the role, then note the `DeployRoleArn` output. This is free: an IAM provider and a role.
+1. Look up how GitHub names the repository in its tokens, and put that `sub_claim_prefix` in
+   `githubSubjectPrefix` in `infra/bin/atlas.ts`:
+   `gh api repos/<owner>/<repo>/actions/oidc/customization/sub`
+   With immutable subjects it reads `repo:owner@<id>/repo@<id>`; otherwise `repo:owner/repo`.
+2. Deploy the role, then note the `DeployRoleArn` output. This is free: an IAM provider and a role.
    `AWS_PROFILE=atlas pnpm --filter @atlas/infra cdk deploy AtlasCi -c imageTag=sha-<any>`
-2. In GitHub, go to Settings → Environments → New environment `production`. Set the deployment
+3. In GitHub, go to Settings → Environments → New environment `production`. Set the deployment
    branches to `main` only. Optionally add yourself as a required reviewer.
-3. In the same environment, add a variable `AWS_DEPLOY_ROLE_ARN` holding the role's ARN. It is
+4. In the same environment, add a variable `AWS_DEPLOY_ROLE_ARN` holding the role's ARN. It is
    a variable, not a secret: an ARN grants nothing on its own.
-4. Deploy: Actions → Deploy to AWS → Run workflow (branch `main`), with `image_tag` set to
+5. Deploy: Actions → Deploy to AWS → Run workflow (branch `main`), with `image_tag` set to
    `sha-<commit>` from the Publish images run.
+
+## What went wrong the first time
+The first run failed at "AWS credentials (OIDC)": `Not authorized to perform
+sts:AssumeRoleWithWebIdentity`, twelve times. The role trusted
+`repo:kkbaidu/AI-Powered-Knowledge-OS:environment:production`, but this repository uses
+GitHub's immutable subjects, so the token said
+`repo:kkbaidu@102754766/AI-Powered-Knowledge-OS@1408731976:environment:production`. STS was
+right to refuse: `StringEquals` compares the whole string. The repository's subject format,
+from `gh api repos/<owner>/<repo>/actions/oidc/customization/sub`, is now what the stack is
+given. The ids are not secrets: they appear in every public API response about the repository.
 
 ## Known limitations
 - The CloudFormation execution role is still the bootstrap default, AdministratorAccess.
