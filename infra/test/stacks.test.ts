@@ -116,3 +116,56 @@ describe("app stack", () => {
     web.resourceCountIs("Custom::Trigger", 1);
   });
 });
+
+describe("monitoring", () => {
+  const alarms = Object.values(web.findResources("AWS::CloudWatch::Alarm")).map((a) => a.Properties);
+  const byName = (name: string) => alarms.find((a) => a.AlarmName === name)!;
+
+  it("sends every alarm, and its recovery, to the one topic", () => {
+    expect(alarms.map((a) => a.AlarmName).sort()).toEqual(
+      [
+        "atlas-api-down",
+        "atlas-api-errors",
+        "atlas-api-slow",
+        "atlas-cache-memory",
+        "atlas-database-cpu",
+        "atlas-database-storage",
+        "atlas-load-balancer-errors",
+        "atlas-web-down",
+        "atlas-worker-down",
+      ].sort(),
+    );
+    const [topicId] = Object.keys(web.findResources("AWS::SNS::Topic", { Properties: { TopicName: "atlas-alarms" } }));
+    for (const a of alarms) {
+      expect(a.AlarmActions).toEqual([{ Ref: topicId }]);
+      expect(a.OKActions).toEqual([{ Ref: topicId }]);
+    }
+  });
+
+  it("keeps the email address out of the template: subscribing is done by hand", () => {
+    web.resourceCountIs("AWS::SNS::Subscription", 0);
+  });
+
+  it("treats silence as an outage where silence means nothing is running", () => {
+    for (const name of ["atlas-api-down", "atlas-web-down", "atlas-worker-down"]) {
+      expect(byName(name).TreatMissingData).toBe("breaching");
+    }
+    // Elsewhere no data means no traffic, which is fine.
+    expect(byName("atlas-api-errors").TreatMissingData).toBe("notBreaching");
+  });
+
+  it("scales the API and web on CPU, within a ceiling, and leaves their count to the scaler", () => {
+    const targets = Object.values(web.findResources("AWS::ApplicationAutoScaling::ScalableTarget")).map((t) => t.Properties);
+    expect(targets.map((t) => [t.MinCapacity, t.MaxCapacity]).sort()).toEqual([
+      [1, 2],
+      [1, 4],
+    ]);
+    web.resourceCountIs("AWS::ApplicationAutoScaling::ScalingPolicy", 2);
+    web.hasResourceProperties("AWS::ApplicationAutoScaling::ScalingPolicy", {
+      TargetTrackingScalingPolicyConfiguration: Match.objectLike({ TargetValue: 60, ScaleInCooldown: 300, ScaleOutCooldown: 60 }),
+    });
+    // A deploy must not reset a scaled service to one task; the worker is not scaled.
+    const services = Object.values(web.findResources("AWS::ECS::Service")).map((s) => s.Properties);
+    expect(services.map((s) => s.DesiredCount).sort()).toEqual([1, undefined, undefined]);
+  });
+});

@@ -11,6 +11,7 @@ import * as secretsmanager from "aws-cdk-lib/aws-secretsmanager";
 import * as triggers from "aws-cdk-lib/triggers";
 import type { Construct } from "constructs";
 import type { DataStack } from "./data-stack.js";
+import { Monitoring } from "./monitoring.js";
 import { RUN_RELEASE_TASK } from "./release-task.js";
 
 export interface AppStackProps extends StackProps {
@@ -157,27 +158,29 @@ export class AppStack extends Stack {
     });
 
     // ---- Services ----
-    const service = (name: string, taskDefinition: ecs.FargateTaskDefinition, spot = false) =>
+    // A scaled service leaves desiredCount out: CloudFormation then keeps whatever count
+    // is running, instead of resetting it to 1 on every deploy and undoing the scaling.
+    const service = (name: string, taskDefinition: ecs.FargateTaskDefinition, opts: { spot?: boolean; scaled?: boolean } = {}) =>
       new ecs.FargateService(this, name, {
         cluster,
         taskDefinition,
-        desiredCount: 1,
+        desiredCount: opts.scaled ? undefined : 1,
         assignPublicIp: true, // to pull images and call Gemini without a NAT gateway
         vpcSubnets: publicSubnets,
         securityGroups: [appSg],
         minHealthyPercent: 100,
         maxHealthyPercent: 200,
         circuitBreaker: { enable: true, rollback: true },
-        capacityProviderStrategies: [{ capacityProvider: spot ? "FARGATE_SPOT" : "FARGATE", weight: 1 }],
+        capacityProviderStrategies: [{ capacityProvider: opts.spot ? "FARGATE_SPOT" : "FARGATE", weight: 1 }],
       });
 
-    const api = service("ApiService", apiTaskDef);
-    const web = service("WebService", webTaskDef);
+    const api = service("ApiService", apiTaskDef, { scaled: true });
+    const web = service("WebService", webTaskDef, { scaled: true });
     // Spot: about 70% cheaper. An interruption gives two minutes' notice (SIGTERM); a job
     // in progress is retried, and the database counts its attempts (ADR-011).
-    const worker = service("WorkerService", workerTaskDef, true);
+    const worker = service("WorkerService", workerTaskDef, { spot: true });
 
-    listener.addTargets("Api", {
+    const apiTargets = listener.addTargets("Api", {
       priority: 10,
       conditions: [fromOurCloudFront, elbv2.ListenerCondition.pathPatterns(["/api/v1/*"])],
       port: 4000,
@@ -188,7 +191,7 @@ export class AppStack extends Stack {
       healthCheck: { path: "/api/v1/health/live", healthyThresholdCount: 2, interval: Duration.seconds(15) },
       deregistrationDelay: Duration.seconds(30),
     });
-    listener.addTargets("Web", {
+    const webTargets = listener.addTargets("Web", {
       priority: 20,
       conditions: [fromOurCloudFront, elbv2.ListenerCondition.pathPatterns(["/*"])],
       port: 3000,
@@ -197,6 +200,24 @@ export class AppStack extends Stack {
       healthCheck: { path: "/", healthyThresholdCount: 2, interval: Duration.seconds(15) },
       deregistrationDelay: Duration.seconds(30),
     });
+
+    // ---- Autoscaling: on CPU, between one task and a small ceiling ----
+    // Out fast (a minute), in slowly (five): adding a task costs cents, while removing one
+    // too early under a burst means errors. The ceilings cap the bill as much as the load.
+    // The worker is not scaled on CPU: it mostly waits on Gemini, so its CPU says little
+    // about the queue behind it (ADR-030).
+    for (const [svc, max, target] of [
+      [api, 4, 60],
+      [web, 2, 70],
+    ] as const) {
+      svc
+        .autoScaleTaskCount({ minCapacity: 1, maxCapacity: max })
+        .scaleOnCpuUtilization("Cpu", {
+          targetUtilizationPercent: target,
+          scaleOutCooldown: Duration.minutes(1),
+          scaleInCooldown: Duration.minutes(5),
+        });
+    }
 
     // ---- CloudFront: HTTPS on its own domain, no certificate or domain to buy ----
     const origin = new origins.HttpOrigin(alb.loadBalancerDnsName, {
@@ -264,8 +285,20 @@ export class AppStack extends Stack {
       }),
     );
 
+    const monitoring = new Monitoring(this, "Monitoring", {
+      loadBalancer: alb,
+      apiTargets,
+      webTargets,
+      api,
+      web,
+      worker,
+      database: data.database,
+      cache: data.cache,
+    });
+
     new CfnOutput(this, "Url", { value: `https://${distribution.distributionDomainName}` });
     new CfnOutput(this, "ClusterName", { value: cluster.clusterName });
     new CfnOutput(this, "WorkerServiceName", { value: worker.serviceName });
+    new CfnOutput(this, "AlarmTopicArn", { value: monitoring.topic.topicArn });
   }
 }
