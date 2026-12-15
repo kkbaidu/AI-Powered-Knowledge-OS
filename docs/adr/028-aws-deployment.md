@@ -1,6 +1,6 @@
 # ADR-028: Deploying to AWS
 
-Status: Accepted (written, not yet deployed) · Date: 2026-12-14
+Status: Accepted, deployed 2026-12-14 · Date: 2026-12-14
 
 ## Context
 The images are published and signed (ADR-026), but they only run on a laptop. A deployment
@@ -80,11 +80,10 @@ Deleting the app stack between demos stops the containers, load balancer and IP 
 ## First deploy
 1. Merge to `main`, so the publish workflow publishes images that include the API changes.
    Note the `sha-<commit>` tag.
-2. Store the Gemini key yourself; Claude never handles it:
-   ```bash
-   read -rs GEMINI_KEY && aws secretsmanager create-secret --name atlas/gemini-api-key \
-     --secret-string "$GEMINI_KEY" --region eu-north-1 --profile atlas; unset GEMINI_KEY
-   ```
+2. Store the Gemini key yourself with `deploy/set-gemini-key.sh`; Claude never handles it.
+   The script reads the key hidden, strips what a paste adds, checks the key with Google, and
+   stores it only if Google accepts it. Run again later, it replaces the key and restarts the
+   API and worker.
 3. Bootstrap CDK once in the account and region. This creates a staging bucket, an ECR
    repository and deploy roles:
    `AWS_PROFILE=atlas pnpm --filter @atlas/infra cdk bootstrap aws://<account>/eu-north-1`
@@ -92,6 +91,24 @@ Deleting the app stack between demos stops the containers, load balancer and IP 
    `AWS_PROFILE=atlas pnpm --filter @atlas/infra cdk diff -c imageTag=sha-<commit>`, then
    `... cdk deploy --all -c imageTag=sha-<commit>`.
 5. Check it: `deploy/smoke.sh <Url output>`.
+6. Create the first account and organization with `deploy/create-account.sh`. The database
+   is new, so local accounts do not exist there, and the web app has no sign-up screen yet.
+   The script finds the URL from the stack, asks for the details (the password hidden),
+   and makes you Owner. Invite everyone else from the app.
+
+### What went wrong the first time (2026-12-14)
+- **The Gemini key was stored broken.** It was stored with `read -rs` and a paste. The terminal's
+  bracketed-paste markers ended up in the secret, so every Gemini call failed in Node's
+  fetch with `invalid x-goog-api-key header`, and the first document failed after three
+  attempts. The first fix was too strict: it kept only `[A-Za-z0-9_-]`, cut a character out of the
+  53-character key (newer AI Studio keys are not the classic 39-character format), and
+  Google answered 400. `set-gemini-key.sh` now strips only whitespace, control characters
+  and paste markers, and checks the key before storing it.
+- **A changed secret needs a restart.** ECS reads secrets when a task starts, so a running
+  task keeps the old value until it is replaced. The script restarts the API and worker
+  itself.
+- **No account on the new database.** Signing in failed with "Invalid email or password"
+  because the AWS database is new. Hence `create-account.sh`.
 
 **Tearing down:** `cdk destroy AtlasApp` removes everything that runs. Removing the data
 needs three deliberate steps:
