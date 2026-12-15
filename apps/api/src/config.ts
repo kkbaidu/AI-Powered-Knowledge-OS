@@ -25,6 +25,12 @@ const envSchema = z.object({
   // by the infrastructure. Without it: MinIO, which needs the MINIO_* settings below.
   S3_BUCKET: z.string().min(3).optional(),
   AWS_REGION: z.string().min(1).optional(),
+  // "true" on AWS, for the worker only: publish the queue backlog to CloudWatch every
+  // minute, which the worker's autoscaling reads (ADR-031). Needs AWS_REGION.
+  CLOUDWATCH_METRICS: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
+  // Set by ECS in every task, never by hand: the agent the worker asks for scale-in
+  // protection while it has a job running (ADR-031). Unset locally.
+  ECS_AGENT_URI: z.url().optional(),
   MINIO_ROOT_USER: z.string().min(1).optional(),
   MINIO_ROOT_PASSWORD: z.string().min(1).optional(),
   MINIO_PORT: z.coerce.number().int().positive().default(9000),
@@ -58,6 +64,9 @@ const envSchema = z.object({
   path: ["REFRESH_TOKEN_TTL_SECONDS"],
   message: "must be longer than ACCESS_TOKEN_TTL_SECONDS",
 }).superRefine((e, ctx) => {
+  if (e.CLOUDWATCH_METRICS && !e.AWS_REGION) {
+    ctx.addIssue({ code: "custom", path: ["AWS_REGION"], message: "is required with CLOUDWATCH_METRICS" });
+  }
   if (e.S3_BUCKET) {
     if (!e.AWS_REGION) ctx.addIssue({ code: "custom", path: ["AWS_REGION"], message: "is required with S3_BUCKET" });
     return;
@@ -122,6 +131,10 @@ export function parseConfig(env: NodeJS.ProcessEnv) {
     ),
 
     gemini: Object.freeze({ apiKey: e.GEMINI_API_KEY }),
+
+    // Where the worker publishes its queue backlog; null: nowhere (local, tests).
+    queueMetrics: e.CLOUDWATCH_METRICS ? Object.freeze({ region: e.AWS_REGION! }) : null,
+    ecsAgentUri: e.ECS_AGENT_URI,
 
     auth: Object.freeze({
       accessTokenSecret: e.JWT_ACCESS_SECRET,

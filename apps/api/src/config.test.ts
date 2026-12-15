@@ -174,6 +174,17 @@ describe("parseConfig: storage", () => {
   });
 });
 
+describe("parseConfig: queue metrics", () => {
+  it("publishes nowhere by default", () => {
+    expect(parseConfig(validEnv).queueMetrics).toBeNull();
+  });
+
+  it("publishes to CloudWatch in the given region when CLOUDWATCH_METRICS is true", () => {
+    expect(parseConfig({ ...validEnv, CLOUDWATCH_METRICS: "true", AWS_REGION: "eu-north-1" }).queueMetrics).toEqual({ region: "eu-north-1" });
+    expect(() => parseConfig({ ...validEnv, CLOUDWATCH_METRICS: "true" })).toThrow(/AWS_REGION/);
+  });
+});
+
 describe("parseConfig: TLS", () => {
   it("is off by default, for local Postgres and Redis", () => {
     const cfg = parseConfig(validEnv);
