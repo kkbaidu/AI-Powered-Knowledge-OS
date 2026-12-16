@@ -101,9 +101,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
+    # Docker Hub images through Google's public mirror of it (ADR-044): GitHub's runners
+    # share addresses, and Docker Hub's anonymous pull limit failed whole runs. Services
+    # start before any step, so the mirror is in each image name.
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: mirror.gcr.io/pgvector/pgvector:pg16
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -116,7 +119,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
       redis:
-        image: redis:7-alpine
+        image: mirror.gcr.io/library/redis:7-alpine
         ports:
           - 6379:6379
         options: >-
@@ -125,7 +128,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
       minio:
-        image: bitnamilegacy/minio:latest
+        image: mirror.gcr.io/bitnamilegacy/minio:latest
         env:
           MINIO_ROOT_USER: test
           MINIO_ROOT_PASSWORD: testtesttest
@@ -170,6 +173,17 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+
+      # Compose and the image builds pull from Docker Hub (Postgres, Redis, MinIO, Caddy,
+      # Node). Point the Docker daemon at Google's mirror of it first (ADR-044); Docker
+      # falls back to Docker Hub itself if the mirror fails.
+      - name: Pull Docker Hub images through a mirror
+        # Merged into the runner's own daemon.json, which holds settings of its own.
+        run: |
+          current=$(sudo cat /etc/docker/daemon.json 2>/dev/null || echo '{}')
+          jq '. + {"registry-mirrors": ["https://mirror.gcr.io"]}' <<<"$current" | sudo tee /etc/docker/daemon.json
+          sudo systemctl restart docker
+          docker info --format '{{.RegistryConfig.Mirrors}}'
 
       # .env.example's development values are enough for a throwaway stack.
       - name: Build and start
