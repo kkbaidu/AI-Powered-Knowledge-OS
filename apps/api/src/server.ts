@@ -10,6 +10,8 @@ import { createGeminiAgent } from "./ai/geminiAgent.js";
 import { createGeminiChat } from "./ai/geminiChat.js";
 import { createDocumentQueue } from "./infra/documentQueue.js";
 import { createGoogleProvider } from "./auth/google.js";
+import { createGoogleDrive } from "./connectors/googleDrive.js";
+import { createSecretBox } from "./infra/secretBox.js";
 import { createS3Storage } from "./infra/storage.js";
 import { shutdownTelemetry } from "./telemetry/index.js";
 import { measuredAgentModel, measuredChatModel, measuredEmbeddings } from "./telemetry/models.js";
@@ -43,6 +45,7 @@ async function main() {
     trustProxyHops: config.trustProxyHops,
     appUrl: config.email.appUrl,
     ...(config.google ? { google: createGoogleProvider(config.google) } : {}),
+    ...(config.drive ? { drive: { google: createGoogleDrive(config.drive), secrets: createSecretBox(config.drive.secretKey) } } : {}),
     isShuttingDown: () => shuttingDown,
   });
   const server = createServer(app);

@@ -9,6 +9,7 @@ import type { EmbeddingProvider } from "../../ai/embeddings.js";
 import type { DocumentQueue } from "../../infra/documentQueue.js";
 import type { RateLimiter } from "../../infra/rateLimiter.js";
 import type { FileStorage } from "../../infra/storage.js";
+import type { DriveDeps } from "./drive.js";
 import {
   findOrganizationById,
   listOrganizationsForUser,
@@ -44,6 +45,8 @@ export interface OrganizationsRouterDeps {
   embedder?: EmbeddingProvider;
   chatModel?: ChatModel;
   agentModel?: AgentModel;
+  // The Google Drive connector, when configured (ADR-043).
+  drive?: DriveDeps["drive"];
 }
 
 export function organizationsRouter(deps: OrganizationsRouterDeps): Router {
@@ -121,7 +124,14 @@ export function organizationsRouter(deps: OrganizationsRouterDeps): Router {
   router.use("/:organizationId/members", requireMembership(db), membersRouter(db));
   router.use("/:organizationId/invitations", requireMembership(db), invitationsRouter(db, appUrl));
   router.use("/:organizationId/audit", requireMembership(db), auditRouter(db));
-  router.use("/:organizationId/workspaces", requireMembership(db), workspacesRouter({ db, storage, documentQueue }));
+  router.use("/:organizationId/workspaces", requireMembership(db), workspacesRouter({
+      db,
+      storage,
+      documentQueue,
+      appUrl,
+      secureCookies: auth.secureCookies,
+      ...(deps.drive ? { drive: deps.drive } : {}),
+    }));
   router.use("/:organizationId/sources", requireMembership(db), sourcesRouter(db));
   router.use("/:organizationId/quality", requireMembership(db), qualityRouter(db));
   router.use(

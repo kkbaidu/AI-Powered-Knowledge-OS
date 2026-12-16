@@ -9,6 +9,7 @@ import {
   uploadDocument,
   type DocumentDeps,
 } from "../../documents/documents.service.js";
+import { isSyncedDocument } from "../../connectors/driveConnections.js";
 import { parseFileName } from "../../documents/fileTypes.js";
 import { BusinessRuleError, ValidationError } from "../../types/errors.js";
 import { getAuth } from "../middleware/requireAuth.js";
@@ -99,6 +100,10 @@ export function documentsRouter(deps: DocumentDeps): Router {
   router.delete("/:documentId", requirePermission("document.delete"), async (req, res) => {
     const id = documentId(req);
     refuseIfArchived(res);
+    // A synced document comes back at the next sync: it is removed in Drive (ADR-043).
+    if (await isSyncedDocument(deps.db, id)) {
+      throw new BusinessRuleError("This document comes from Google Drive. Remove it there, or disconnect the folder.", "DOCUMENT_SYNCED");
+    }
     await deleteDocument(deps, getWorkspace(res).id, id, getAuth(res).userId);
     req.log.info({ documentId: id }, "Document deleted");
     res.status(204).end();

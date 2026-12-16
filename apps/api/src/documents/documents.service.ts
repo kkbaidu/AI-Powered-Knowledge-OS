@@ -54,7 +54,7 @@ export async function uploadDocument(
   workspace: Workspace,
   userId: string,
   file: { name: string; content: Buffer },
-  origin: "upload" | "agent" = "upload",
+  origin: Document["origin"] = "upload",
 ): Promise<Document> {
   const mimeType = detectMimeType(file.name, file.content);
   const id = randomUUID();
