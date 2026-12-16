@@ -5,3 +5,4 @@ export * from "./chat.js";
 export * from "./agents.js";
 export * from "./audit.js";
 export * from "./email.js";
+export * from "./feedback.js";

@@ -204,6 +204,7 @@ Decisions and the reasoning behind them:
 - [ADR-039 Sign in with Google](docs/adr/039-google-sign-in.md)
 - [ADR-040 Opening a source at the passage](docs/adr/040-source-viewer.md)
 - [ADR-041 Grounded answers, or "not found"](docs/adr/041-grounded-answers.md)
+- [ADR-042 Feedback on answers, and a quality page](docs/adr/042-answer-feedback.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions
