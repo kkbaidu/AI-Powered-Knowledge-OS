@@ -206,6 +206,7 @@ Decisions and the reasoning behind them:
 - [ADR-041 Grounded answers, or "not found"](docs/adr/041-grounded-answers.md)
 - [ADR-042 Feedback on answers, and a quality page](docs/adr/042-answer-feedback.md)
 - [ADR-043 Google Drive folders, synced into a workspace](docs/adr/043-google-drive.md)
+- [ADR-044 CI pulls Docker Hub images through Google's mirror](docs/adr/044-docker-hub-mirror.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions
