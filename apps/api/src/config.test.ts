@@ -179,6 +179,17 @@ describe("parseConfig: queue metrics", () => {
     expect(parseConfig(validEnv).queueMetrics).toBeNull();
   });
 
+  it("has no restore check unless both of its settings are given", () => {
+    expect(parseConfig(validEnv).restoreCheck).toBeNull();
+    expect(
+      parseConfig({ ...validEnv, RESTORE_SOURCE_HOST: "db.internal", RESTORE_POINT: "2026-12-16T09:00:00Z" }).restoreCheck,
+    ).toEqual({ sourceHost: "db.internal", point: new Date("2026-12-16T09:00:00Z") });
+    expect(() => parseConfig({ ...validEnv, RESTORE_SOURCE_HOST: "db.internal" })).toThrow(/RESTORE_POINT/);
+    expect(() => parseConfig({ ...validEnv, RESTORE_SOURCE_HOST: "db.internal", RESTORE_POINT: "yesterday" })).toThrow(
+      /RESTORE_POINT/,
+    );
+  });
+
   it("publishes to CloudWatch in the given region when CLOUDWATCH_METRICS is true", () => {
     expect(parseConfig({ ...validEnv, CLOUDWATCH_METRICS: "true", AWS_REGION: "eu-north-1" }).queueMetrics).toEqual({ region: "eu-north-1" });
     expect(() => parseConfig({ ...validEnv, CLOUDWATCH_METRICS: "true" })).toThrow(/AWS_REGION/);

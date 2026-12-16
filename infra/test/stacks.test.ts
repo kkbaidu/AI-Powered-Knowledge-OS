@@ -53,6 +53,21 @@ describe("data stack", () => {
     data.hasResource("AWS::S3::Bucket", { DeletionPolicy: "Retain" });
   });
 
+  it("keeps a week of point-in-time recovery, even after the database is deleted", () => {
+    data.hasResourceProperties("AWS::RDS::DBInstance", { BackupRetentionPeriod: 7, DeleteAutomatedBackups: false });
+  });
+
+  it("keeps deleted and overwritten documents for 30 days", () => {
+    data.hasResourceProperties("AWS::S3::Bucket", {
+      VersioningConfiguration: { Status: "Enabled" },
+      LifecycleConfiguration: {
+        Rules: Match.arrayWith([
+          Match.objectLike({ NoncurrentVersionExpiration: { NoncurrentDays: 30 }, ExpiredObjectDeleteMarker: true }),
+        ]),
+      },
+    });
+  });
+
   it("puts the data in subnets with no route to the internet, and runs no NAT gateway", () => {
     data.resourceCountIs("AWS::EC2::NatGateway", 0);
     data.hasResourceProperties("AWS::RDS::DBSubnetGroup", { SubnetIds: Match.anyValue() });

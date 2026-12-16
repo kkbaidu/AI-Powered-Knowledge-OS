@@ -340,5 +340,10 @@ export class AppStack extends Stack {
     new CfnOutput(this, "ClusterName", { value: cluster.clusterName });
     new CfnOutput(this, "WorkerServiceName", { value: worker.serviceName });
     new CfnOutput(this, "AlarmTopicArn", { value: monitoring.topic.topicArn });
+    // For one-off tasks such as deploy/restore-drill.sh: the release task (the API image,
+    // its settings and secrets), and where the release function runs it.
+    new CfnOutput(this, "ReleaseTaskDefinition", { value: releaseTaskDef.taskDefinitionArn });
+    new CfnOutput(this, "TaskSubnets", { value: vpc.selectSubnets(publicSubnets).subnetIds.join(",") });
+    new CfnOutput(this, "TaskSecurityGroup", { value: appSg.securityGroupId });
   }
 }

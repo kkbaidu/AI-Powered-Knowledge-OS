@@ -31,6 +31,10 @@ const envSchema = z.object({
   // Set by ECS in every task, never by hand: the agent the worker asks for scale-in
   // protection while it has a job running (ADR-031). Unset locally.
   ECS_AGENT_URI: z.url().optional(),
+  // Only for the restore drill's check (src/restore-check.ts, ADR-033): the database a
+  // restored copy came from, and the time it was restored to.
+  RESTORE_SOURCE_HOST: z.string().min(1).optional(),
+  RESTORE_POINT: z.iso.datetime({ offset: true }).optional(),
   MINIO_ROOT_USER: z.string().min(1).optional(),
   MINIO_ROOT_PASSWORD: z.string().min(1).optional(),
   MINIO_PORT: z.coerce.number().int().positive().default(9000),
@@ -66,6 +70,9 @@ const envSchema = z.object({
 }).superRefine((e, ctx) => {
   if (e.CLOUDWATCH_METRICS && !e.AWS_REGION) {
     ctx.addIssue({ code: "custom", path: ["AWS_REGION"], message: "is required with CLOUDWATCH_METRICS" });
+  }
+  if (!e.RESTORE_SOURCE_HOST !== !e.RESTORE_POINT) {
+    ctx.addIssue({ code: "custom", path: ["RESTORE_POINT"], message: "and RESTORE_SOURCE_HOST go together" });
   }
   if (e.S3_BUCKET) {
     if (!e.AWS_REGION) ctx.addIssue({ code: "custom", path: ["AWS_REGION"], message: "is required with S3_BUCKET" });
@@ -135,6 +142,10 @@ export function parseConfig(env: NodeJS.ProcessEnv) {
     // Where the worker publishes its queue backlog; null: nowhere (local, tests).
     queueMetrics: e.CLOUDWATCH_METRICS ? Object.freeze({ region: e.AWS_REGION! }) : null,
     ecsAgentUri: e.ECS_AGENT_URI,
+    restoreCheck:
+      e.RESTORE_SOURCE_HOST && e.RESTORE_POINT
+        ? Object.freeze({ sourceHost: e.RESTORE_SOURCE_HOST, point: new Date(e.RESTORE_POINT) })
+        : null,
 
     auth: Object.freeze({
       accessTokenSecret: e.JWT_ACCESS_SECRET,
