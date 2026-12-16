@@ -7,6 +7,8 @@ export interface AuthRateLimits {
   register: RateLimitRule; // per IP
   loginPerIp: RateLimitRule; // per IP, every attempt
   loginPerIpAndEmail: RateLimitRule; // per IP + target email, cleared by a successful login
+  emailPerIp: RateLimitRule; // per IP: asking for a verification or reset email
+  emailPerIpAndEmail: RateLimitRule; // per IP + address: the same
 }
 
 // Why these shapes:
@@ -16,6 +18,8 @@ export interface AuthRateLimits {
 // - loginPerIp (30 per 15 min) stops one address from spraying many emails (credential
 //   stuffing) while leaving room for several users behind one office NAT.
 // - register (10 per hour per IP) slows mass account creation and email enumeration.
+// - emailPerIpAndEmail (3 per 15 min) and emailPerIp (20 per hour) bound "send me a link"
+//   requests, so nobody can use Atlas to flood an inbox or burn the sending reputation.
 // Deliberately absent: a limit on the email alone. It would stop distributed attacks on one
 // account, but any stranger could then lock anyone out. That is a product decision (CAPTCHA,
 // step-up checks) recorded in ADR-006, not something to ship by default.
@@ -23,6 +27,8 @@ export const DEFAULT_AUTH_RATE_LIMITS: AuthRateLimits = Object.freeze({
   register: { limit: 10, windowSeconds: 60 * 60 },
   loginPerIp: { limit: 30, windowSeconds: 15 * 60 },
   loginPerIpAndEmail: { limit: 5, windowSeconds: 15 * 60 },
+  emailPerIp: { limit: 20, windowSeconds: 60 * 60 },
+  emailPerIpAndEmail: { limit: 3, windowSeconds: 15 * 60 },
 });
 
 const perIp = (req: Request) => clientIp(req);
@@ -43,5 +49,7 @@ export function authRateLimitRules(limits: AuthRateLimits) {
     ...limits.loginPerIpAndEmail,
     key: perIpAndEmail,
   };
-  return { register, loginPerIp, loginPerIpAndEmail };
+  const emailPerIp: RateLimitRuleSpec = { name: "email:ip", ...limits.emailPerIp, key: perIp };
+  const emailPerIpAndEmail: RateLimitRuleSpec = { name: "email:ip-email", ...limits.emailPerIpAndEmail, key: perIpAndEmail };
+  return { register, loginPerIp, loginPerIpAndEmail, emailPerIp, emailPerIpAndEmail };
 }

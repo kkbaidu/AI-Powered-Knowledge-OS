@@ -1,9 +1,9 @@
-import { Router } from "express";
+import { Router, type Response } from "express";
 import type { Config } from "../../config.js";
 import type { Database } from "../../db/client.js";
 import type { RateLimiter } from "../../infra/rateLimiter.js";
 import { authRateLimitRules, DEFAULT_AUTH_RATE_LIMITS, type AuthRateLimits } from "../../auth/rateLimitPolicy.js";
-import { loginBody, registerBody } from "../../auth/auth.schemas.js";
+import { emailBody, linkTokenBody, loginBody, registerBody, resetPasswordBody } from "../../auth/auth.schemas.js";
 import {
   getCurrentUser,
   loginUser,
@@ -11,6 +11,11 @@ import {
   logoutSession,
   refreshSession,
   registerUser,
+  requestPasswordReset,
+  resendVerification,
+  resetPassword,
+  verifyEmail,
+  type LoginResult,
 } from "../../auth/auth.service.js";
 import { clearRefreshCookie, readCookie, REFRESH_COOKIE_NAME, setRefreshCookie } from "../../auth/cookies.js";
 import { AppError, AuthError } from "../../types/errors.js";
@@ -22,6 +27,7 @@ export interface AuthRouterDeps {
   db: Database;
   auth: Config["auth"];
   rateLimiter: RateLimiter;
+  appUrl: string;
   rateLimits?: AuthRateLimits;
 }
 
@@ -29,6 +35,7 @@ export function authRouter({
   db,
   auth,
   rateLimiter,
+  appUrl,
   rateLimits = DEFAULT_AUTH_RATE_LIMITS,
 }: AuthRouterDeps): Router {
   const router = Router();
@@ -52,10 +59,56 @@ export function authRouter({
     rateLimit(rateLimiter, [limits.register]),
     async (_req, res) => {
       const { body } = res.locals.validated as Validated<{ body: typeof registerBody }>;
-      const user = await registerUser(db, body);
-      res.status(201).json({ success: true, data: { user } });
+      const data = await registerUser(db, body, appUrl);
+      res.status(201).json({ success: true, data });
     },
   );
+
+  // The refresh token in the cookie, the access token in the body: as for login.
+  const signedIn = (res: Response, result: LoginResult) => {
+    setRefreshCookie(res, result.refreshToken, auth);
+    res.status(200).json({
+      success: true,
+      data: { user: result.user, accessToken: result.accessToken, expiresIn: result.expiresIn },
+    });
+  };
+
+  // From the verification email. Signs in: the link proves the inbox (ADR-038). No rate
+  // limit: a token is 256 random bits, so there is nothing to guess.
+  router.post("/verify-email", validate({ body: linkTokenBody }), async (req, res) => {
+    const { body } = res.locals.validated as Validated<{ body: typeof linkTokenBody }>;
+    signedIn(res, await verifyEmail(db, body.token, { userAgent: req.get("user-agent"), ipAddress: req.ip }, auth));
+  });
+
+  // 202 for every address: whether it has an account, or is already confirmed, is not said.
+  router.post(
+    "/verify-email/resend",
+    validate({ body: emailBody }),
+    rateLimit(rateLimiter, [limits.emailPerIp, limits.emailPerIpAndEmail]),
+    async (_req, res) => {
+      const { body } = res.locals.validated as Validated<{ body: typeof emailBody }>;
+      await resendVerification(db, body.email, appUrl);
+      res.status(202).json({ success: true, data: null });
+    },
+  );
+
+  router.post(
+    "/password-reset",
+    validate({ body: emailBody }),
+    rateLimit(rateLimiter, [limits.emailPerIp, limits.emailPerIpAndEmail]),
+    async (_req, res) => {
+      const { body } = res.locals.validated as Validated<{ body: typeof emailBody }>;
+      await requestPasswordReset(db, body.email, appUrl);
+      res.status(202).json({ success: true, data: null });
+    },
+  );
+
+  // From the reset email: a new password, every other session ended, signed in here.
+  router.post("/password-reset/confirm", validate({ body: resetPasswordBody }), async (req, res) => {
+    const { body } = res.locals.validated as Validated<{ body: typeof resetPasswordBody }>;
+    const context = { userAgent: req.get("user-agent"), ipAddress: req.ip };
+    signedIn(res, await resetPassword(db, body.token, body.password, context, auth));
+  });
 
   router.post(
     "/login",

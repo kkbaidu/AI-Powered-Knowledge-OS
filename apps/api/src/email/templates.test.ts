@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { escapeHtml, invitationEmail } from "./templates.js";
+import { escapeHtml, invitationEmail, passwordResetEmail, verificationEmail } from "./templates.js";
 
 const input = {
   organizationName: "Acme Legal",
@@ -36,5 +36,20 @@ describe("invitationEmail", () => {
 describe("escapeHtml", () => {
   it("escapes the five characters that matter in HTML", () => {
     expect(escapeHtml(`<a href="x">'&'</a>`)).toBe("&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;");
+  });
+});
+
+describe("verificationEmail and passwordResetEmail", () => {
+  it("carry the link, say how long it works, and escape the name", () => {
+    const verify = verificationEmail({ name: "<b>Ada</b>", url: "https://atlas.example.com/#verify=t1" });
+    expect(verify.text).toContain("https://atlas.example.com/#verify=t1");
+    expect(verify.text).toContain("24 hours");
+    expect(verify.html).toContain("Hi &lt;b&gt;Ada&lt;/b&gt;,");
+    expect(verificationEmail({ name: null, url: "u" }).text.startsWith("Hi,")).toBe(true);
+
+    const reset = passwordResetEmail({ url: "https://atlas.example.com/#reset=t2" });
+    expect(reset.text).toContain("https://atlas.example.com/#reset=t2");
+    expect(reset.text).toContain("30 minutes");
+    expect(reset.html).toContain(`href="https://atlas.example.com/#reset=t2"`);
   });
 });

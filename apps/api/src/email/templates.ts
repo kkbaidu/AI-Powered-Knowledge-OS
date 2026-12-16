@@ -68,3 +68,41 @@ export function invitationEmail(input: InvitationEmailInput): RenderedEmail {
     ),
   };
 }
+
+export function verificationEmail(input: { name: string | null; url: string }): RenderedEmail {
+  const hello = input.name ? `Hi ${oneLine(input.name)},` : "Hi,";
+  const expiry = "The link works for 24 hours, and signs you in.";
+  return {
+    subject: "Confirm your email for Atlas",
+    text: [
+      hello,
+      "Confirm this is your email address to finish creating your Atlas account.",
+      `Confirm your email: ${input.url}`,
+      expiry,
+      "If you didn't create an account, you can ignore this email.",
+    ].join("\n\n"),
+    html: layout(
+      [escapeHtml(hello), "Confirm this is your email address to finish creating your Atlas account."],
+      { label: "Confirm your email", url: input.url },
+      `${expiry} If you didn&#39;t create an account, you can ignore this email.`,
+    ),
+  };
+}
+
+export function passwordResetEmail(input: { url: string }): RenderedEmail {
+  const expiry = "The link works for 30 minutes, once. Choosing a new password signs you out everywhere else.";
+  return {
+    subject: "Reset your Atlas password",
+    text: [
+      "Someone asked to reset the password for your Atlas account. If it was you, choose a new one:",
+      input.url,
+      expiry,
+      "If it wasn't you, ignore this email: your password stays as it is.",
+    ].join("\n\n"),
+    html: layout(
+      ["Someone asked to reset the password for your Atlas account. If it was you, choose a new one."],
+      { label: "Choose a new password", url: input.url },
+      `${expiry} If it wasn&#39;t you, ignore this email: your password stays as it is.`,
+    ),
+  };
+}

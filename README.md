@@ -22,10 +22,11 @@ pnpm --filter @atlas/api storage:init         # creates the document bucket (saf
 pnpm dev                                      # API on :4000, the worker, and the web app on http://localhost:3000
 ```
 
-Open http://localhost:3000, create an account and then an organization. Invite people from
-Team, in the menu on the organization's name at the foot of the sidebar. Emails never leave
-your machine: Mailpit catches them all, and shows them at http://localhost:8025 (ADR-036).
-The worker sends them, so run it too (`pnpm dev` does).
+Open http://localhost:3000 and create an account, then open the confirmation link from the
+email and create an organization. Invite people from Team, in the menu on the organization's
+name at the foot of the sidebar. Emails never leave your machine: Mailpit catches them all,
+and shows them at http://localhost:8025 (ADR-036). The worker sends them, so run it too
+(`pnpm dev` does).
 
 Traces and metrics (optional, ADR-023):
 
@@ -98,9 +99,10 @@ stops Postgres and mutes the alarms, which brings that to about $1.35. `deploy/r
 brings it back in about 15 minutes and runs the smoke test. Deploy to AWS refuses to run
 while Atlas is paused (ADR-034).
 
-Two helpers for a deployed stack, both of which read secrets without echo:
-`deploy/set-gemini-key.sh` checks the Gemini key with Google, stores it, and restarts the API and
-worker. `deploy/create-account.sh` creates the first account and organization.
+`deploy/set-gemini-key.sh` reads the Gemini key without echo, checks it with Google, stores it,
+and restarts the API and worker. The first person signs up in the web app, like everyone
+after; a deployment needs SMTP settings for that, because new accounts confirm their email
+first (ADR-038).
 
 ## Scripts (run from the repo root with `pnpm --filter @atlas/api <script>`)
 
@@ -192,6 +194,7 @@ Decisions and the reasoning behind them:
 - [ADR-035 AWS shut down while the product is built](docs/adr/035-aws-shut-down-during-development.md)
 - [ADR-036 Email: a transactional outbox](docs/adr/036-email-outbox.md)
 - [ADR-037 Joining from the web app](docs/adr/037-web-onboarding.md)
+- [ADR-038 Confirming email, and resetting a password](docs/adr/038-verify-and-reset.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

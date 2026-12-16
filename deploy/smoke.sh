@@ -31,13 +31,20 @@ if [ "$READ_ONLY" = "--read-only" ]; then
   exit 0
 fi
 
-# The release step ran: registering needs the schema and the seeded permissions.
+# The release step ran: registering needs the schema and the seeded permissions. It also
+# writes the confirmation email to the outbox in the same transaction (ADR-036, ADR-038).
 BODY="{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}"
-code=$(status "$API/auth/register" -H 'content-type: application/json' -d "$BODY")
-[ "$code" = 201 ] || fail "register answered $code"
+response=$(curl -s -w '\n%{http_code}' "$API/auth/register" -H 'content-type: application/json' -d "$BODY")
+[ "$(tail -n1 <<<"$response")" = 201 ] || fail "register answered $(tail -n1 <<<"$response")"
+grep -q '"verificationRequired":true' <<<"$response" || fail "register did not ask for the email to be confirmed"
 
-# Signing in sets the refresh cookie, marked Secure because NODE_ENV is production.
-headers=$(curl -s -D - -o /dev/null "$API/auth/login" -H 'content-type: application/json' -d "$BODY")
-grep -qi '^set-cookie: refresh_token=.*; Secure' <<<"$headers" || fail "login cookie missing or not Secure"
+# Until the address is confirmed, the right password is still refused.
+code=$(curl -s -o /dev/null -w '%{http_code}' "$API/auth/login" -H 'content-type: application/json' -d "$BODY")
+[ "$code" = 403 ] || fail "login before confirming the email answered $code, expected 403"
+
+# The refresh cookie is marked Secure because NODE_ENV is production. Signing out clears it
+# with the same attributes, which shows them without needing a confirmed account.
+headers=$(curl -s -D - -o /dev/null -X POST "$API/auth/logout")
+grep -qi '^set-cookie: refresh_token=.*; Secure' <<<"$headers" || fail "refresh cookie not marked Secure"
 
 echo "Smoke test passed against $BASE"

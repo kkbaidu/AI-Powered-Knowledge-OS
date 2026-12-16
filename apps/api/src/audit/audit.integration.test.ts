@@ -102,6 +102,7 @@ describe("recording", () => {
     const password = "correct horse battery staple";
     const registered = await request(app).post("/api/v1/auth/register").send({ email, password });
     const userId = registered.body.data.user.id as string;
+    await db.execute(sql`update users set status = 'active' where id = ${userId}`); // as if confirmed
 
     await request(app).post("/api/v1/auth/login").send({ email, password: "wrong horse battery staple" }).expect(401);
     await request(app).post("/api/v1/auth/login").send({ email, password }).expect(200);
