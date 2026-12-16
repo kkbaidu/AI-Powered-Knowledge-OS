@@ -9,6 +9,7 @@ import { createGeminiEmbeddings } from "./ai/gemini.js";
 import { createGeminiAgent } from "./ai/geminiAgent.js";
 import { createGeminiChat } from "./ai/geminiChat.js";
 import { createDocumentQueue } from "./infra/documentQueue.js";
+import { createGoogleProvider } from "./auth/google.js";
 import { createS3Storage } from "./infra/storage.js";
 import { shutdownTelemetry } from "./telemetry/index.js";
 import { measuredAgentModel, measuredChatModel, measuredEmbeddings } from "./telemetry/models.js";
@@ -41,6 +42,7 @@ async function main() {
     ...(agentModel ? { agentModel } : {}),
     trustProxyHops: config.trustProxyHops,
     appUrl: config.email.appUrl,
+    ...(config.google ? { google: createGoogleProvider(config.google) } : {}),
     isShuttingDown: () => shuttingDown,
   });
   const server = createServer(app);

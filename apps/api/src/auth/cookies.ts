@@ -57,3 +57,22 @@ export function readCookie(req: Request, name: string): string | undefined {
   }
   return undefined;
 }
+
+// Sign in with Google (ADR-039): the attempt's state, nonce and PKCE verifier, between
+// leaving for Google and coming back. SameSite=Lax, not Strict: the browser must send it
+// on the redirect back from accounts.google.com, a navigation another site started. It
+// lives 10 minutes, only on the Google routes, and is cleared when used.
+export const OAUTH_COOKIE_NAME = "oauth_google";
+const OAUTH_COOKIE_PATH = "/api/v1/auth/google";
+
+function oauthOptions(settings: Pick<CookieSettings, "secureCookies">): CookieOptions {
+  return { httpOnly: true, secure: settings.secureCookies, sameSite: "lax", path: OAUTH_COOKIE_PATH };
+}
+
+export function setOAuthCookie(res: Response, value: string, settings: Pick<CookieSettings, "secureCookies">): void {
+  res.cookie(OAUTH_COOKIE_NAME, value, { ...oauthOptions(settings), maxAge: 10 * 60 * 1000 });
+}
+
+export function clearOAuthCookie(res: Response, settings: Pick<CookieSettings, "secureCookies">): void {
+  res.clearCookie(OAUTH_COOKIE_NAME, oauthOptions(settings));
+}

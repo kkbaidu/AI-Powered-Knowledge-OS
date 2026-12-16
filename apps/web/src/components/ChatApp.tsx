@@ -10,7 +10,7 @@ import { AuditFilters, AuditMain, useAudit } from "./Audit";
 import { DocumentsMain, useDocuments, WorkspaceList } from "./Documents";
 import { TeamMain, TeamNav, useTeam } from "./Team";
 import { AcceptInvitation, CreateOrganization, LinkProblem, ResetPassword } from "./Onboarding";
-import { AuthForm, type LinkInvitation } from "./AuthForm";
+import { AuthForm, RETURN_HASH_KEY, type LinkInvitation } from "./AuthForm";
 import { linkFromHash, randomSuffix, slugFrom } from "@/lib/onboarding";
 import { citedNumbers } from "@/lib/answerText";
 import { groupByDate } from "@/lib/dateGroups";
@@ -59,6 +59,16 @@ interface LinkState extends LinkInvitation {
   token: string;
 }
 
+// Why signing in with Google didn't work, by the code the API sends back (ADR-039).
+const SIGN_IN_ERRORS: Record<string, string> = {
+  google_cancelled: "Google sign-in was cancelled. Try again, or use your email.",
+  google_email_unverified: "Your Google account's email isn't verified, so it can't be used here. Use your email and a password instead.",
+  google_account_mismatch: "This email's Atlas account is linked to a different Google account. Sign in with that one, or with your password.",
+  account_suspended: "This account is suspended. Ask an administrator of your organization.",
+  google_unavailable: "Signing in with Google isn't set up here. Use your email.",
+  google_failed: "Signing in with Google didn't work. Try again.",
+};
+
 // Take the emailed link out of the address bar, so a reload or a shared screenshot doesn't
 // carry it.
 const clearHash = () => window.history.replaceState(null, "", window.location.pathname + window.location.search);
@@ -103,6 +113,14 @@ export function ChatApp() {
   const [resetToken, setResetToken] = useState<string | null>(null); // #reset=…: choosing a new password
   const [badVerifyLink, setBadVerifyLink] = useState(false);
   const [authStart, setAuthStart] = useState<"forgot" | undefined>(undefined);
+  const [googleOn, setGoogleOn] = useState(false);
+  // Back from Google, refused: why. Read once; the page shows it only once signed out, so
+  // the server's render (no window, no notice) still matches the first one here.
+  const [signInNotice] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    const refused = new URLSearchParams(window.location.hash.slice(1)).get("signin-error");
+    return refused ? (SIGN_IN_ERRORS[refused] ?? SIGN_IN_ERRORS.google_failed!) : null;
+  });
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -163,10 +181,23 @@ export function ChatApp() {
         .catch(() => setLink({ token, preview: null, invalid: true }));
     }
     const changed = () => read(false);
+    // Back from Google: the refusal is read (above); bring back the link the person had open.
+    if (window.location.hash.startsWith("#signin-error=")) clearHash();
+    const kept = sessionStorage.getItem(RETURN_HASH_KEY);
+    sessionStorage.removeItem(RETURN_HASH_KEY);
+    if (kept && !window.location.hash) window.history.replaceState(null, "", kept);
     read(true);
     window.addEventListener("hashchange", changed);
     return () => window.removeEventListener("hashchange", changed);
   }, [enter]);
+
+  // Which ways to sign in the API offers. Without an answer, email only.
+  useEffect(() => {
+    api
+      .json<{ google: boolean }>("/auth/providers")
+      .then((providers) => setGoogleOn(providers.google))
+      .catch(() => undefined);
+  }, []);
 
   // On load, a confirmation link signs in (ADR-038); otherwise the refresh cookie, if any,
   // signs the person back in.
@@ -462,6 +493,8 @@ export function ChatApp() {
         onForgot={forgot}
         invitation={link}
         start={authStart}
+        google={googleOn}
+        notice={signInNotice}
       />
     );
   }
