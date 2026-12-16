@@ -1,0 +1,116 @@
+// Placing a cited passage in its document (ADR-040).
+
+export interface Passage {
+  id: string;
+  position: number;
+  section: string | null;
+  page: number | null;
+  content: string;
+}
+
+export interface OpenedSource {
+  chunkId: string;
+  document: { id: string; name: string; mimeType: string; workspace: { id: string; name: string } };
+  passages: Passage[];
+}
+
+/* ───────────── The reading view: DOCX, Markdown, text ───────────── */
+
+export interface ReadingBlock {
+  id: string;
+  heading: string | null; // the section, when it changes from the block before
+  segments: { text: string; cited: boolean }[];
+}
+
+const SEPARATOR = "\n\n";
+
+// A chunk starts with the last few sentences of the one before (the API repeats them so a
+// sentence on the boundary keeps its context). Read in order, that would print them twice,
+// so each block shows only what is new. The cited passage stays whole: its repeated start
+// is marked at the end of the block before it.
+export function readingBlocks(passages: Passage[], citedId: string): ReadingBlock[] {
+  const blocks: ReadingBlock[] = [];
+  passages.forEach((passage, i) => {
+    const before = passages[i - 1];
+    const repeated = before && before.section === passage.section ? repeatedStart(before.content, passage.content) : 0;
+    const heading = passage.section && passage.section !== before?.section ? passage.section : null;
+    const text = withoutHeading(passage.content.slice(repeated), heading);
+    const cited = passage.id === citedId;
+    const previous = blocks.at(-1);
+    if (cited && repeated > 0 && previous) {
+      // The repeat, minus its separator, is the tail of the block before: mark it there.
+      const tail = passage.content.slice(0, repeated - SEPARATOR.length);
+      const last = previous.segments.pop()!;
+      previous.segments.push({ text: last.text.slice(0, last.text.length - tail.length), cited: false }, { text: tail, cited: true });
+    }
+    blocks.push({
+      id: passage.id,
+      heading,
+      segments: [{ text, cited }],
+    });
+  });
+  return blocks;
+}
+
+// The extracted text starts a section with its title, which the view already shows as a
+// heading: printed again, it would read twice and be marked as part of the passage.
+function withoutHeading(text: string, heading: string | null): string {
+  const title = heading?.split(" > ").at(-1)?.trim();
+  if (!title || !text.startsWith(title)) return text;
+  const rest = text.slice(title.length);
+  return /^\s*\n/.test(rest) ? rest.replace(/^\s+/, "") : text;
+}
+
+// How many characters at the start of `next` repeat the end of `previous` (with the
+// separator after them), or 0.
+function repeatedStart(previous: string, next: string): number {
+  const cut = next.indexOf(SEPARATOR);
+  if (cut <= 0) return 0;
+  return previous.endsWith(next.slice(0, cut)) ? cut + SEPARATOR.length : 0;
+}
+
+/* ───────────── The PDF page: which text pieces to mark ───────────── */
+
+// Letters and digits only, lower case: the extracted text and pdf.js's text pieces differ
+// in spaces, line breaks, hyphenation and punctuation, never in the words.
+const KEEP = /[\p{L}\p{N}]/u;
+
+function normalize(text: string): string {
+  let out = "";
+  for (const ch of text.normalize("NFKD").toLowerCase()) if (KEEP.test(ch)) out += ch;
+  return out;
+}
+
+const PROBE = 48; // enough characters to be unique on a page
+// Shorter for a passage carried over: the page may hold only its last line or two.
+const CARRIED_PROBE = 24;
+
+// The indexes of the page's text pieces that hold the cited passage. Finds where the
+// passage starts on this page, or, on the next page, where it carries on from the page
+// before. Empty when the passage isn't on this page.
+export function markedItems(items: string[], passage: string): Set<number> {
+  let page = "";
+  const owner: number[] = [];
+  items.forEach((item, i) => {
+    const text = normalize(item);
+    page += text;
+    for (let k = 0; k < text.length; k++) owner.push(i);
+  });
+  const cited = normalize(passage);
+  const marked = new Set<number>();
+  if (!cited || !page) return marked;
+
+  const probe = Math.min(PROBE, cited.length);
+  let from = page.indexOf(cited.slice(0, probe));
+  let length = cited.length;
+  if (from < 0) {
+    // Carried over from the page before: this page starts somewhere inside the passage.
+    const into = cited.indexOf(page.slice(0, Math.min(CARRIED_PROBE, cited.length)));
+    if (into <= 0) return marked;
+    from = 0;
+    length = cited.length - into;
+  }
+  const to = Math.min(from + length, page.length);
+  for (let k = from; k < to; k++) marked.add(owner[k]!);
+  return marked;
+}

@@ -233,3 +233,22 @@ export const LinkIcon = ({ size = 14 }: { size?: number }) => (
     <path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" />
   </Icon>
 );
+
+export const ChevronLeftIcon = ({ size = 16 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M14.5 6 8.5 12l6 6" />
+  </Icon>
+);
+
+export const ChevronRightIcon = ({ size = 16 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M9.5 6l6 6-6 6" />
+  </Icon>
+);
+
+// Opening the passage in its whole document.
+export const ExpandIcon = ({ size = 16 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5" />
+  </Icon>
+);

@@ -30,6 +30,7 @@ import { chatRouter } from "./chat.js";
 import { invitationsRouter } from "./invitations.js";
 import { membersRouter } from "./members.js";
 import { searchRouter } from "./search.js";
+import { sourcesRouter } from "./sources.js";
 import { workspacesRouter } from "./workspaces.js";
 
 export interface OrganizationsRouterDeps {
@@ -120,6 +121,7 @@ export function organizationsRouter(deps: OrganizationsRouterDeps): Router {
   router.use("/:organizationId/invitations", requireMembership(db), invitationsRouter(db, appUrl));
   router.use("/:organizationId/audit", requireMembership(db), auditRouter(db));
   router.use("/:organizationId/workspaces", requireMembership(db), workspacesRouter({ db, storage, documentQueue }));
+  router.use("/:organizationId/sources", requireMembership(db), sourcesRouter(db));
   router.use(
     "/:organizationId/search",
     requireMembership(db),
