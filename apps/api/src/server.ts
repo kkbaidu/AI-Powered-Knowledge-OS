@@ -40,6 +40,7 @@ async function main() {
     ...(chatModel ? { chatModel } : {}),
     ...(agentModel ? { agentModel } : {}),
     trustProxyHops: config.trustProxyHops,
+    appUrl: config.email.appUrl,
     isShuttingDown: () => shuttingDown,
   });
   const server = createServer(app);

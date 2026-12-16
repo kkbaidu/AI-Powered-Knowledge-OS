@@ -1,4 +1,6 @@
 import { recordAudit } from "../audit/audit.js";
+import { queueEmail } from "../email/outbox.js";
+import { invitationEmail } from "../email/templates.js";
 import { generateRefreshToken, hashRefreshToken } from "../auth/tokens.js";
 import { findUserById } from "../auth/users.repository.js";
 import type { Database } from "../db/client.js";
@@ -19,9 +21,14 @@ export const INVITATION_TTL_DAYS = 7;
 
 export interface CreatedInvitation {
   invitation: { id: string; email: string; role: string; expiresAt: Date };
-  // Shown once, to the inviter, who passes it on. Only its hash is stored.
+  // Emailed to the invitee, and also shown once to the inviter, who can pass it on if the
+  // email doesn't arrive. Only its hash is stored. Only the invited address can use it.
   token: string;
 }
+
+// The link in the email. The token goes after "#": a fragment is never sent to a server,
+// so it stays out of access logs, proxies and the Referer header (ADR-036).
+export const invitationUrl = (appUrl: string, token: string) => `${appUrl}/#invitation=${token}`;
 
 // Never looks at whether the address has an account, so inviting cannot be used to find
 // out who is registered. Only "already in this organization" is reported, and members can
@@ -31,6 +38,7 @@ export async function createInvitation(
   organizationId: string,
   inviterId: string,
   input: CreateInvitationInput,
+  appUrl: string,
 ): Promise<CreatedInvitation> {
   return db.transaction(async (tx) => {
     const inviter = await lockAsActor(tx, organizationId, inviterId, "member.invite");
@@ -50,6 +58,22 @@ export async function createInvitation(
       tokenHash: hashRefreshToken(token),
       invitedBy: inviterId,
       expiresAt: new Date(Date.now() + INVITATION_TTL_DAYS * 86_400_000),
+    });
+    // In this transaction: no invitation without its email, and no email for an
+    // invitation that rolled back.
+    const organization = await findOrganizationById(tx, organizationId);
+    const inviterAccount = await findUserById(tx, inviterId);
+    await queueEmail(tx, {
+      organizationId,
+      kind: "invitation",
+      to: email,
+      ...invitationEmail({
+        organizationName: organization!.name,
+        inviterName: inviterAccount?.displayName ?? inviterAccount?.email ?? "Someone",
+        role: input.role,
+        url: invitationUrl(appUrl, token),
+        expiresAt,
+      }),
     });
     await recordAudit(tx, {
       organizationId,

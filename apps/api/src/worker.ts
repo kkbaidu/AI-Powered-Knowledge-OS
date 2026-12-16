@@ -4,6 +4,8 @@ import { sweepAgentRuns } from "./agents/runSweep.js";
 import { createGeminiEmbeddings } from "./ai/gemini.js";
 import { createGeminiAgent } from "./ai/geminiAgent.js";
 import { createDb } from "./db/client.js";
+import { createSmtpMailer } from "./email/mailer.js";
+import { deliverDue } from "./email/outbox.js";
 import { createAgentQueue } from "./infra/agentQueue.js";
 import { createDocumentQueue } from "./infra/documentQueue.js";
 import { createPostgresPool } from "./infra/postgres.js";
@@ -17,6 +19,8 @@ import { observeQueue, shutdownTelemetry, withSpan } from "./telemetry/index.js"
 import { measuredAgentModel, measuredEmbeddings } from "./telemetry/models.js";
 
 const SWEEP_EVERY_MS = 60_000;
+// How soon an email goes out after it is queued, at most. A query on an index of due rows.
+const EMAIL_EVERY_MS = 5_000;
 
 // The second process, next to the API (server.ts). Same code base, scaled on its own.
 if (!config.gemini.apiKey) {
@@ -66,12 +70,33 @@ async function runSweep() {
   }
 }
 const sweepTimer = setInterval(() => void sweep(), SWEEP_EVERY_MS);
+
+// Email (ADR-036): sends what the outbox has due. One round at a time: a slow mail server
+// delays the next round rather than starting a second one beside it.
+const mailer = createSmtpMailer(config.email);
+let delivering: Promise<void> | null = null;
+const deliverEmail = () => {
+  delivering ??= withSpan("email.deliver", {}, async () => {
+    try {
+      const result = await deliverDue(db, mailer);
+      if (result.sent + result.retrying + result.failed > 0) logger.info(result, "Email delivery");
+      if (result.failed > 0) logger.error({ failed: result.failed }, "Emails given up on after every retry");
+    } catch (err) {
+      logger.error({ err }, "Email delivery failed; will try again");
+    }
+  }).finally(() => {
+    delivering = null;
+  });
+};
+const emailTimer = setInterval(deliverEmail, EMAIL_EVERY_MS);
 void sweep();
 logger.info("Atlas worker started");
 
 async function shutdown(signal: string): Promise<void> {
   logger.info(`Received ${signal}, finishing current documents...`);
   clearInterval(sweepTimer);
+  clearInterval(emailTimer);
+  await delivering; // an email being handed to the mail server is finished, not cut off
   stopQueueMetrics();
   // Anything cut off here is picked up again by another worker.
   setTimeout(() => process.exit(1), 25_000).unref();

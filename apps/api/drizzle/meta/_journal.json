@@ -99,6 +99,13 @@
       "when": 1797248772414,
       "tag": "0013_audit_events",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797423653692,
+      "tag": "0014_email_outbox",
+      "breakpoints": true
     }
   ]
 }

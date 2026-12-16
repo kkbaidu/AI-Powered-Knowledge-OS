@@ -15,12 +15,15 @@ Requires Node 22+, pnpm, and Docker.
 ```bash
 pnpm install
 cp .env.example .env                          # local dev values; add GEMINI_API_KEY for the worker
-docker compose up -d postgres redis minio
+docker compose up -d postgres redis minio mailpit
 pnpm --filter @atlas/api db:migrate           # creates the schema and enables pgvector
 pnpm --filter @atlas/api db:seed              # permissions; run again after pulling (idempotent)
 pnpm --filter @atlas/api storage:init         # creates the document bucket (safe to repeat)
 pnpm dev                                      # API on :4000, the worker, and the web app on http://localhost:3000
 ```
+
+Emails (invitations) never leave your machine: Mailpit catches them all, and shows them at
+http://localhost:8025 (ADR-036).
 
 Traces and metrics (optional, ADR-023):
 
@@ -180,6 +183,7 @@ Decisions and the reasoning behind them:
 - [ADR-032 Least-privilege deploys](docs/adr/032-least-privilege-deploys.md)
 - [ADR-033 Backups and a restore drill](docs/adr/033-backups-and-restore-drill.md)
 - [ADR-034 Pausing Atlas when nobody uses it](docs/adr/034-pause-and-resume.md)
+- [ADR-036 Email: a transactional outbox](docs/adr/036-email-outbox.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions
