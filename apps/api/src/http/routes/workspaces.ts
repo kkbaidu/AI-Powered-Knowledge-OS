@@ -1,6 +1,5 @@
 import { Router, type Request } from "express";
 import { z } from "zod";
-import type { DocumentDeps } from "../../documents/documents.service.js";
 import {
   listWorkspaceMembers,
   listWorkspaces,
@@ -19,6 +18,7 @@ import { getMembership, requirePermission } from "../middleware/requireMembershi
 import { getViewer, getWorkspace, requireWorkspace } from "../middleware/requireWorkspace.js";
 import { validate, type Validated } from "../middleware/validate.js";
 import { documentsRouter } from "./documents.js";
+import { driveRouter, type DriveDeps } from "./drive.js";
 
 function targetUserId(req: Request): string {
   const id = z.uuid().safeParse(req.params.userId);
@@ -28,7 +28,7 @@ function targetUserId(req: Request): string {
 
 // Mounted at /organizations/:organizationId/workspaces, behind requireAuth and
 // requireMembership.
-export function workspacesRouter(deps: DocumentDeps): Router {
+export function workspacesRouter(deps: DriveDeps): Router {
   const { db } = deps;
   const router = Router();
   const canManage = requirePermission("workspace.manage");
@@ -84,6 +84,7 @@ export function workspacesRouter(deps: DocumentDeps): Router {
   });
 
   router.use("/:workspaceId/documents", documentsRouter(deps));
+  router.use("/:workspaceId/drive", driveRouter(deps));
 
   return router;
 }

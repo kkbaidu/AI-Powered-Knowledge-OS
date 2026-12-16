@@ -10,6 +10,7 @@ import { QualityMain, QualityPeriods, useQuality } from "./Quality";
 import { AgentList, AgentsMain, useAgents } from "./Agents";
 import { AuditFilters, AuditMain, useAudit } from "./Audit";
 import { DocumentsMain, useDocuments, WorkspaceList } from "./Documents";
+import { driveReturn, returnErrorText } from "@/lib/drive";
 import { TeamMain, TeamNav, useTeam } from "./Team";
 import { AcceptInvitation, CreateOrganization, LinkProblem, ResetPassword } from "./Onboarding";
 import { AuthForm, RETURN_HASH_KEY, type LinkInvitation } from "./AuthForm";
@@ -195,6 +196,27 @@ export function ChatApp() {
     window.addEventListener("hashchange", changed);
     return () => window.removeEventListener("hashchange", changed);
   }, [enter]);
+
+  // Back from connecting Google Drive (ADR-043): that workspace's settings, where the
+  // outcome shows. Read once, on load; acted on once signed in.
+  const driveBack = useRef(typeof window === "undefined" ? null : driveReturn(window.location.hash));
+  useEffect(() => {
+    const back = driveBack.current;
+    if (phase !== "ready" || !org || !back) return;
+    driveBack.current = null;
+    clearHash();
+    if (!back.workspaceId) {
+      if (back.error) setNotice(returnErrorText(back.error));
+      return;
+    }
+    setView("documents");
+    docs
+      .load()
+      .then(() => docs.returnFromDrive(back))
+      .catch(() => undefined);
+    // Once, when signed in: `docs` is a new object on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, org]);
 
   // Which ways to sign in the API offers. Without an answer, email only.
   useEffect(() => {

@@ -172,6 +172,14 @@ export const DownloadIcon = (p: { size?: number }) => (
   </Icon>
 );
 
+// Two arrows chasing round: a sync.
+export const SyncIcon = (p: { size?: number }) => (
+  <Icon {...p}>
+    <path d="M19.5 12a7.5 7.5 0 0 1-13.2 4.9M4.5 12a7.5 7.5 0 0 1 13.2-4.9" />
+    <path d="M18 3.5v3.8h-3.8M6 20.5v-3.8h3.8" />
+  </Icon>
+);
+
 export const FolderIcon = (p: { size?: number }) => (
   <Icon {...p}>
     <path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4.2l2 2.2H19a1.5 1.5 0 0 1 1.5 1.5v8.3A1.5 1.5 0 0 1 19 19.5H5A1.5 1.5 0 0 1 3.5 18Z" />

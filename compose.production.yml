@@ -33,6 +33,8 @@ x-backend-env: &backend-env
   # Sign in with Google (ADR-039): optional, the button is hidden without both.
   GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
   GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  # Google Drive folders (ADR-043): optional, off without it.
+  CONNECTOR_SECRET_KEY: ${CONNECTOR_SECRET_KEY:-}
 
 x-api-image: &api-image
   image: atlas-api:${ATLAS_VERSION:-local}

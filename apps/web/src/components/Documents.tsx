@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEven
 import { ApiError, type Api } from "@/lib/api";
 import { relativeTime } from "@/lib/agentSteps";
 import { ACCEPT, failureText, fileKind, fileProblem, formatSize, inProgress, STATUS_LABEL } from "@/lib/documents";
+import type { DriveReturn } from "@/lib/drive";
 import type { AtlasDocument, Organization, OrgMember, Person, Workspace } from "@/lib/types";
+import { DriveSection } from "./DriveSection";
 import {
   AlertIcon,
   BackIcon,
@@ -44,7 +46,8 @@ const UPLOAD_TIMEOUT_MS = 5 * 60_000;
 // read the same state, as for agents.
 export function useDocuments(api: Api, org: Organization | null) {
   const [loaded, setLoaded] = useState(false);
-  const [allowed, setAllowed] = useState({ create: false, upload: false, remove: false, manage: false });
+  const [allowed, setAllowed] = useState({ create: false, upload: false, remove: false, manage: false, integrations: false });
+  const [driveBack, setDriveBack] = useState<DriveReturn | null>(null); // just back from Google
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [screen, setScreen] = useState<Screen>({ kind: "none" });
   const [documents, setDocuments] = useState<AtlasDocument[] | null>(null); // null: loading
@@ -66,6 +69,7 @@ export function useDocuments(api: Api, org: Organization | null) {
       upload: permissions.includes("document.create"),
       remove: permissions.includes("document.delete"),
       manage: permissions.includes("workspace.manage"),
+      integrations: permissions.includes("integration.manage"),
     });
     setWorkspaces(list);
     const first = list.find((w) => !w.archivedAt) ?? list[0];
@@ -225,6 +229,13 @@ export function useDocuments(api: Api, org: Organization | null) {
     screen,
     startNew: () => go({ kind: "new" }),
     openSettings: (id: string) => go({ kind: "settings", workspaceId: id }),
+    // Back from connecting Google Drive: that workspace's settings, with how it went.
+    returnFromDrive: (back: DriveReturn) => {
+      setDriveBack(back);
+      if (back.workspaceId) go({ kind: "settings", workspaceId: back.workspaceId });
+    },
+    driveBack,
+    api,
     closeSettings: (id: string) => {
       setDocuments(null);
       go({ kind: "workspace", workspaceId: id });
@@ -552,6 +563,7 @@ function DocumentRow({ doc, canDelete, state }: { doc: AtlasDocument; canDelete:
           <b title={doc.name}>{doc.name}</b>
           <span className="doc-facts">
             {doc.origin === "agent" && <span className="run-auto">Agent note</span>}
+            {doc.origin === "google_drive" && <span className="run-auto">From Google Drive</span>}
             {fileKind(doc.mimeType)} · {formatSize(doc.sizeBytes)} · <time dateTime={doc.createdAt}>{relativeTime(doc.createdAt)}</time>
           </span>
           {doc.status === "failed" && <span className="doc-why">{failureText(doc.failureReason)}</span>}
@@ -565,7 +577,10 @@ function DocumentRow({ doc, canDelete, state }: { doc: AtlasDocument; canDelete:
         <button type="button" className="icon-btn" onClick={() => state.download(doc)} aria-label={`Download ${doc.name}`} title="Download">
           <DownloadIcon />
         </button>
-        {canDelete && (
+        {/* A synced document is removed in Drive: deleted here, it would come back. Its
+            place is kept, so the download buttons stay in one column. */}
+        {canDelete && doc.origin === "google_drive" && <span className="icon-spacer" aria-hidden="true" />}
+        {canDelete && doc.origin !== "google_drive" && (
           <button type="button" className="icon-btn danger" onClick={() => state.remove(doc)} aria-label={`Delete ${doc.name}`} title="Delete">
             <TrashIcon />
           </button>
@@ -802,6 +817,15 @@ function WorkspaceSettings({ state, org, workspace }: { state: DocumentsState; o
           </form>
         )}
       </section>
+
+      {state.allowed.integrations && (
+        <DriveSection
+          api={state.api}
+          base={`/organizations/${org.id}/workspaces/${workspace.id}`}
+          workspace={workspace}
+          returned={state.driveBack?.workspaceId === workspace.id ? state.driveBack : null}
+        />
+      )}
 
       <section className="ws-section" aria-labelledby="ws-archive">
         <h2 id="ws-archive">{workspace.archivedAt ? "Archived" : "Archive"}</h2>

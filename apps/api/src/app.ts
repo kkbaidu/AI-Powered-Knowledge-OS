@@ -10,6 +10,7 @@ import { authRouter } from "./http/routes/auth.js";
 import type { OAuthProvider } from "./auth/google.js";
 import { organizationsRouter } from "./http/routes/organizations.js";
 import { acceptInvitationRouter } from "./http/routes/invitations.js";
+import { driveCallbackRouter, type DriveDeps } from "./http/routes/drive.js";
 import { createDb } from "./db/client.js";
 import type { RateLimiter } from "./infra/rateLimiter.js";
 import type { AgentModel } from "./ai/agentModel.js";
@@ -40,6 +41,8 @@ export type AppDependencies = HealthDeps & {
   appUrl?: string;
   // Sign in with Google, when configured (ADR-039).
   google?: OAuthProvider;
+  // The Google Drive connector, when configured (ADR-043).
+  drive?: DriveDeps["drive"];
 };
 
 // Exported so a test can prove the largest legitimate auth body still fits.
@@ -86,6 +89,18 @@ export function createApp(deps: AppDependencies): Express {
       ...(deps.embedder ? { embedder: deps.embedder } : {}),
       ...(deps.chatModel ? { chatModel: deps.chatModel } : {}),
       ...(deps.agentModel ? { agentModel: deps.agentModel } : {}),
+      ...(deps.drive ? { drive: deps.drive } : {}),
+    }),
+  );
+  app.use(
+    "/api/v1/connectors",
+    driveCallbackRouter({
+      db,
+      storage: deps.storage,
+      documentQueue: deps.documentQueue,
+      appUrl: deps.appUrl ?? "http://localhost:3000",
+      secureCookies: deps.auth.secureCookies,
+      ...(deps.drive ? { drive: deps.drive } : {}),
     }),
   );
   app.use("/api/v1/invitations", acceptInvitationRouter({ db, auth: deps.auth }));
