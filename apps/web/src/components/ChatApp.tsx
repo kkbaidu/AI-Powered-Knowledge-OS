@@ -5,6 +5,8 @@ import { ApiError, createApi } from "@/lib/api";
 import { readServerEvents } from "@/lib/serverEvents";
 import type { Conversation, InvitationPreview, Message, Organization, SourceSummary } from "@/lib/types";
 import { Answer, GroundingNote, NotFound } from "./Answer";
+import { Rating, type FeedbackChange } from "./Feedback";
+import { QualityMain, QualityPeriods, useQuality } from "./Quality";
 import { AgentList, AgentsMain, useAgents } from "./Agents";
 import { AuditFilters, AuditMain, useAudit } from "./Audit";
 import { DocumentsMain, useDocuments, WorkspaceList } from "./Documents";
@@ -26,6 +28,7 @@ import {
   MenuIcon,
   NewChatIcon,
   PeopleIcon,
+  FlagIcon,
   PlusIcon,
   SignOutIcon,
   StopIcon,
@@ -45,7 +48,7 @@ interface Live {
 }
 
 // Team is not a tab: it opens from the organization menu at the foot of the rail.
-type View = "chats" | "agents" | "documents" | "audit" | "team";
+type View = "chats" | "agents" | "documents" | "audit" | "team" | "quality";
 const VIEWS: View[] = ["chats", "documents", "agents", "audit"];
 const LAST_ORG = "atlas.organization"; // which organization to open next time: an id, not a secret
 
@@ -101,7 +104,7 @@ function rememberOrg(id: string) {
     // Storage refused (private mode): the first organization opens next time.
   }
 }
-const VIEW_LABEL: Record<View, string> = { chats: "Chats", documents: "Documents", agents: "Agents", audit: "Audit", team: "Team" };
+const VIEW_LABEL: Record<View, string> = { chats: "Chats", documents: "Documents", agents: "Agents", audit: "Audit", team: "Team", quality: "Quality" };
 
 export function ChatApp() {
   const [phase, setPhase] = useState<"starting" | "signed-out" | "ready">("starting");
@@ -135,6 +138,7 @@ export function ChatApp() {
   const agents = useAgents(api, org);
   const docs = useDocuments(api, org);
   const audit = useAudit(api, org);
+  const quality = useQuality(api, org);
   const team = useTeam(api, org);
   const stopRef = useRef<AbortController | null>(null);
   const answerRef = useRef(""); // the live answer so far, readable after the stream ends
@@ -333,6 +337,7 @@ export function ChatApp() {
     // Every time, not once: another view may have changed them (an agent's note).
     if (next === "documents") docs.load().catch(() => undefined);
     if (next === "audit") void audit.load();
+    if (next === "quality") void quality.load();
     if (next === "team") void team.load();
   }
 
@@ -525,6 +530,23 @@ export function ChatApp() {
     return <CreateOrganization onCreate={createOrg} onCancel={org ? () => setCreating(false) : undefined} onSignOut={() => void logout()} />;
   }
 
+  // Saves a rating, then shows it. The thumb shows the saved state, never a hopeful one.
+  async function rate(messageId: string, change: FeedbackChange): Promise<boolean> {
+    if (!org || !activeId) return false;
+    const url = `/organizations/${org.id}/conversations/${activeId}/messages/${messageId}/feedback`;
+    try {
+      const feedback = change
+        ? (await api.json<{ feedback: Message["feedback"] }>(url, { method: "PUT", body: JSON.stringify(change) })).feedback
+        : (await api.json<void>(url, { method: "DELETE" }), null);
+      setMessages((all) => all.map((m) => (m.id === messageId ? { ...m, feedback } : m)));
+      setNotice(null);
+      return true;
+    } catch {
+      setNotice("Your feedback could not be saved. Try again in a moment.");
+      return false;
+    }
+  }
+
   async function copy(id: string, text: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -644,6 +666,8 @@ export function ChatApp() {
           <WorkspaceList state={docs} onPicked={() => setNavOpen(false)} />
         ) : view === "audit" ? (
           <AuditFilters state={audit} onPicked={() => setNavOpen(false)} />
+        ) : view === "quality" ? (
+          <QualityPeriods state={quality} onPicked={() => setNavOpen(false)} />
         ) : view === "team" ? (
           <TeamNav state={team} onPicked={() => setNavOpen(false)} />
         ) : (
@@ -698,10 +722,16 @@ export function ChatApp() {
                 </button>
               ))}
               <hr />
-              <button type="button" role="menuitem" className="menu-item" onClick={() => (setOrgMenu(false), switchView("team"))} disabled={busy}>
+              <button type="button" role="menuitem" className="menu-item" onClick={() => (setOrgMenu(false), setNavOpen(false), switchView("team"))} disabled={busy}>
                 <PeopleIcon />
                 <span className="grow">Team</span>
               </button>
+              {quality.allowed && (
+                <button type="button" role="menuitem" className="menu-item" onClick={() => (setOrgMenu(false), setNavOpen(false), switchView("quality"))} disabled={busy}>
+                  <FlagIcon />
+                  <span className="grow">Answer quality</span>
+                </button>
+              )}
               <button type="button" role="menuitem" className="menu-item" onClick={() => (setOrgMenu(false), setCreating(true))} disabled={busy}>
                 <PlusIcon />
                 <span className="grow">New organization</span>
@@ -739,6 +769,8 @@ export function ChatApp() {
         <DocumentsMain state={docs} org={org} onOpenNav={() => setNavOpen(true)} />
       ) : view === "audit" && org ? (
         <AuditMain state={audit} org={org} onOpenNav={() => setNavOpen(true)} />
+      ) : view === "quality" && org ? (
+        <QualityMain state={quality} org={org} onOpenNav={() => setNavOpen(true)} />
       ) : view === "team" && org && me ? (
         <TeamMain state={team} org={org} meId={me.id} onOpenNav={() => setNavOpen(true)} />
       ) : (
@@ -823,6 +855,13 @@ export function ChatApp() {
                                 >
                                   {copied === answer.id ? <CheckIcon /> : <CopyIcon />}
                                 </button>
+                              )}
+                              {answer.status === "complete" && !answer.id.startsWith("local-") && (
+                                <Rating
+                                  feedback={answer.feedback ?? null}
+                                  verdict={answer.grounding?.verdict}
+                                  onChange={(change) => rate(answer.id, change)}
+                                />
                               )}
                               {answer.grounding && answer.grounding.verdict !== "not_found" && (
                                 <GroundingNote grounding={answer.grounding} />

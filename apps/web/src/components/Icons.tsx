@@ -252,3 +252,25 @@ export const ExpandIcon = ({ size = 16 }: { size?: number }) => (
     <path d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5" />
   </Icon>
 );
+
+// A pressed thumb fills with the control's colour, so a rating reads at a glance.
+export const ThumbUpIcon = ({ filled = false }: { filled?: boolean }) => (
+  <Icon size={15} fill={filled ? "currentColor" : "none"}>
+    <path d="M7 10v11" />
+    <path d="M15 5.9 14 10h5.8a2 2 0 0 1 1.9 2.6l-2.3 7a2 2 0 0 1-1.9 1.4H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h2.8a2 2 0 0 0 1.8-1.1L12 2a3.1 3.1 0 0 1 3 3.9Z" />
+  </Icon>
+);
+
+export const ThumbDownIcon = ({ filled = false }: { filled?: boolean }) => (
+  <Icon size={15} fill={filled ? "currentColor" : "none"}>
+    <path d="M17 14V3" />
+    <path d="M9 18.1 10 14H4.2a2 2 0 0 1-1.9-2.6l2.3-7A2 2 0 0 1 6.5 3H20a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-2.8a2 2 0 0 0-1.8 1.1L12 22a3.1 3.1 0 0 1-3-3.9Z" />
+  </Icon>
+);
+
+export const FlagIcon = ({ size = 15 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M5 21V4" />
+    <path d="M5 4h12l-2.5 4.5L17 13H5" />
+  </Icon>
+);
