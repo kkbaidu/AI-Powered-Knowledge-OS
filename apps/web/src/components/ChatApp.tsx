@@ -443,6 +443,7 @@ export function ChatApp() {
     setShown({
       messageId: message.id,
       number: n,
+      chunkId: source?.chunkId ?? null,
       document: source ? source.document : null,
       section: source?.section ?? null,
       page: source?.page ?? null,
@@ -456,6 +457,7 @@ export function ChatApp() {
       setShown({
         messageId: "live",
         number: n,
+        chunkId: source.chunkId,
         document: source.document,
         section: source.section,
         page: source.page,
@@ -859,7 +861,10 @@ export function ChatApp() {
           </main>
       )}
 
-      {shown && <SourcePanel source={shown} onClose={() => setShown(null)} />}
+      {shown && org && (
+        // A fresh panel per source, so another citation never opens in the last one's document.
+        <SourcePanel key={`${shown.messageId}:${shown.number}`} source={shown} api={api} orgId={org.id} onClose={() => setShown(null)} />
+      )}
     </div>
   );
 }
