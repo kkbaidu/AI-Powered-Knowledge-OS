@@ -39,8 +39,23 @@ Paused, Atlas still costs about **$1.35 a day**: the load balancer and its two a
 | Where the pause lives | One SSM parameter that holds the saved limits | Tags, or limits hard-coded in the scripts | Resume restores exactly what was there, even after the limits change in CDK. The parameter is also the flag that deploys check, so one thing can't disagree with another. It's free. |
 | A deploy while paused | Refuse, with a message | Resume automatically, or ignore it | A deploy would put the scaling limits back to CDK's values and start services against a stopped database. Their release task would fail, and so would the deploy. Resuming is a decision about money, so a person makes it. |
 | Alarms | Disable their actions | Delete them, or let them fire | The alarms and their history stay. Disabling actions is reversible, and it's the documented way to silence planned work. |
-| Valkey and the load balancer | Left running | Delete and recreate them on resume | Neither can be stopped. Deleting means a CloudFormation change on every pause, a new load balancer address and a new CloudFront origin. Resume would take a deploy (about 15 minutes) instead of about 5. Removing them belongs to a teardown, not a pause. |
+| Valkey and the load balancer | Left running | Delete and recreate them on resume | Neither can be stopped. Deleting means a CloudFormation change on every pause, a new load balancer address and a new CloudFront origin. Resume would take a deploy on top of starting Postgres, which alone takes most of the 16 minutes measured below. Removing them belongs to a teardown, not a pause. |
 | Who runs it | An administrator, from a laptop | A schedule, for example nightly from CI | A schedule needs the deploy role to change scaling, alarms and RDS: power it deliberately doesn't have (ADR-032). And a demo is used at unpredictable times. |
+
+## First run, 2026-12-16
+Against production, right after `AtlasCi` was deployed with the new read permission.
+
+| Step | Result |
+|---|---|
+| `pause.sh` | 36s: flag set, 10 alarms muted, 3 services at 0 tasks, Postgres stopping |
+| Site while paused | CloudFront answers 503 |
+| `pause.sh` again | Only reports Postgres's state |
+| Deploy role, simulated | May read `/atlas/paused`, nothing else in SSM |
+| `resume.sh` | 16 minutes, started a minute after the pause: it first waited for Postgres to finish stopping, then started it. Services 1/1/1, all alarms OK and unmuted, flag removed, smoke test passed |
+
+Resume is dominated by Postgres: stopping and starting an RDS instance each take several minutes. Plan on about a quarter of an hour before a demo.
+
+The workflow's refusal can only be exercised once this is on `main`, because a dispatched workflow runs `main`'s copy.
 
 ## Known limitations
 - **Still over budget if paused all month.** Getting under $15 means deleting the load balancer and Valkey between demos, a teardown. That's more involved: AtlasApp's outputs change, and CloudFront's origin needs a new address.

@@ -40,7 +40,7 @@ aws rds wait db-instance-available --db-instance-identifier "$DATABASE"
 SERVICES=()
 while IFS=$'\t' read -r id min max; do
   aws application-autoscaling register-scalable-target --service-namespace ecs \
-    --scalable-dimension ecs:service:DesiredCount --resource-id "$id" --min-capacity "$min" --max-capacity "$max"
+    --scalable-dimension ecs:service:DesiredCount --resource-id "$id" --min-capacity "$min" --max-capacity "$max" >/dev/null
   SERVICES+=("${id##*/}")
 done < <(jq -r '.targets[] | [.resourceId, .min, .max] | @tsv' <<<"$STATE")
 echo "Waiting for ${#SERVICES[@]} services..."

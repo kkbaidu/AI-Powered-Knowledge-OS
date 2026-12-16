@@ -86,7 +86,7 @@ audit event, intact audit chains), deletes it and prints the timings (ADR-033).
 
 Atlas costs about $3.25 a day running. `deploy/pause.sh` scales every service to zero,
 stops Postgres and mutes the alarms, which brings that to about $1.35. `deploy/resume.sh`
-brings it back in about five minutes and runs the smoke test. Deploy to AWS refuses to run
+brings it back in about 15 minutes and runs the smoke test. Deploy to AWS refuses to run
 while Atlas is paused (ADR-034).
 
 Two helpers for a deployed stack, both of which read secrets without echo:

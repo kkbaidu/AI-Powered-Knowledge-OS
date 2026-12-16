@@ -61,7 +61,7 @@ echo "Alarms muted: $(wc -w <<<"$ALARMS" | tr -d ' ')"
 SERVICES=()
 while read -r id; do
   aws application-autoscaling register-scalable-target --service-namespace ecs \
-    --scalable-dimension ecs:service:DesiredCount --resource-id "$id" --min-capacity 0 --max-capacity 0
+    --scalable-dimension ecs:service:DesiredCount --resource-id "$id" --min-capacity 0 --max-capacity 0 >/dev/null
   aws ecs update-service --cluster "$CLUSTER" --service "${id##*/}" --desired-count 0 >/dev/null
   SERVICES+=("${id##*/}")
 done < <(jq -r '.[].resourceId' <<<"$TARGETS")
