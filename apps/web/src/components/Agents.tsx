@@ -605,6 +605,7 @@ function RunView({ state, shown, onShow }: { state: AgentsState; shown: Shown | 
     onShow({
       messageId: run.id,
       number: n,
+      chunkId: source?.chunkId ?? null,
       document: source ? source.document : null,
       section: source?.section ?? null,
       page: source?.page ?? null,

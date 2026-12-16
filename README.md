@@ -202,6 +202,7 @@ Decisions and the reasoning behind them:
 - [ADR-037 Joining from the web app](docs/adr/037-web-onboarding.md)
 - [ADR-038 Confirming email, and resetting a password](docs/adr/038-verify-and-reset.md)
 - [ADR-039 Sign in with Google](docs/adr/039-google-sign-in.md)
+- [ADR-040 Opening a source at the passage](docs/adr/040-source-viewer.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

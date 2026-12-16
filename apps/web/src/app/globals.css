@@ -372,6 +372,64 @@ button:disabled { cursor: default; opacity: 0.4; }
   white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.88rem; line-height: 1.7; color: var(--ink-2);
 }
 .sheet-body .pending, .sheet-body .gone { margin-top: 1.25rem; font-size: 0.88rem; color: var(--muted); }
+.sheet-body .open-doc { width: 100%; margin-top: 1rem; }
+
+/* ---------- The source in its document (ADR-040) ---------- */
+/* The Reading Room: the answer stays on the left, the document takes the room it needs. */
+.app.with-sources:has(.sheet.is-document) { grid-template-columns: var(--rail-w) minmax(22rem, 1fr) minmax(0, 52rem); }
+.sheet.is-document .doc-title { min-width: 0; gap: 0.55rem; }
+.doc-title .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-title .where { flex-shrink: 0; font-weight: 400; color: var(--muted); font-size: 0.8rem; }
+.doc-title .where::before { content: "·"; margin-right: 0.55rem; color: var(--faint); }
+.sheet-bar > .icon-btn:first-child { margin-left: -0.5rem; }
+.sheet-body.viewer { padding: 0; background: var(--rail); }
+.viewer-note { margin: 1.5rem 1.5rem 0; font-size: 0.88rem; color: var(--muted); max-width: 40rem; }
+
+/* DOCX, Markdown, text: the document's words at reading width, the passage marked. */
+.reading { max-width: 40rem; margin: 0 auto; padding: 2rem 2rem 4rem; background: var(--bg); min-height: 100%; }
+.reading section + section { margin-top: 0.9rem; }
+.reading h3 { margin: 1.6rem 0 0.5rem; font-size: 0.98rem; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); text-wrap: balance; }
+.reading section:first-child h3 { margin-top: 0; }
+.reading p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.93rem; line-height: 1.75; color: var(--ink-2); }
+.reading mark.cited {
+  background: var(--mark); color: var(--ink); border-radius: 3px;
+  box-decoration-break: clone; -webkit-box-decoration-break: clone; padding: 0.1em 0.15em; margin: 0 -0.15em;
+  scroll-margin: 6rem;
+}
+
+/* PDF: the page itself, on the rail's grey, like paper on a desk. */
+.pdf { display: grid; justify-items: center; gap: 0.9rem; padding: 0 1.25rem 2.5rem; }
+.pdf-pages {
+  position: sticky; top: 0; z-index: 2; justify-self: stretch; display: flex; align-items: center; gap: 0.25rem;
+  padding: 0.5rem 0; background: var(--rail); border-bottom: 1px solid var(--line); margin: 0 -1.25rem; padding-inline: 1rem;
+}
+.pdf-count { font-size: 0.82rem; color: var(--muted); font-variant-numeric: tabular-nums; padding: 0 0.35rem; }
+.pdf-count b { font-weight: 500; color: var(--ink); }
+.pdf-pages .text-link { margin-left: auto; font-size: 0.8rem; }
+.pdf-page {
+  position: relative; width: 100%; max-width: 100%; min-height: 24rem; background: #ffffff;
+  border-radius: var(--r-xs); box-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 28px -12px rgb(0 0 0 / 0.18);
+  overflow: hidden;
+}
+.pdf-page[aria-busy="true"] { background: color-mix(in srgb, #ffffff 70%, var(--rail)); }
+.pdf-page canvas { display: block; }
+.pdf .viewer-note { margin: 0; justify-self: stretch; }
+/* pdf.js's text layer, the part Atlas uses: invisible text over the drawing, for selection and marking. */
+.textLayer {
+  position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial; transform-origin: 0 0;
+  -webkit-text-size-adjust: none; text-size-adjust: none; forced-color-adjust: none; caret-color: CanvasText;
+  --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; }
+.textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) {
+  z-index: 1; --font-height: 0; font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1; --rotate: 0deg; transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.textLayer .markedContent { display: contents; }
+.textLayer ::selection { background: color-mix(in srgb, #2f6feb 28%, transparent); color: transparent; }
+/* The page is always paper-white, so the mark multiplies onto the printed text in both themes. */
+.textLayer .cited { background: #ffe066; mix-blend-mode: multiply; border-radius: 2px; scroll-margin: 6rem; }
+.textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
 
 
 /* ---------- Chats / Documents / Agents switch ---------- */
@@ -632,6 +690,11 @@ select.field { appearance: none; padding-right: 2.2rem; cursor: pointer;
     border: 1px solid var(--line); border-bottom: none; border-radius: var(--r-lg) var(--r-lg) 0 0; box-shadow: var(--shadow-float);
     @starting-style { opacity: 1; transform: translateY(100%); }
   }
+  /* A document needs the whole screen on a phone; Back returns to the passage. */
+  .sheet.is-document { inset: 0; max-height: none; border: none; border-radius: 0; }
+  .reading { padding: 1.5rem 1.25rem 3rem; }
+  .pdf { padding-inline: 0.75rem; }
+  .pdf-pages { margin-inline: -0.75rem; }
   .sheet-bar .icon-btn { width: 2.75rem; height: 2.75rem; }
 }
 
