@@ -18,6 +18,10 @@ afterAll(() => pool.end());
 
 const queue = (to = `${unique("to")}@example.com`) =>
   queueEmail(db, { organizationId: null, kind: "test", to, subject: "Hello", text: "secret link", html: "<p>secret link</p>" });
+// "Now" for the tests, a second ahead. A queued email's next_attempt_at comes from Postgres's
+// now(), with microseconds; Date has only milliseconds. Inserted and read in the same
+// millisecond, the row would be a few microseconds in the test's future, and not yet due.
+const soon = () => new Date(Date.now() + 1_000);
 const rowOf = async (id: string) => (await db.select().from(emailOutbox).where(eq(emailOutbox.id, id)))[0]!;
 
 describe("email outbox", () => {
@@ -25,18 +29,18 @@ describe("email outbox", () => {
     const id = await queue("ada@example.com");
     const { mailer, sent } = createMemoryMailer();
 
-    expect(await deliverDue(db, mailer)).toEqual({ sent: 1, retrying: 0, failed: 0 });
+    expect(await deliverDue(db, mailer, soon())).toEqual({ sent: 1, retrying: 0, failed: 0 });
     expect(sent).toEqual([{ to: "ada@example.com", subject: "Hello", text: "secret link", html: "<p>secret link</p>" }]);
     expect(await rowOf(id)).toMatchObject({ status: "sent", attempts: 1, textBody: null, htmlBody: null, sentAt: expect.any(Date) });
 
-    expect(await deliverDue(db, mailer)).toEqual({ sent: 0, retrying: 0, failed: 0 });
+    expect(await deliverDue(db, mailer, soon())).toEqual({ sent: 0, retrying: 0, failed: 0 });
     expect(sent).toHaveLength(1);
   });
 
   it("retries after a backoff when the mail server fails, and sends when it is back", async () => {
     const id = await queue();
     const { mailer, sent, failNext } = createMemoryMailer();
-    const now = new Date();
+    const now = soon();
 
     failNext();
     expect(await deliverDue(db, mailer, now)).toEqual({ sent: 0, retrying: 1, failed: 0 });
@@ -55,7 +59,7 @@ describe("email outbox", () => {
     const { mailer, failNext } = createMemoryMailer();
     failNext(MAX_ATTEMPTS);
 
-    let at = Date.now();
+    let at = soon().getTime();
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       await deliverDue(db, mailer, new Date(at));
       at += retryDelayMs(attempt);
@@ -65,7 +69,7 @@ describe("email outbox", () => {
 
   it("never gives the same email to two workers claiming at once", async () => {
     const ids = await Promise.all(Array.from({ length: 15 }, () => queue()));
-    const now = new Date();
+    const now = soon();
 
     const [a, b] = await Promise.all([claimDue(db, now), claimDue(db, now)]);
     const claimed = [...a, ...b].map((e) => e.id);
@@ -75,7 +79,7 @@ describe("email outbox", () => {
 
   it("sends again an email whose worker died while sending, once its claim runs out", async () => {
     const id = await queue();
-    const now = new Date();
+    const now = soon();
     await claimDue(db, now); // a worker took it and was never heard from again
 
     const { mailer, sent } = createMemoryMailer();
