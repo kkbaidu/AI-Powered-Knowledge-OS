@@ -2,7 +2,7 @@
 
 A multi-tenant knowledge platform: upload documents, search them with hybrid retrieval, and chat with citations. Built as a learning project, so every non-obvious decision is written down as an ADR.
 
-**Status:** Foundation and authentication are done, and organizations have tenant isolation, permission checks, member management, invitations, workspaces and document upload. A background worker extracts each document's text, splits it into chunks and embeds them with Gemini, and hybrid search finds chunks by meaning and by keyword. AI chat answers questions from those chunks, streaming the answer with citations, and an evaluation measures both on the repository's own docs. A Next.js web app signs in, streams answers and shows each citation's source, and manages workspaces and their documents: upload, processing status, download and delete, plus each workspace's name, visibility, members and archiving. Agents run a hand-written tool-calling loop over the documents, with the caller's permissions and hard step limits, and pause for a person's approval before saving anything; they can be run from the web app, or switched on to run by themselves on each new document in a workspace. OpenTelemetry traces follow each request through the API, the queue and the worker, with metrics for latency, tokens, search and queues. Production images for the API, worker and web app run behind Caddy, with migrations in a release step, and CI builds, smoke-tests and scans them; merges to main publish them, signed, to GitHub Container Registry. A CDK app describes the AWS deployment (ECS Fargate, RDS with pgvector, ElastiCache, S3, CloudFront). An append-only, hash-chained audit log records who changed what, written with each change, and admins read and verify it in the web app. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
+**Status:** Foundation and authentication are done, and organizations have tenant isolation, permission checks, member management, invitations, workspaces and document upload. A background worker extracts each document's text, splits it into chunks and embeds them with Gemini, and hybrid search finds chunks by meaning and by keyword. AI chat answers questions from those chunks, streaming the answer with citations, and an evaluation measures both on the repository's own docs. A Next.js web app signs up and signs in, creates organizations and switches between them, invites people by email with a role and lets them join from the link, manages members and their roles, streams answers and shows each citation's source, and manages workspaces and their documents: upload, processing status, download and delete, plus each workspace's name, visibility, members and archiving. Agents run a hand-written tool-calling loop over the documents, with the caller's permissions and hard step limits, and pause for a person's approval before saving anything; they can be run from the web app, or switched on to run by themselves on each new document in a workspace. OpenTelemetry traces follow each request through the API, the queue and the worker, with metrics for latency, tokens, search and queues. Production images for the API, worker and web app run behind Caddy, with migrations in a release step, and CI builds, smoke-tests and scans them; merges to main publish them, signed, to GitHub Container Registry. A CDK app describes the AWS deployment (ECS Fargate, RDS with pgvector, ElastiCache, S3, CloudFront). An append-only, hash-chained audit log records who changed what, written with each change, and admins read and verify it in the web app. See [docs/architecture](docs/architecture/) for what exists versus what is planned.
 
 ## Stack
 
@@ -22,8 +22,10 @@ pnpm --filter @atlas/api storage:init         # creates the document bucket (saf
 pnpm dev                                      # API on :4000, the worker, and the web app on http://localhost:3000
 ```
 
-Emails (invitations) never leave your machine: Mailpit catches them all, and shows them at
-http://localhost:8025 (ADR-036).
+Open http://localhost:3000, create an account and then an organization. Invite people from
+Team, in the menu on the organization's name at the foot of the sidebar. Emails never leave
+your machine: Mailpit catches them all, and shows them at http://localhost:8025 (ADR-036).
+The worker sends them, so run it too (`pnpm dev` does).
 
 Traces and metrics (optional, ADR-023):
 
@@ -189,6 +191,7 @@ Decisions and the reasoning behind them:
 - [ADR-034 Pausing Atlas when nobody uses it](docs/adr/034-pause-and-resume.md)
 - [ADR-035 AWS shut down while the product is built](docs/adr/035-aws-shut-down-during-development.md)
 - [ADR-036 Email: a transactional outbox](docs/adr/036-email-outbox.md)
+- [ADR-037 Joining from the web app](docs/adr/037-web-onboarding.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

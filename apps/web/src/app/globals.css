@@ -150,7 +150,20 @@ button:disabled { cursor: default; opacity: 0.4; }
 }
 .field:focus-visible { border-color: var(--ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 10%, transparent); }
 .login .btn { width: 100%; height: 2.6rem; margin-top: 0.35rem; }
-.login .fine { text-align: center; font-size: 0.8rem; color: var(--muted); }
+.login .fine { text-align: center; font-size: 0.8rem; color: var(--muted); text-wrap: pretty; }
+/* A screen with actions but no fields (accepting an invitation): the form's rhythm. */
+.login .panel { width: min(22rem, 100%); display: grid; gap: 1.1rem; }
+.login .hint { font-size: 0.8rem; font-weight: 400; color: var(--muted); }
+.login .aside { margin: 0; font-size: 0.9rem; line-height: 1.5; color: var(--ink-2); text-align: center; text-wrap: pretty; overflow-wrap: anywhere; }
+.login .aside b { font-weight: 500; color: var(--ink); }
+.text-link {
+  color: var(--ink); font-weight: 500; text-decoration: underline; text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px; transition: text-decoration-color 120ms ease;
+}
+.text-link:not(:disabled):active { transform: none; }
+@media (hover: hover) and (pointer: fine) {
+  .text-link:hover { text-decoration-color: currentColor; }
+}
 
 /* ---------- Boot ---------- */
 .boot { display: grid; place-items: center; min-height: 100dvh; color: var(--muted); }
@@ -197,7 +210,7 @@ button:disabled { cursor: default; opacity: 0.4; }
 .convo.active .open, .convo:focus-within .open { padding-right: 2.1rem; }
 .history .none { padding: 0.5rem 0.6rem; font-size: 0.87rem; color: var(--muted); }
 
-.rail-foot { display: flex; align-items: center; gap: 0.65rem; padding: 0.7rem 0.6rem 0.7rem 1rem; border-top: 1px solid var(--line); }
+.rail-foot { position: relative; padding: 0.5rem 0.6rem; border-top: 1px solid var(--line); }
 .avatar {
   display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; flex-shrink: 0;
   border-radius: 50%; background: var(--hover); color: var(--ink-2); font-size: 0.75rem; font-weight: 600;
@@ -644,3 +657,61 @@ select.field { appearance: none; padding-right: 2.2rem; cursor: pointer;
 .ws-member > span span { font-size: 0.8rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 .ws-add { display: flex; gap: 0.5rem; }
 .ws-add .field { flex: 1; min-width: 0; }
+
+/* ---------- Organization menu: switch, Team, new organization, sign out ---------- */
+.org-switch {
+  display: flex; align-items: center; gap: 0.65rem; width: 100%; padding: 0.4rem 0.5rem 0.4rem 0.4rem;
+  border-radius: var(--r-sm); text-align: left; color: var(--muted);
+}
+.org-switch:not(:disabled):active { transform: none; }
+.org-switch[aria-expanded="true"] { background: var(--hover); }
+.menu-scrim { position: fixed; inset: 0; z-index: 20; }
+.org-menu {
+  position: absolute; z-index: 21; left: 0.6rem; right: 0.6rem; bottom: calc(100% - 0.25rem);
+  display: grid; padding: 0.3rem; border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--raised); box-shadow: var(--shadow-float);
+  transform-origin: bottom center; transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+  @starting-style { opacity: 0; transform: translateY(4px) scale(0.98); }
+}
+.org-menu hr { margin: 0.3rem -0.3rem; border: 0; border-top: 1px solid var(--line); }
+.menu-label {
+  margin: 0; padding: 0.4rem 0.55rem 0.3rem; font-size: 0.75rem; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.menu-item {
+  display: flex; align-items: center; gap: 0.6rem; height: 2.1rem; padding: 0 0.55rem;
+  border-radius: 6px; font-size: 0.87rem; color: var(--ink-2); text-align: left;
+}
+.menu-item:not(:disabled):active { transform: none; }
+.menu-item svg { flex-shrink: 0; color: var(--muted); }
+.menu-item .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-item[aria-checked="true"] { color: var(--ink); font-weight: 500; }
+.menu-item[aria-checked="true"] svg { color: var(--ink); }
+.avatar.small { width: 1.35rem; height: 1.35rem; font-size: 0.68rem; }
+@media (hover: hover) and (pointer: fine) {
+  .org-switch:not(:disabled):hover { background: var(--hover); color: var(--ink); }
+  .menu-item:not(:disabled):hover { background: var(--hover); color: var(--ink); }
+}
+
+/* ---------- Team: people, roles and invitations ---------- */
+.team-link { display: flex; align-items: center; gap: 0.5rem; text-decoration: none; }
+.team-link .count { margin-left: auto; font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (hover: hover) and (pointer: fine) {
+  .convo:hover .team-link { padding-right: 0.6rem; }
+}
+.team-member { gap: 0.75rem; }
+.team-member > .avatar, .team-member > .role, .team-member > .icon-spacer { flex: none; }
+.team-member b em { font-style: normal; font-weight: 400; color: var(--muted); }
+.team-member .role { font-size: 0.85rem; color: var(--muted); padding-right: 0.15rem; }
+.role-select { height: 2rem; padding: 0 1.9rem 0 0.6rem; font-size: 0.85rem; width: auto; }
+.ws-add.invite-form .role-select { flex: none; height: 2.5rem; }
+.icon-spacer { width: 2rem; flex-shrink: 0; }
+.invite-sent { flex-wrap: wrap; color: var(--ink-2); }
+.invite-sent b { font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
+.invite-sent > svg { color: var(--ink); }
+.invite-sent .btn-quiet { margin-left: auto; }
+@media (max-width: 560px) {
+  .ws-add.invite-form { flex-wrap: wrap; }
+  .ws-add.invite-form .field[type="email"] { flex-basis: 100%; }
+  .ws-add.invite-form .role-select { flex: 1; }
+}

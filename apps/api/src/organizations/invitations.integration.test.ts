@@ -136,6 +136,72 @@ describe("inviting", () => {
   });
 });
 
+const lookup = (token: string) => request(app).post("/api/v1/invitations/lookup").send({ token });
+
+describe("looking up an invitation from its link", () => {
+  it("says who invited whom to what, without signing in, and does not use it up", async () => {
+    const { owner, orgId, guest, token } = await invited("Developer");
+
+    const res = await lookup(token);
+    expect(res.status).toBe(200);
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(res.body.data.invitation).toEqual({
+      organizationName: expect.any(String),
+      inviterName: owner.email,
+      role: "Developer",
+      email: guest.email,
+      expiresAt: expect.any(String),
+    });
+
+    expect((await accept(guest.token, token)).status).toBe(200);
+    expect(await roleOf(orgId, guest.userId)).toBe("Developer");
+  });
+
+  it("gives one answer for unknown, revoked and used invitations", async () => {
+    const { owner, orgId, guest, token, id } = await invited();
+    expect((await lookup("not-a-real-token")).body.error.code).toBe("INVITATION_INVALID");
+
+    expect((await revoke(owner.token, orgId, id)).status).toBe(204);
+    const revoked = await lookup(token);
+    expect([revoked.status, revoked.body.error.code]).toEqual([404, "INVITATION_INVALID"]);
+
+    const again = await invite(owner.token, orgId, guest.email);
+    await accept(guest.token, again.body.data.token);
+    expect((await lookup(again.body.data.token)).body.error.code).toBe("INVITATION_INVALID");
+  });
+});
+
+describe("roles", () => {
+  const rolesOf = async (token: string, orgId: string) =>
+    (await request(app).get(`/api/v1/organizations/${orgId}/roles`).set("Authorization", bearer(token))).body.data.roles as {
+      name: string;
+      permissions: string[];
+      assignable: boolean;
+    }[];
+
+  it("lists every role, most permissions first, and which ones the caller could give", async () => {
+    const { owner, orgId } = await orgOwnedByNewUser();
+    const admin = await addMember(orgId, "Admin");
+    const viewer = await addMember(orgId, "Viewer");
+
+    const forOwner = await rolesOf(owner.token, orgId);
+    expect(forOwner.map((r) => r.name)).toEqual(["Owner", "Admin", "Developer", "Member", "Viewer"]);
+    expect(forOwner.every((r) => r.assignable)).toBe(true);
+    expect(forOwner.find((r) => r.name === "Viewer")!.permissions).toEqual(["document.read", "workspace.read"]);
+
+    const forAdmin = await rolesOf(admin.token, orgId);
+    expect(forAdmin.filter((r) => !r.assignable).map((r) => r.name)).toEqual(["Owner"]);
+    expect((await rolesOf(viewer.token, orgId)).filter((r) => r.assignable).map((r) => r.name)).toEqual(["Viewer"]);
+  });
+
+  it("is only for members", async () => {
+    const { orgId } = await orgOwnedByNewUser();
+    const stranger = await signedInUser();
+    const res = await request(app).get(`/api/v1/organizations/${orgId}/roles`).set("Authorization", bearer(stranger.token));
+    expect(res.status).toBe(404);
+  });
+});
+
 describe("accepting", () => {
   it("makes the invited person a member with the invited role", async () => {
     const { orgId, guest, token } = await invited("Developer");

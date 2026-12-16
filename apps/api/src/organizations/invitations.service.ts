@@ -90,6 +90,36 @@ export async function createInvitation(
 const invalidInvitation = () =>
   new NotFoundError("This invitation is not valid any more", "INVITATION_INVALID");
 
+export interface InvitationPreview {
+  organizationName: string;
+  inviterName: string;
+  role: string;
+  email: string;
+  expiresAt: Date;
+}
+
+// What the link is for, before the person signs in or creates an account, so the page can
+// say who invited them to what, and fill in the address it was sent to. Anyone holding
+// the token may see this, which is the person it was emailed to: the token is 256 random
+// bits, so it cannot be guessed, and only the invited address can accept it.
+export async function previewInvitation(db: Database, token: string): Promise<InvitationPreview> {
+  const found = await findInvitationByTokenHash(db, hashRefreshToken(token));
+  if (!found || found.expiresAt <= new Date()) throw invalidInvitation();
+  const [organization, role, inviter] = await Promise.all([
+    findOrganizationById(db, found.organizationId),
+    findRoleById(db, found.roleId),
+    findUserById(db, found.invitedBy),
+  ]);
+  if (!organization || !role) throw invalidInvitation();
+  return {
+    organizationName: organization.name,
+    inviterName: inviter?.displayName ?? inviter?.email ?? "Someone",
+    role: role.name,
+    email: found.email,
+    expiresAt: found.expiresAt,
+  };
+}
+
 export interface AcceptedInvitation {
   organization: PublicOrganization;
   role: string;
