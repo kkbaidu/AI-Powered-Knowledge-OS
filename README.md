@@ -205,6 +205,7 @@ Decisions and the reasoning behind them:
 - [ADR-040 Opening a source at the passage](docs/adr/040-source-viewer.md)
 - [ADR-041 Grounded answers, or "not found"](docs/adr/041-grounded-answers.md)
 - [ADR-042 Feedback on answers, and a quality page](docs/adr/042-answer-feedback.md)
+- [ADR-043 Google Drive folders, synced into a workspace](docs/adr/043-google-drive.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

@@ -12,6 +12,7 @@ export const AUDIT_FILTERS = [
   { id: "workspace.", label: "Workspaces" },
   { id: "document.", label: "Documents" },
   { id: "agent.", label: "Agents" },
+  { id: "drive.", label: "Google Drive" },
   { id: "organization.", label: "Organization" },
 ] as const;
 
@@ -83,6 +84,12 @@ export function describeEvent(e: AuditEvent): Part[] {
       return [who, ` approved an agent’s ${tool(m.tool)} action`];
     case "agent.action_declined":
       return [who, ` declined an agent’s ${tool(m.tool)} action`];
+    case "drive.connected":
+      return [who, m.reconnected ? " connected Google Drive again for " : " connected Google Drive to ", workspace, ` as ${str(m.googleEmail)}`];
+    case "drive.folder_chosen":
+      return [who, " chose the Drive folder ", { name: str(m.folder) }, " for ", workspace];
+    case "drive.disconnected":
+      return [who, " disconnected Google Drive from ", workspace];
     default:
       return [who, ` ${e.action}`];
   }

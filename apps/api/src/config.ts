@@ -46,6 +46,16 @@ const envSchema = z.object({
   // redirect URI is APP_URL/api/v1/auth/google/callback. Without both, the button is hidden.
   GOOGLE_CLIENT_ID: z.preprocess((v) => (v === "" ? undefined : v), z.string().min(1).optional()),
   GOOGLE_CLIENT_SECRET: z.preprocess((v) => (v === "" ? undefined : v), z.string().min(1).optional()),
+  // Encrypts what Atlas keeps for connectors, such as Google Drive's refresh tokens
+  // (ADR-043): 32 random bytes, base64. With the Google client, it turns the Drive
+  // connector on. Make one with: openssl rand -base64 32
+  CONNECTOR_SECRET_KEY: z.preprocess(
+    (v) => (v === "" ? undefined : v),
+    z
+      .string()
+      .refine((v) => Buffer.from(v, "base64").length === 32, "must be 32 bytes, base64 (openssl rand -base64 32)")
+      .optional(),
+  ),
   // Only for the restore drill's check (src/restore-check.ts, ADR-033): the database a
   // restored copy came from, and the time it was restored to.
   RESTORE_SOURCE_HOST: z.string().min(1).optional(),
@@ -187,6 +197,17 @@ export function parseConfig(env: NodeJS.ProcessEnv) {
     google:
       e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET
         ? Object.freeze({ clientId: e.GOOGLE_CLIENT_ID, clientSecret: e.GOOGLE_CLIENT_SECRET })
+        : null,
+
+    // The Google Drive connector (ADR-043): the same OAuth client as sign-in, plus a key
+    // to encrypt the tokens it keeps. Off without either.
+    drive:
+      e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET && e.CONNECTOR_SECRET_KEY
+        ? Object.freeze({
+            clientId: e.GOOGLE_CLIENT_ID,
+            clientSecret: e.GOOGLE_CLIENT_SECRET,
+            secretKey: Buffer.from(e.CONNECTOR_SECRET_KEY, "base64"),
+          })
         : null,
 
     auth: Object.freeze({

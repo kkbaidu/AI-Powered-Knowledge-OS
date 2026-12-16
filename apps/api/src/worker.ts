@@ -4,6 +4,10 @@ import { sweepAgentRuns } from "./agents/runSweep.js";
 import { createGeminiEmbeddings } from "./ai/gemini.js";
 import { createGeminiAgent } from "./ai/geminiAgent.js";
 import { createDb } from "./db/client.js";
+import { claimDueConnection } from "./connectors/driveConnections.js";
+import { syncConnection } from "./connectors/driveSync.js";
+import { createGoogleDrive } from "./connectors/googleDrive.js";
+import { createSecretBox } from "./infra/secretBox.js";
 import { createSmtpMailer } from "./email/mailer.js";
 import { deliverDue } from "./email/outbox.js";
 import { createAgentQueue } from "./infra/agentQueue.js";
@@ -21,6 +25,8 @@ import { measuredAgentModel, measuredEmbeddings } from "./telemetry/models.js";
 const SWEEP_EVERY_MS = 60_000;
 // How soon an email goes out after it is queued, at most. A query on an index of due rows.
 const EMAIL_EVERY_MS = 5_000;
+// How soon Sync now starts, at most. Each tick asks for one due folder by an index.
+const DRIVE_EVERY_MS = 10_000;
 
 // The second process, next to the API (server.ts). Same code base, scaled on its own.
 if (!config.gemini.apiKey) {
@@ -89,6 +95,28 @@ const deliverEmail = () => {
   });
 };
 const emailTimer = setInterval(deliverEmail, EMAIL_EVERY_MS);
+
+// Google Drive folders (ADR-043): every few seconds, take one folder that is due (its
+// schedule came round, or someone pressed Sync now) and bring the workspace in step. One
+// at a time per worker; other workers take other folders.
+const drive = config.drive
+  ? { google: createGoogleDrive(config.drive), secrets: createSecretBox(config.drive.secretKey) }
+  : null;
+let syncing: Promise<void> | null = null;
+const syncDrive = () => {
+  if (!drive) return;
+  syncing ??= withSpan("drive.sync", {}, async () => {
+    try {
+      const connection = await claimDueConnection(db);
+      if (connection) await syncConnection({ db, storage, documentQueue: queue, drive: drive.google, secrets: drive.secrets }, connection);
+    } catch (err) {
+      logger.error({ err }, "Drive sync failed; will try again");
+    }
+  }).finally(() => {
+    syncing = null;
+  });
+};
+const driveTimer = setInterval(syncDrive, DRIVE_EVERY_MS);
 void sweep();
 logger.info("Atlas worker started");
 
@@ -96,7 +124,9 @@ async function shutdown(signal: string): Promise<void> {
   logger.info(`Received ${signal}, finishing current documents...`);
   clearInterval(sweepTimer);
   clearInterval(emailTimer);
-  await delivering; // an email being handed to the mail server is finished, not cut off
+  clearInterval(driveTimer);
+  await delivering;
+  await syncing; // a sync stops between files at worst; the next one carries on // an email being handed to the mail server is finished, not cut off
   stopQueueMetrics();
   // Anything cut off here is picked up again by another worker.
   setTimeout(() => process.exit(1), 25_000).unref();

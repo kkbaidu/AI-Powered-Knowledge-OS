@@ -34,6 +34,14 @@ describe("describeEvent", () => {
     );
   });
 
+  it("says what happened to a workspace's Google Drive", () => {
+    expect(text(event("drive.connected", { workspace: "Policies", googleEmail: "ama@example.com", reconnected: false }))).toBe(
+      "[Ama] connected Google Drive to [Policies] as ama@example.com",
+    );
+    expect(text(event("drive.folder_chosen", { workspace: "Policies", folder: "HR" }))).toBe("[Ama] chose the Drive folder [HR] for [Policies]");
+    expect(text(event("drive.disconnected", { workspace: "Policies" }))).toBe("[Ama] disconnected Google Drive from [Policies]");
+  });
+
   it("puts several workspace changes in one sentence", () => {
     expect(text(event("workspace.updated", { workspace: "Handbook", name: { from: "Policies", to: "Handbook" }, archived: { from: false, to: true } }))).toBe(
       "[Ama] renamed the workspace [Policies] to [Handbook] and archived it",

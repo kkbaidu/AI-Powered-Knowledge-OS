@@ -35,6 +35,9 @@ export const AUDIT_ACTIONS = [
   "agent.trigger_disabled",
   "agent.action_approved",
   "agent.action_declined",
+  "drive.connected",
+  "drive.folder_chosen",
+  "drive.disconnected",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

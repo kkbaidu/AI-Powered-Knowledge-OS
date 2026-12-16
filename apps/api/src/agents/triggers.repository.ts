@@ -45,7 +45,7 @@ export async function triggersFor(executor: DbExecutor, agentIds: string[]): Pro
 // document is processed again later.
 export async function queueTriggeredRuns(
   executor: DbExecutor,
-  document: { id: string; name: string; workspaceId: string; origin: "upload" | "agent" },
+  document: { id: string; name: string; workspaceId: string; origin: "upload" | "agent" | "google_drive" },
 ): Promise<string[]> {
   if (document.origin !== "upload") return [];
   const rows = await executor.execute<{ id: string }>(sql`

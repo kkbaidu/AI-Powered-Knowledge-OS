@@ -28,9 +28,10 @@ export const documentFailureReason = pgEnum("document_failure_reason", [
   "processing_error", // kept failing for another reason
 ]);
 
-// upload: a person added it. agent: an agent's note (save_note). Documents written by agents
-// never start agent runs, so an agent that reacts to new documents cannot set itself off.
-export const documentOrigin = pgEnum("document_origin", ["upload", "agent"]);
+// upload: a person added it. agent: an agent's note (save_note). google_drive: synced from
+// a connected folder (ADR-043). Only uploads start agent runs: an agent that reacts to new
+// documents cannot set itself off, and connecting a folder of 500 files starts no 500 runs.
+export const documentOrigin = pgEnum("document_origin", ["upload", "agent", "google_drive"]);
 
 /* ───────────── documents ───────────── */
 export const documents = pgTable(
