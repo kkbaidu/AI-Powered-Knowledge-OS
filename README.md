@@ -59,6 +59,10 @@ gh attestation verify oci://ghcr.io/kkbaidu/atlas-api:main --owner kkbaidu
 
 ## Deploying to AWS
 
+> **Not running at the moment.** Both stacks were deleted on 2026-12-16 while the product
+> is built locally, and the data is kept in a snapshot. Everything below still applies.
+> Going live again is a deploy plus a few steps in ADR-035.
+
 `infra/` deploys those images to AWS (eu-north-1) with CDK: ECS Fargate behind a load
 balancer and CloudFront, RDS Postgres with pgvector, ElastiCache Valkey and S3. It costs
 about $0.15 an hour while running. ADR-028 has the design, the cost breakdown and the
@@ -183,6 +187,7 @@ Decisions and the reasoning behind them:
 - [ADR-032 Least-privilege deploys](docs/adr/032-least-privilege-deploys.md)
 - [ADR-033 Backups and a restore drill](docs/adr/033-backups-and-restore-drill.md)
 - [ADR-034 Pausing Atlas when nobody uses it](docs/adr/034-pause-and-resume.md)
+- [ADR-035 AWS shut down while the product is built](docs/adr/035-aws-shut-down-during-development.md)
 - [ADR-036 Email: a transactional outbox](docs/adr/036-email-outbox.md)
 - [Architecture diagrams](docs/architecture/)
 
