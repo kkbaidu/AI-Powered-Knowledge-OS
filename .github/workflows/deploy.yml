@@ -71,6 +71,17 @@ jobs:
           aws-region: eu-north-1
           role-duration-seconds: 3600
 
+      # A paused Atlas has its services at zero and its database stopped (ADR-034). Deploying
+      # would bring the services back against a stopped database. Only a missing parameter
+      # means "not paused": any other error (a permission, a throttle) stops the deploy too.
+      - name: Refuse while paused
+        run: |
+          if out=$(aws ssm get-parameter --name /atlas/paused --query Parameter.Value --output text 2>&1); then
+            echo "::error::Atlas is paused since $(jq -r .pausedAt <<<"$out"). Run deploy/resume.sh first."
+            exit 1
+          fi
+          grep -q ParameterNotFound <<<"$out" || { echo "::error::Could not check whether Atlas is paused: $out"; exit 1; }
+
       - name: What will change
         working-directory: infra
         run: |

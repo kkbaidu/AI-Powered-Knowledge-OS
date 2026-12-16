@@ -1,7 +1,7 @@
 import { App } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { describe, expect, it } from "vitest";
-import { CiStack } from "../lib/ci-stack.js";
+import { CiStack, PAUSED_PARAMETER } from "../lib/ci-stack.js";
 
 const app = new App();
 const ci = Template.fromStack(
@@ -35,13 +35,15 @@ describe("CI deploy role", () => {
     expect(role!.Properties.MaxSessionDuration).toBe(3600);
   });
 
-  it("can do nothing itself but become CDK's bootstrap roles", () => {
+  it("can do nothing itself but become CDK's bootstrap roles, and read whether Atlas is paused", () => {
     const statements = Object.values(ci.findResources("AWS::IAM::Policy")).flatMap(
       (p) => p.Properties.PolicyDocument.Statement,
     );
-    expect(statements).toHaveLength(1);
+    expect(statements).toHaveLength(2);
     expect(statements[0].Action).toBe("sts:AssumeRole");
     expect(JSON.stringify(statements[0].Resource)).toContain(":role/cdk-hnb659fds-*-123456789012-eu-north-1");
+    expect(statements[1].Action).toBe("ssm:GetParameter");
+    expect(JSON.stringify(statements[1].Resource)).toContain(`:parameter${PAUSED_PARAMETER}`);
     ci.resourceCountIs("AWS::IAM::ManagedPolicy", 0);
     const [role] = Object.values(ci.findResources("AWS::IAM::Role"));
     expect(role!.Properties.ManagedPolicyArns).toBeUndefined();
