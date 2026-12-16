@@ -25,7 +25,14 @@ export const registerBody = z.object({
   email,
   password,
   displayName: z.string().trim().min(1).max(100).optional(),
+  // Signing up from an invitation link: proves the address, so no verification email.
+  invitationToken: z.string().min(1).max(100).optional(),
 });
+
+// A token from an emailed link (verify, reset).
+export const linkTokenBody = z.object({ token: z.string().min(1).max(100) });
+export const emailBody = z.object({ email });
+export const resetPasswordBody = z.object({ token: z.string().min(1).max(100), password });
 
 export type RegisterInput = z.output<typeof registerBody>;
 

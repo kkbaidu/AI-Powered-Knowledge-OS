@@ -39,6 +39,10 @@ export async function updatePasswordHash(
   await executor.update(users).set({ passwordHash }).where(eq(users.id, userId));
 }
 
+export async function updateUserStatus(executor: DbExecutor, userId: string, status: User["status"]): Promise<void> {
+  await executor.update(users).set({ status }).where(eq(users.id, userId));
+}
+
 export async function findUserById(executor: DbExecutor, id: string): Promise<User | null> {
   const [row] = await executor.select().from(users).where(eq(users.id, id)).limit(1);
   return row ?? null;

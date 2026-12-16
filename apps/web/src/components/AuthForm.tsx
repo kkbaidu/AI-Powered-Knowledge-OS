@@ -10,10 +10,16 @@ const PASSWORD_MIN = 12; // the API's rule
 // An invitation link opened while signed out: what it is for, or that it no longer works.
 export type LinkInvitation = { preview: InvitationPreview | null; invalid: boolean };
 
+type Mode = "sign-in" | "sign-up" | "forgot";
+
 interface Props {
   onSignIn: (email: string, password: string) => Promise<void>;
-  onSignUp: (name: string, email: string, password: string) => Promise<void>;
+  // Resolves to whether a confirmation link was emailed (the account waits for it).
+  onSignUp: (name: string, email: string, password: string) => Promise<{ verificationRequired: boolean }>;
+  onResend: (email: string) => Promise<void>;
+  onForgot: (email: string) => Promise<void>;
   invitation: LinkInvitation | null;
+  start?: Mode;
 }
 
 function message(err: unknown): string {
@@ -22,33 +28,100 @@ function message(err: unknown): string {
   return err.message; // one answer for a wrong email or password, on purpose (ADR-006)
 }
 
-export function AuthForm({ onSignIn, onSignUp, invitation }: Props) {
+export function AuthForm({ onSignIn, onSignUp, onResend, onForgot, invitation, start }: Props) {
   const preview = invitation?.preview ?? null;
   // Someone invited is most likely new to Atlas.
-  const [mode, setMode] = useState<"sign-in" | "sign-up">(preview ? "sign-up" : "sign-in");
+  const [mode, setMode] = useState<Mode>(start ?? (preview ? "sign-up" : "sign-in"));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // After sign-up, or signing in before confirming: the address the link went to.
+  const [waiting, setWaiting] = useState<{ email: string; again: boolean } | null>(null);
+  const [resetSentTo, setResetSentTo] = useState<string | null>(null);
   const signUp = mode === "sign-up";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const email = String(form.get("email"));
+    const email = String(form.get("email")).trim();
     const password = String(form.get("password"));
     setBusy(true);
     setError(null);
     try {
-      if (signUp) await onSignUp(String(form.get("name")).trim(), email, password);
-      else await onSignIn(email, password);
+      if (mode === "forgot") {
+        await onForgot(email);
+        setResetSentTo(email);
+      } else if (signUp) {
+        const { verificationRequired } = await onSignUp(String(form.get("name")).trim(), email, password);
+        if (verificationRequired) setWaiting({ email, again: false });
+      } else await onSignIn(email, password);
     } catch (err) {
-      setError(message(err));
+      if (err instanceof ApiError && err.code === "EMAIL_NOT_VERIFIED") setWaiting({ email, again: true });
+      else setError(message(err));
+    } finally {
       setBusy(false);
     }
   }
 
-  function switchMode() {
-    setMode(signUp ? "sign-in" : "sign-up");
+  function go(next: Mode) {
+    setMode(next);
     setError(null);
+    setWaiting(null);
+    setResetSentTo(null);
+  }
+
+  if (waiting) return <CheckEmail email={waiting.email} again={waiting.again} onResend={onResend} onBack={() => go("sign-in")} />;
+
+  if (resetSentTo) {
+    return (
+      <main className="login">
+        <div className="panel">
+          <div className="heading">
+            <Logo size={40} />
+            <h1>Check your email</h1>
+            <p>
+              If <b>{resetSentTo}</b> has an Atlas account, a link to choose a new password is on its way. It works for 30 minutes.
+            </p>
+          </div>
+          <p className="fine">
+            <button type="button" className="text-link" onClick={() => go("sign-in")}>
+              Back to sign in
+            </button>
+          </p>
+        </div>
+      </main>
+    );
+  }
+
+  if (mode === "forgot") {
+    return (
+      <main className="login">
+        <form onSubmit={submit}>
+          <div className="heading">
+            <Logo size={40} />
+            <h1>Reset your password</h1>
+            <p>Enter your account&apos;s email, and we&apos;ll send a link to choose a new password.</p>
+          </div>
+          <label>
+            Email
+            <input className="field" name="email" type="email" placeholder="you@company.com" autoComplete="username" required autoFocus />
+          </label>
+          {error && (
+            <div className="notice" role="alert">
+              <AlertIcon />
+              <p>{error}</p>
+            </div>
+          )}
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? "Sending…" : "Send reset link"}
+          </button>
+          <p className="fine">
+            <button type="button" className="text-link" onClick={() => go("sign-in")}>
+              Back to sign in
+            </button>
+          </p>
+        </form>
+      </main>
+    );
   }
 
   const title = preview ? `Join ${preview.organizationName}` : signUp ? "Create your Atlas account" : "Sign in to Atlas";
@@ -93,7 +166,14 @@ export function AuthForm({ onSignIn, onSignUp, invitation }: Props) {
           />
         </label>
         <label>
-          Password
+          <span className="label-row">
+            Password
+            {!signUp && (
+              <button type="button" className="text-link quiet" onClick={() => go("forgot")}>
+                Forgot password?
+              </button>
+            )}
+          </span>
           <input
             className="field"
             name="password"
@@ -122,11 +202,54 @@ export function AuthForm({ onSignIn, onSignUp, invitation }: Props) {
         </button>
         <p className="fine">
           {signUp ? "Already have an account?" : "New to Atlas?"}{" "}
-          <button type="button" className="text-link" onClick={switchMode}>
+          <button type="button" className="text-link" onClick={() => go(signUp ? "sign-in" : "sign-up")}>
             {signUp ? "Sign in" : "Create an account"}
           </button>
         </p>
       </form>
+    </main>
+  );
+}
+
+// Waiting for the confirmation link: where it went, and a way to send it again.
+function CheckEmail({ email, again, onResend, onBack }: { email: string; again: boolean; onResend: (email: string) => Promise<void>; onBack: () => void }) {
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  async function resend() {
+    setState("sending");
+    try {
+      await onResend(email);
+      setState("sent");
+    } catch {
+      setState("error");
+    }
+  }
+  return (
+    <main className="login">
+      <div className="panel">
+        <div className="heading">
+          <Logo size={40} />
+          <h1>{again ? "Confirm your email first" : "Check your email"}</h1>
+          <p>
+            We sent a link to <b>{email}</b>. Open it to {again ? "finish creating your account" : "confirm the address"}, and you&apos;re in.
+            It works for 24 hours.
+          </p>
+        </div>
+        {state === "error" && (
+          <div className="notice" role="alert">
+            <AlertIcon />
+            <p>The email could not be sent just now. Wait a few minutes, then try again.</p>
+          </div>
+        )}
+        <button type="button" className="btn btn-secondary" onClick={() => void resend()} disabled={state === "sending" || state === "sent"}>
+          {state === "sending" ? "Sending…" : state === "sent" ? "Sent. Check your inbox" : "Send the link again"}
+        </button>
+        <p className="fine">
+          Wrong address, or already confirmed?{" "}
+          <button type="button" className="text-link" onClick={onBack}>
+            Sign in
+          </button>
+        </p>
+      </div>
     </main>
   );
 }

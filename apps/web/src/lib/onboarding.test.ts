@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expiresIn, invitationToken, personName, slugFrom } from "./onboarding";
+import { expiresIn, invitationToken, linkFromHash, personName, slugFrom } from "./onboarding";
 
 describe("invitationToken", () => {
   it("reads the token from the link's fragment", () => {
@@ -11,6 +11,16 @@ describe("invitationToken", () => {
     expect(invitationToken("")).toBeNull();
     expect(invitationToken("#invitation=")).toBeNull();
     expect(invitationToken("#other=1")).toBeNull();
+  });
+});
+
+describe("linkFromHash", () => {
+  it("knows each kind of emailed link", () => {
+    expect(linkFromHash("#verify=v1")).toEqual({ kind: "verify", token: "v1" });
+    expect(linkFromHash("#reset=r_1-x")).toEqual({ kind: "reset", token: "r_1-x" });
+    expect(linkFromHash("#invitation=i1")).toEqual({ kind: "invitation", token: "i1" });
+    expect(linkFromHash("#reset=")).toBeNull();
+    expect(invitationToken("#verify=v1")).toBeNull();
   });
 });
 

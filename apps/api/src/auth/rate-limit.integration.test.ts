@@ -26,6 +26,8 @@ const limits: AuthRateLimits = {
   register: { limit: 3, windowSeconds: 60 },
   loginPerIp: { limit: 6, windowSeconds: 60 },
   loginPerIpAndEmail: { limit: 3, windowSeconds: 60 },
+  emailPerIp: { limit: 6, windowSeconds: 60 },
+  emailPerIpAndEmail: { limit: 2, windowSeconds: 60 },
 };
 
 const base = { auth: testAuthConfig, pgPool: pool, redis, rateLimits: limits };
@@ -179,6 +181,25 @@ describe("login throttling", () => {
     await login(`  ${user.email} `, "wrong-password-xx", ip);
 
     expect((await login(user.email, PASSWORD, ip)).status).toBe(429);
+  });
+});
+
+describe("email link throttling", () => {
+  const ask = (path: string, email: string, ip: string) =>
+    request(app).post(`/api/v1/auth${path}`).set("X-Forwarded-For", ip).send({ email });
+
+  it("limits reset and verification emails per address and per IP, sharing one budget", async () => {
+    const ip = randomIp();
+    const email = `${unique("rl-mail")}@example.com`;
+    expect((await ask("/password-reset", email, ip)).status).toBe(202);
+    expect((await ask("/verify-email/resend", email, ip)).status).toBe(202);
+    const blocked = await ask("/password-reset", email, ip);
+    expect([blocked.status, blocked.body.error.code]).toEqual([429, "RATE_LIMITED"]);
+
+    // Other addresses from the same IP still go, up to the per-IP limit.
+    const statuses: number[] = [];
+    for (let i = 0; i < 5; i++) statuses.push((await ask("/password-reset", `${unique("rl-mail")}@example.com`, ip)).status);
+    expect(statuses).toEqual([202, 202, 202, 429, 429]);
   });
 });
 

@@ -64,6 +64,12 @@ export function createApi(fetchImpl: Fetch = (input, init) => fetch(input, init)
       });
       accessToken = data.accessToken;
     },
+    // A link from an email that signs in (confirming the address, a new password): the API
+    // answers like a login, with the refresh cookie set.
+    async signInWithLink(path: string, body: object) {
+      const data = await json<{ accessToken: string }>(path, { method: "POST", body: JSON.stringify(body) });
+      accessToken = data.accessToken;
+    },
     async logout() {
       await request("/auth/logout", { method: "POST" }, false).catch(() => undefined);
       accessToken = null;

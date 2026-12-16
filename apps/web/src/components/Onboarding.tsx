@@ -162,3 +162,92 @@ export function AcceptInvitation({ preview, invalid, accountEmail, onAccept, onD
     </main>
   );
 }
+
+/* ───────────── Links from emails: a new password, or a link that no longer works ───────────── */
+
+const PASSWORD_MIN = 12;
+
+export function ResetPassword({ onReset, onNewLink }: { onReset: (password: string) => Promise<void>; onNewLink: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const [expired, setExpired] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await onReset(String(new FormData(event.currentTarget).get("password")));
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "LINK_INVALID") setExpired(true);
+      else setError(failure(err));
+      setBusy(false);
+    }
+  }
+
+  if (expired) {
+    return (
+      <LinkProblem
+        title="This reset link no longer works"
+        text="Reset links work once, for 30 minutes, and only the newest one works. Ask for another."
+        action="Send a new link"
+        onAction={onNewLink}
+      />
+    );
+  }
+
+  return (
+    <main className="login">
+      <form onSubmit={submit}>
+        <div className="heading">
+          <Logo size={40} />
+          <h1>Choose a new password</h1>
+          <p>You&apos;ll be signed in here, and signed out everywhere else.</p>
+        </div>
+        <label>
+          New password
+          <input
+            className="field"
+            name="password"
+            type="password"
+            autoComplete="new-password"
+            minLength={PASSWORD_MIN}
+            maxLength={128}
+            aria-describedby="new-password-hint"
+            required
+            autoFocus
+          />
+          <span className="hint" id="new-password-hint">
+            At least {PASSWORD_MIN} characters. A short sentence is easy to remember.
+          </span>
+        </label>
+        {error && (
+          <div className="notice" role="alert">
+            <AlertIcon />
+            <p>{error}</p>
+          </div>
+        )}
+        <button type="submit" className="btn btn-primary" disabled={busy}>
+          {busy ? "Saving…" : "Save and sign in"}
+        </button>
+      </form>
+    </main>
+  );
+}
+
+export function LinkProblem({ title, text, action, onAction }: { title: string; text: string; action: string; onAction: () => void }) {
+  return (
+    <main className="login">
+      <div className="panel">
+        <div className="heading">
+          <Logo size={40} />
+          <h1>{title}</h1>
+          <p>{text}</p>
+        </div>
+        <button type="button" className="btn btn-primary" onClick={onAction}>
+          {action}
+        </button>
+      </div>
+    </main>
+  );
+}
