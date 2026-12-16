@@ -53,6 +53,15 @@ services:
   # Grafana with Tempo (traces), Prometheus (metrics) and Loki, behind one OpenTelemetry
   # collector, in one container: for local use only (ADR-023). Starts only when asked:
   #   docker compose --profile observability up -d
+  # Catches every email the app sends (ADR-036) and shows it at http://localhost:8025.
+  # Nothing reaches a real inbox.
+  mailpit:
+    image: axllent/mailpit:v1.27
+    restart: unless-stopped
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
   observability:
     image: grafana/otel-lgtm:latest
     profiles: ["observability"]

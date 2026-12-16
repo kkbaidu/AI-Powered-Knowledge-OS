@@ -289,6 +289,12 @@ export class AppStack extends Stack {
       httpVersion: cloudfront.HttpVersion.HTTP2_AND_3,
     });
 
+    // Links in emails point at the site (ADR-036). The API refuses to start without it in
+    // production. SMTP settings come with the choice of provider, at go-live.
+    for (const task of [apiTaskDef, workerTaskDef, releaseTaskDef]) {
+      task.defaultContainer!.addEnvironment("APP_URL", `https://${distribution.distributionDomainName}`);
+    }
+
     // ---- Release: migrations before the new version takes traffic ----
     // A function that runs the release task and waits for it, on every deploy that
     // changes the task (a new image tag, new settings). If it fails, the deploy stops

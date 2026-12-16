@@ -31,6 +31,17 @@ const envSchema = z.object({
   // Set by ECS in every task, never by hand: the agent the worker asks for scale-in
   // protection while it has a job running (ADR-031). Unset locally.
   ECS_AGENT_URI: z.url().optional(),
+  // Email (ADR-036): any SMTP server. Locally, Mailpit from docker-compose, which keeps
+  // every message in a web inbox at http://localhost:8025 and delivers none.
+  SMTP_HOST: z.string().default("localhost"),
+  SMTP_PORT: z.coerce.number().int().positive().default(1025),
+  SMTP_SECURE: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
+  SMTP_USER: z.string().min(1).optional(),
+  SMTP_PASSWORD: z.string().min(1).optional(),
+  MAIL_FROM: z.string().min(3).default("Atlas <no-reply@atlas.localhost>"),
+  // Where the web app is, for links in emails. Required in production: a link to
+  // localhost in a real person's inbox is a broken product.
+  APP_URL: z.url().optional(),
   // Only for the restore drill's check (src/restore-check.ts, ADR-033): the database a
   // restored copy came from, and the time it was restored to.
   RESTORE_SOURCE_HOST: z.string().min(1).optional(),
@@ -73,6 +84,12 @@ const envSchema = z.object({
   }
   if (!e.RESTORE_SOURCE_HOST !== !e.RESTORE_POINT) {
     ctx.addIssue({ code: "custom", path: ["RESTORE_POINT"], message: "and RESTORE_SOURCE_HOST go together" });
+  }
+  if (e.NODE_ENV === "production" && !e.APP_URL) {
+    ctx.addIssue({ code: "custom", path: ["APP_URL"], message: "is required in production" });
+  }
+  if (!e.SMTP_USER !== !e.SMTP_PASSWORD) {
+    ctx.addIssue({ code: "custom", path: ["SMTP_PASSWORD"], message: "and SMTP_USER go together" });
   }
   if (e.S3_BUCKET) {
     if (!e.AWS_REGION) ctx.addIssue({ code: "custom", path: ["AWS_REGION"], message: "is required with S3_BUCKET" });
@@ -146,6 +163,19 @@ export function parseConfig(env: NodeJS.ProcessEnv) {
       e.RESTORE_SOURCE_HOST && e.RESTORE_POINT
         ? Object.freeze({ sourceHost: e.RESTORE_SOURCE_HOST, point: new Date(e.RESTORE_POINT) })
         : null,
+
+    email: Object.freeze({
+      smtp: Object.freeze({
+        host: e.SMTP_HOST,
+        port: e.SMTP_PORT,
+        secure: e.SMTP_SECURE,
+        user: e.SMTP_USER,
+        password: e.SMTP_PASSWORD,
+      }),
+      from: e.MAIL_FROM,
+      // No trailing slash, so links can be built as `${appUrl}/...`.
+      appUrl: (e.APP_URL ?? "http://localhost:3000").replace(/\/+$/, ""),
+    }),
 
     auth: Object.freeze({
       accessTokenSecret: e.JWT_ACCESS_SECRET,

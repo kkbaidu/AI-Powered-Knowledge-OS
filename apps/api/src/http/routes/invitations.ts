@@ -13,14 +13,14 @@ import { validate, type Validated } from "../middleware/validate.js";
 
 // Mounted at /organizations/:organizationId/invitations, behind requireAuth and
 // requireMembership.
-export function invitationsRouter(db: Database): Router {
+export function invitationsRouter(db: Database, appUrl: string): Router {
   const router = Router();
   router.use(requirePermission("member.invite"));
 
   router.post("/", validate({ body: createInvitationBody }), async (req, res) => {
     const { body } = res.locals.validated as Validated<{ body: typeof createInvitationBody }>;
     const { organizationId } = getMembership(res);
-    const data = await createInvitation(db, organizationId, getAuth(res).userId, body);
+    const data = await createInvitation(db, organizationId, getAuth(res).userId, body, appUrl);
     req.log.info({ organizationId, invitationId: data.invitation.id, role: body.role }, "Invitation created");
     res.set("Cache-Control", "no-store"); // the body carries a secret
     res.status(201).json({ success: true, data });
