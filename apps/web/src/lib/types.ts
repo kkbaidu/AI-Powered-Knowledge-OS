@@ -1,4 +1,5 @@
 // Shapes of the API responses this app reads (see apps/api/src/http/routes/chat.ts).
+import type { Grounding } from "./grounding";
 export interface Organization {
   id: string;
   name: string;
@@ -25,6 +26,7 @@ export interface Message {
   role: "user" | "assistant";
   content: string;
   status: "complete" | "interrupted" | "failed";
+  grounding?: Grounding | null; // null for questions, unfinished answers and older answers
   citations: { number: number; source: CitedSource | null }[];
 }
 

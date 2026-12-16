@@ -203,6 +203,7 @@ Decisions and the reasoning behind them:
 - [ADR-038 Confirming email, and resetting a password](docs/adr/038-verify-and-reset.md)
 - [ADR-039 Sign in with Google](docs/adr/039-google-sign-in.md)
 - [ADR-040 Opening a source at the passage](docs/adr/040-source-viewer.md)
+- [ADR-041 Grounded answers, or "not found"](docs/adr/041-grounded-answers.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

@@ -1,4 +1,5 @@
-import { foreignKey, index, integer, pgEnum, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import type { Grounding } from "../../chat/grounding.js";
 import { documentChunks } from "./documents.js";
 import { organizationMembers, timestamps } from "./identity.js";
 import { workspaces } from "./workspaces.js";
@@ -53,6 +54,9 @@ export const messages = pgTable(
     model: text("model"),
     inputTokens: integer("input_tokens"),
     outputTokens: integer("output_tokens"),
+    // For complete answers: how each sentence held up against its sources (ADR-041). Null
+    // for questions, unfinished answers, and answers written before the check existed.
+    grounding: jsonb("grounding").$type<Grounding>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("messages_conversation_created_idx").on(t.conversationId, t.createdAt)],
