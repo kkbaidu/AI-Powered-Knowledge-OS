@@ -20,6 +20,9 @@ export interface CiStackProps extends StackProps {
 // Lets GitHub Actions deploy without any stored AWS key. A workflow asks GitHub for a
 // short-lived signed token (OIDC); AWS checks the signature and the claims in it, and hands
 // back credentials for this role, valid for an hour at most (ADR-029).
+/** Exists only while Atlas is paused; holds what deploy/resume.sh restores (ADR-034). */
+export const PAUSED_PARAMETER = "/atlas/paused";
+
 export class CiStack extends Stack {
   constructor(scope: Construct, id: string, props: CiStackProps) {
     super(scope, id, props);
@@ -53,6 +56,16 @@ export class CiStack extends Stack {
       new iam.PolicyStatement({
         actions: ["sts:AssumeRole"],
         resources: [`arn:${this.partition}:iam::${this.account}:role/cdk-hnb659fds-*-${this.account}-${this.region}`],
+      }),
+    );
+
+    // And one read of its own: whether Atlas is paused (deploy/pause.sh, ADR-034). A deploy
+    // while paused would start services against a stopped database, so the workflow
+    // refuses instead.
+    role.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ["ssm:GetParameter"],
+        resources: [`arn:${this.partition}:ssm:${this.region}:${this.account}:parameter${PAUSED_PARAMETER}`],
       }),
     );
 
