@@ -36,6 +36,27 @@ A backup that has never been restored is a hope, not a plan. What's needed is a 
 | The copy | A temporary instance, deleted by a trap on exit | Restore over production | Restoring in place destroys the evidence if it goes wrong. A side-by-side copy also lets you recover a single table, by copying from it, without rolling back everything else. |
 | Document recovery | Versioning with 30 days of old versions | Cross-region replication, or AWS Backup for S3 | Versioning covers the likely cases: a bug that overwrites or deletes, or a mistaken delete. Replication guards against losing a region. That costs a second bucket and is out of scope for a demo. |
 
+## First drill, 2026-12-16
+Run by hand with `deploy/restore-drill.sh` against production, image `sha-3a828f1`. It passed.
+
+| Measure | Result |
+|---|---|
+| Restore point | 10:17:10 UTC, the latest restorable second |
+| Data at risk (drill start minus restore point) | 5m 25s |
+| Until the copy was available | 19m 23s |
+| Until the copy was verified | 20m 22s |
+| Schema | 14 migrations, the same as production |
+| Audit events before the point | 12 of 12 |
+| Audit chains intact | 4 of 4 |
+| Other tables | All counts equal to production (no writes after the point) |
+
+Afterwards only the production instance remained, with no retained backups of the copy and no task still running.
+
+What the numbers say:
+- **RPO is about 5 minutes,** not "any second". RDS uploads transaction logs to S3 every 5 minutes, so the latest restorable time trails the present by up to that much. A failure now loses up to the last 5 minutes of writes.
+- **About two thirds of the RTO was RDS taking its first backup of the copy.** The copy existed after about 3 minutes, then spent most of the rest in `backing-up` before RDS called it `available`. An instance in `backing-up` already accepts connections, so a real recovery could cut over well before `available`. The drill waits for `available` to measure the conservative case.
+- **Allow about 20 minutes to get back to serving,** plus the time to point the app at the copy (see Known limitations).
+
 ## Known limitations
 - **Same account and region.** The backups live in the production account. Someone with administrator access there, or the loss of `eu-north-1`, takes them too. The fix is cross-account copies, for example with AWS Backup and a vault lock.
 - **The database and the files aren't restored to the same instant.** A file restored from a version and a database restored to a point can disagree. For example, a document row can point at a file that has since been deleted, or the other way round.
