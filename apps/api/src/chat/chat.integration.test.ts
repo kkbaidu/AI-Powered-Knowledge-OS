@@ -101,7 +101,7 @@ describe("asking a question", () => {
 
     expect(res.headers["content-type"]).toContain("text/event-stream");
     expect(res.headers["cache-control"]).toBe("no-store, no-transform"); // or proxies buffer it
-    expect(stream.map((e) => e.event)).toEqual(["sources", "token", "token", "token", "done"]);
+    expect(stream.map((e) => e.event)).toEqual(["sources", "token", "token", "token", "checking", "done"]);
     expect(stream[0]!.data[0]).toMatchObject({ number: 1, document: { id: doc.id }, workspace: { name: "Open" } });
     expect(stream.filter((e) => e.event === "token").map((e) => e.data.text).join("")).toBe(
       "Refunds take five days [1] and need approval [3].",
@@ -120,7 +120,8 @@ describe("asking a question", () => {
       },
     ]);
     const [saved] = await db.select().from(messages).where(eq(messages.id, stream.at(-1)!.data.messageId));
-    expect(saved).toMatchObject({ model: "fake-chat", inputTokens: 100, outputTokens: 3 });
+    // The answer's cost includes its check: 100 + 50 in, 3 + 10 out.
+    expect(saved).toMatchObject({ model: "fake-chat", inputTokens: 150, outputTokens: 13 });
   });
 
   it("gives the model the sources and earlier turns, and only what the person can see", async () => {
@@ -153,6 +154,7 @@ describe("asking a question", () => {
 
     expect(stream.map((e) => e.event)).toEqual(["sources", "token", "done"]);
     expect(stream[1]!.data.text).toBe(NO_SOURCES_ANSWER);
+    expect(stream[2]!.data.grounding).toMatchObject({ verdict: "not_found", sentences: [] });
     expect(model.requests).toHaveLength(0);
   });
 
@@ -168,6 +170,91 @@ describe("asking a question", () => {
 
     expect(model.requests[0]!.messages.at(-1)!.text).toContain("Refunds: hidden.");
     expect(model.requests[0]!.messages.at(-1)!.text).not.toContain("Refunds: open.");
+  });
+});
+
+describe("checking the answer against its sources", () => {
+  const grounding = async (app: ReturnType<typeof appWith>, token: string, url: string) =>
+    (await request(app).get(url).set(as(token))).body.data.messages[1].grounding;
+
+  it("marks each sentence, keeps the result with the answer, and says where it searched", async () => {
+    const { owner, orgId, open, base } = await setup();
+    await addDocument(open, owner.userId, "Refunds take five days.");
+    const colleague = await addMember(orgId, "Member");
+    const model = createFakeChat(["Refunds take five days [1]. ", "Here is more. ", "Cash is refunded at once [1]."], {
+      verdicts: ["supported", "no_claim", "unsupported"],
+    });
+    const app = appWith(model);
+    const id = await startConversation(app, colleague.token, base);
+
+    const { events: stream } = await ask(app, colleague.token, `${base}/${id}`, "refunds?");
+
+    const check = model.requests[1]!;
+    expect(check.responseSchema).toBeDefined();
+    expect(check.messages[0]!.text).toContain("Refunds take five days.");
+    const done = stream.at(-1)!.data;
+    expect(done.grounding.verdict).toBe("partial");
+    expect(done.grounding.sentences.map((s: { verdict: string }) => s.verdict)).toEqual(["supported", "no_claim", "unsupported"]);
+    // A member sees the organization's workspaces, not the owner's private one.
+    expect(done.grounding.searched).toEqual([{ id: open.id, name: "Open" }]);
+    expect(await grounding(app, colleague.token, `${base}/${id}`)).toEqual(done.grounding);
+  });
+
+  it("is grounded when every claim is supported, and searched only the conversation's workspace", async () => {
+    const { owner, hidden, base } = await setup();
+    await addDocument(hidden, owner.userId, "Refunds take five days.");
+    const app = appWith(createFakeChat(["Refunds take five days [1]."]));
+    const id = await startConversation(app, owner.token, base, { workspaceId: hidden.id });
+
+    await ask(app, owner.token, `${base}/${id}`, "refunds?");
+
+    expect(await grounding(app, owner.token, `${base}/${id}`)).toMatchObject({
+      verdict: "grounded",
+      searched: [{ id: hidden.id, name: "Hidden" }],
+    });
+  });
+
+  it("counts an answer nothing supports, or a refusal, as not found; a refusal needs no check", async () => {
+    const { owner, open, base } = await setup();
+    await addDocument(open, owner.userId, "Refunds take five days.");
+    const unsupported = appWith(createFakeChat(["Refunds take a year [1]."], { verdicts: ["unsupported"] }));
+    const first = await startConversation(unsupported, owner.token, base);
+    await ask(unsupported, owner.token, `${base}/${first}`, "refunds?");
+    expect((await grounding(unsupported, owner.token, `${base}/${first}`)).verdict).toBe("not_found");
+
+    const refusing = createFakeChat(["I couldn't find that in your documents."]);
+    const app = appWith(refusing);
+    const second = await startConversation(app, owner.token, base);
+    const { events: stream } = await ask(app, owner.token, `${base}/${second}`, "holidays?");
+    expect(stream.map((e) => e.event)).not.toContain("checking");
+    expect(refusing.requests).toHaveLength(1);
+    expect(stream.at(-1)!.data.grounding).toMatchObject({ verdict: "not_found", sentences: [{ verdict: "no_claim" }] });
+  });
+
+  it("keeps the answer, marked unchecked, when the check fails", async () => {
+    const { owner, open, base } = await setup();
+    await addDocument(open, owner.userId, "Refunds take five days.");
+    const app = appWith(createFakeChat(["Refunds take five days [1]."], { verdicts: "fail" }));
+    const id = await startConversation(app, owner.token, base);
+
+    const { events: stream } = await ask(app, owner.token, `${base}/${id}`, "refunds?");
+
+    expect(stream.at(-1)).toMatchObject({ event: "done", data: { status: "complete", grounding: { verdict: "unchecked" } } });
+    const [saved] = await db.select().from(messages).where(eq(messages.id, stream.at(-1)!.data.messageId));
+    expect(saved).toMatchObject({ status: "complete", content: "Refunds take five days [1]." });
+  });
+
+  it("isn't run for an answer that didn't finish", async () => {
+    const { owner, open, base } = await setup();
+    await addDocument(open, owner.userId, "Refunds.");
+    const model = createFakeChat(["Partial [1] ", "answer"], { failAfter: 1 });
+    const app = appWith(model);
+    const id = await startConversation(app, owner.token, base);
+
+    await ask(app, owner.token, `${base}/${id}`, "refunds");
+
+    expect(model.requests).toHaveLength(1);
+    expect(await grounding(app, owner.token, `${base}/${id}`)).toBeNull();
   });
 });
 

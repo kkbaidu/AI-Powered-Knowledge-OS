@@ -44,12 +44,16 @@ export function createGeminiChat({
 }: Options): ChatModel {
   return {
     model: GEMINI_CHAT_MODEL,
-    async *stream({ system, messages }: ChatRequest, signal: AbortSignal): AsyncIterable<ChatEvent> {
+    async *stream({ system, messages, responseSchema }: ChatRequest, signal: AbortSignal): AsyncIterable<ChatEvent> {
       const body = JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
         contents: messages.map((m) => ({ role: m.role, parts: [{ text: m.text }] })),
         // Minimal thinking: answers start sooner, and thinking is billed as output.
-        generationConfig: { maxOutputTokens, thinkingConfig: { thinkingLevel: "MINIMAL" } },
+        generationConfig: {
+          maxOutputTokens,
+          thinkingConfig: { thinkingLevel: "MINIMAL" },
+          ...(responseSchema ? { responseMimeType: "application/json", responseSchema } : {}),
+        },
       });
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
       const send = () =>
