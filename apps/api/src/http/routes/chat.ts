@@ -12,6 +12,7 @@ import {
   type Conversation,
 } from "../../chat/chat.repository.js";
 import { createConversationBody, sendMessageBody } from "../../chat/chat.schemas.js";
+import { clearFeedback, feedbackBody, feedbackFor, findRatableAnswer, setFeedback } from "../../feedback/feedback.js";
 import { answerQuestion, type ChatDeps, type Send } from "../../chat/chat.service.js";
 import type { WorkspaceViewer } from "../../workspaces/workspaces.repository.js";
 import { findVisibleWorkspace } from "../../workspaces/workspaces.repository.js";
@@ -84,11 +85,8 @@ export function chatRouter(deps: ChatRouterDeps): Router {
   router.get("/:conversationId", async (req, res) => {
     const conversation = await loadConversation(req, res);
     const messages = await listMessages(db, conversation.id);
-    const cited = await citationsFor(
-      db,
-      viewerOf(res),
-      messages.map((m) => m.id),
-    );
+    const ids = messages.map((m) => m.id);
+    const [cited, feedback] = await Promise.all([citationsFor(db, viewerOf(res), ids), feedbackFor(db, ids)]);
     res.status(200).json({
       success: true,
       data: {
@@ -99,6 +97,7 @@ export function chatRouter(deps: ChatRouterDeps): Router {
           content: m.content,
           status: m.status,
           grounding: m.grounding,
+          feedback: feedback.get(m.id) ?? null,
           createdAt: m.createdAt,
           citations: cited
             .filter((c) => c.messageId === m.id)
@@ -117,6 +116,28 @@ export function chatRouter(deps: ChatRouterDeps): Router {
   router.delete("/:conversationId", async (req, res) => {
     const conversation = await loadConversation(req, res);
     await deleteConversation(db, viewerOf(res), conversation.id);
+    res.status(204).end();
+  });
+
+  // A thumbs up or down on one answer (ADR-042). Rating again replaces it; DELETE takes it back.
+  async function loadAnswer(req: Request, res: Response) {
+    const conversation = await loadConversation(req, res);
+    const id = z.uuid().safeParse(req.params.messageId);
+    const answer = id.success ? await findRatableAnswer(db, conversation.id, id.data) : null;
+    if (!answer) throw new NotFoundError("Answer not found", "ANSWER_NOT_FOUND");
+    return answer;
+  }
+
+  router.put("/:conversationId/messages/:messageId/feedback", validate({ body: feedbackBody }), async (req, res) => {
+    const { body } = res.locals.validated as Validated<{ body: typeof feedbackBody }>;
+    const answer = await loadAnswer(req, res);
+    const feedback = await setFeedback(db, answer.id, body);
+    res.status(200).json({ success: true, data: { feedback } });
+  });
+
+  router.delete("/:conversationId/messages/:messageId/feedback", async (req, res) => {
+    const answer = await loadAnswer(req, res);
+    await clearFeedback(db, answer.id);
     res.status(204).end();
   });
 

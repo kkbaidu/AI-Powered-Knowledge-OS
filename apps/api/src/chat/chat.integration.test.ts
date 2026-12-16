@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import request from "supertest";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import type { Redis } from "ioredis";
 import type { ChatModel } from "../ai/chat.js";
 import { createApp } from "../app.js";
@@ -296,7 +296,9 @@ describe("when things go wrong", () => {
 
     await expect.poll(() => model.signals[0]?.aborted).toBe(true);
     await expect
-      .poll(async () => (await db.select().from(messages).where(eq(messages.conversationId, id))).map((m) => m.status))
+      .poll(async () =>
+        (await db.select().from(messages).where(eq(messages.conversationId, id)).orderBy(asc(messages.createdAt))).map((m) => m.status),
+      )
       .toEqual(["complete", "interrupted"]);
     server.close();
   });

@@ -1,4 +1,5 @@
 // Shapes of the API responses this app reads (see apps/api/src/http/routes/chat.ts).
+import type { Feedback } from "./feedback";
 import type { Grounding } from "./grounding";
 export interface Organization {
   id: string;
@@ -27,6 +28,7 @@ export interface Message {
   content: string;
   status: "complete" | "interrupted" | "failed";
   grounding?: Grounding | null; // null for questions, unfinished answers and older answers
+  feedback?: Feedback | null; // the reader's thumbs up or down, on finished answers
   citations: { number: number; source: CitedSource | null }[];
 }
 

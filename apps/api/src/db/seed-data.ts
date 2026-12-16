@@ -17,6 +17,7 @@ export const PERMISSIONS = [
   { name: "agent.execute", description: "Run agents" },
   { name: "integration.manage", description: "Manage integrations" },
   { name: "audit.read", description: "View the audit log" },
+  { name: "quality.read", description: "Review answer feedback and unanswered questions" },
 ] as const;
 
 export type PermissionName = (typeof PERMISSIONS)[number]["name"];
