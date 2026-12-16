@@ -6,7 +6,7 @@ import { config } from "../config.js";
 import { createApp } from "../app.js";
 import { createPostgresPool } from "../infra/postgres.js";
 import { createDb } from "../db/client.js";
-import { organizationInvitations, organizationMembers, users } from "../db/schema/index.js";
+import { emailOutbox, organizationInvitations, organizationMembers, users } from "../db/schema/index.js";
 import { seedPermissions } from "../db/seed-permissions.js";
 import { hashRefreshToken } from "../auth/tokens.js";
 import { assertDatabaseReady, expectPgError, unique } from "../test/integration.js";
@@ -75,6 +75,29 @@ describe("inviting", () => {
     expect(listed.body.data.invitations).toEqual([
       { id, email: guest.email, role: "Member", invitedBy: owner.userId, expiresAt: expect.any(String) },
     ]);
+  });
+
+  it("emails the invitee a link carrying the token after #, in the same transaction", async () => {
+    const { orgId, guest, token } = await invited("Developer");
+
+    const emails = await db.select().from(emailOutbox).where(eq(emailOutbox.organizationId, orgId));
+    expect(emails).toHaveLength(1);
+    const [email] = emails;
+    expect(email).toMatchObject({ kind: "invitation", toAddress: guest.email, status: "pending" });
+    expect(email!.subject).toMatch(/invited you to .+ on Atlas/);
+    const link = `http://localhost:3000/#invitation=${token}`;
+    expect(email!.textBody).toContain(link);
+    expect(email!.htmlBody).toContain(link);
+    expect(email!.textBody).toContain("as Developer");
+  });
+
+  it("queues no email when the invitation is refused", async () => {
+    const { owner, orgId } = await orgOwnedByNewUser();
+    const developer = await addMember(orgId, "Developer");
+
+    expect((await invite(owner.token, orgId, developer.email)).body.error.code).toBe("ALREADY_MEMBER");
+    expect((await invite(developer.token, orgId, `${unique("x")}@example.com`)).status).toBe(403);
+    expect(await db.select().from(emailOutbox).where(eq(emailOutbox.organizationId, orgId))).toEqual([]);
   });
 
   it("answers the same way whether or not the address has an account", async () => {

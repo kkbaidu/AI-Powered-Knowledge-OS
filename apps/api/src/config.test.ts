@@ -100,7 +100,7 @@ describe("parseConfig: auth", () => {
   it("only marks cookies Secure in production", () => {
     expect(parseConfig(validEnv).auth.secureCookies).toBe(false);
     expect(parseConfig({ ...validEnv, NODE_ENV: "test" }).auth.secureCookies).toBe(false);
-    expect(parseConfig({ ...validEnv, NODE_ENV: "production" }).auth.secureCookies).toBe(true);
+    expect(parseConfig({ ...validEnv, NODE_ENV: "production", APP_URL: "https://atlas.example.com" }).auth.secureCookies).toBe(true);
   });
 
   it("coerces TTL overrides to numbers", () => {
@@ -177,6 +177,20 @@ describe("parseConfig: storage", () => {
 describe("parseConfig: queue metrics", () => {
   it("publishes nowhere by default", () => {
     expect(parseConfig(validEnv).queueMetrics).toBeNull();
+  });
+
+  it("sends email through Mailpit on localhost unless told otherwise", () => {
+    expect(parseConfig(validEnv).email).toEqual({
+      smtp: { host: "localhost", port: 1025, secure: false, user: undefined, password: undefined },
+      from: "Atlas <no-reply@atlas.localhost>",
+      appUrl: "http://localhost:3000",
+    });
+    expect(parseConfig({ ...validEnv, APP_URL: "https://atlas.example.com/" }).email.appUrl).toBe("https://atlas.example.com");
+  });
+
+  it("requires APP_URL in production, and an SMTP user and password together", () => {
+    expect(() => parseConfig({ ...validEnv, NODE_ENV: "production" })).toThrow(/APP_URL/);
+    expect(() => parseConfig({ ...validEnv, SMTP_USER: "atlas" })).toThrow(/SMTP_PASSWORD/);
   });
 
   it("has no restore check unless both of its settings are given", () => {

@@ -37,13 +37,14 @@ export interface OrganizationsRouterDeps {
   storage: FileStorage;
   documentQueue: DocumentQueue;
   rateLimiter: RateLimiter;
+  appUrl: string;
   embedder?: EmbeddingProvider;
   chatModel?: ChatModel;
   agentModel?: AgentModel;
 }
 
 export function organizationsRouter(deps: OrganizationsRouterDeps): Router {
-  const { db, auth, storage, documentQueue, rateLimiter, embedder, chatModel, agentModel } = deps;
+  const { db, auth, storage, documentQueue, rateLimiter, appUrl, embedder, chatModel, agentModel } = deps;
   const router = Router();
 
   // Every route here touches tenant data, so all of them use the session-checked mode: a
@@ -103,7 +104,7 @@ export function organizationsRouter(deps: OrganizationsRouterDeps): Router {
   );
 
   router.use("/:organizationId/members", requireMembership(db), membersRouter(db));
-  router.use("/:organizationId/invitations", requireMembership(db), invitationsRouter(db));
+  router.use("/:organizationId/invitations", requireMembership(db), invitationsRouter(db, appUrl));
   router.use("/:organizationId/audit", requireMembership(db), auditRouter(db));
   router.use("/:organizationId/workspaces", requireMembership(db), workspacesRouter({ db, storage, documentQueue }));
   router.use(

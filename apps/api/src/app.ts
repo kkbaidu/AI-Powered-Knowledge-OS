@@ -35,6 +35,8 @@ export type AppDependencies = HealthDeps & {
   rateLimits?: AuthRateLimits;
   // Reverse proxies in front of the API. 0 ignores X-Forwarded-For (see config.ts).
   trustProxyHops?: number;
+  // Where the web app is, for links in emails (config.email.appUrl).
+  appUrl?: string;
 };
 
 // Exported so a test can prove the largest legitimate auth body still fits.
@@ -75,6 +77,7 @@ export function createApp(deps: AppDependencies): Express {
       storage: deps.storage,
       documentQueue: deps.documentQueue,
       rateLimiter: deps.rateLimiter,
+      appUrl: deps.appUrl ?? "http://localhost:3000",
       ...(deps.embedder ? { embedder: deps.embedder } : {}),
       ...(deps.chatModel ? { chatModel: deps.chatModel } : {}),
       ...(deps.agentModel ? { agentModel: deps.agentModel } : {}),
