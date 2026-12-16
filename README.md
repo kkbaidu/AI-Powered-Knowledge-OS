@@ -84,6 +84,11 @@ deleted or overwritten documents stay recoverable for 30 days. `deploy/restore-d
 restores production into a temporary copy, checks it against production (schema, every
 audit event, intact audit chains), deletes it and prints the timings (ADR-033).
 
+Atlas costs about $3.25 a day running. `deploy/pause.sh` scales every service to zero,
+stops Postgres and mutes the alarms, which brings that to about $1.35. `deploy/resume.sh`
+brings it back in about five minutes and runs the smoke test. Deploy to AWS refuses to run
+while Atlas is paused (ADR-034).
+
 Two helpers for a deployed stack, both of which read secrets without echo:
 `deploy/set-gemini-key.sh` checks the Gemini key with Google, stores it, and restarts the API and
 worker. `deploy/create-account.sh` creates the first account and organization.
@@ -174,6 +179,7 @@ Decisions and the reasoning behind them:
 - [ADR-031 Scaling the worker on its queue](docs/adr/031-worker-queue-scaling.md)
 - [ADR-032 Least-privilege deploys](docs/adr/032-least-privilege-deploys.md)
 - [ADR-033 Backups and a restore drill](docs/adr/033-backups-and-restore-drill.md)
+- [ADR-034 Pausing Atlas when nobody uses it](docs/adr/034-pause-and-resume.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions
