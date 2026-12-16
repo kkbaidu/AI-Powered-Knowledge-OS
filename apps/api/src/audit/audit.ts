@@ -13,6 +13,7 @@ export const AUDIT_ACTIONS = [
   "auth.email_verified",
   "auth.password_reset_requested",
   "auth.password_reset",
+  "auth.oauth_linked",
   "organization.created",
   "organization.updated",
   "invitation.created",

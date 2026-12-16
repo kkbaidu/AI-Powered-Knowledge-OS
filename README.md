@@ -28,6 +28,12 @@ name at the foot of the sidebar. Emails never leave your machine: Mailpit catche
 and shows them at http://localhost:8025 (ADR-036). The worker sends them, so run it too
 (`pnpm dev` does).
 
+Sign in with Google (optional, ADR-039): in Google Cloud, under APIs & Services → Credentials,
+create an OAuth client ID of type "Web application" with the authorized redirect URI
+`http://localhost:3000/api/v1/auth/google/callback`. Put its ID and secret in `.env` as
+`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, and restart the API. Without them, the button
+doesn't show.
+
 Traces and metrics (optional, ADR-023):
 
 ```bash
@@ -195,6 +201,7 @@ Decisions and the reasoning behind them:
 - [ADR-036 Email: a transactional outbox](docs/adr/036-email-outbox.md)
 - [ADR-037 Joining from the web app](docs/adr/037-web-onboarding.md)
 - [ADR-038 Confirming email, and resetting a password](docs/adr/038-verify-and-reset.md)
+- [ADR-039 Sign in with Google](docs/adr/039-google-sign-in.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

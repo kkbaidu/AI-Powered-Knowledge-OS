@@ -30,6 +30,9 @@ x-backend-env: &backend-env
   SMTP_HOST: mailpit
   SMTP_PORT: 1025
   APP_URL: http://localhost:${ATLAS_WEB_PORT:-8080}
+  # Sign in with Google (ADR-039): optional, the button is hidden without both.
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
 
 x-api-image: &api-image
   image: atlas-api:${ATLAS_VERSION:-local}

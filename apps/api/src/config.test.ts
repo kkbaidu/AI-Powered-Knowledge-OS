@@ -193,6 +193,16 @@ describe("parseConfig: queue metrics", () => {
     expect(() => parseConfig({ ...validEnv, SMTP_USER: "atlas" })).toThrow(/SMTP_PASSWORD/);
   });
 
+  it("turns Google sign-in on only with both its settings, and treats empty as unset", () => {
+    expect(parseConfig(validEnv).google).toBeNull();
+    expect(parseConfig({ ...validEnv, GOOGLE_CLIENT_ID: "", GOOGLE_CLIENT_SECRET: "" }).google).toBeNull();
+    expect(() => parseConfig({ ...validEnv, GOOGLE_CLIENT_ID: "id.apps.googleusercontent.com" })).toThrow(/GOOGLE_CLIENT_SECRET/);
+    expect(parseConfig({ ...validEnv, GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "s" }).google).toEqual({
+      clientId: "id",
+      clientSecret: "s",
+    });
+  });
+
   it("has no restore check unless both of its settings are given", () => {
     expect(parseConfig(validEnv).restoreCheck).toBeNull();
     expect(
