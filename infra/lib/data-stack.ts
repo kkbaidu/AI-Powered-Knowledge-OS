@@ -1,4 +1,4 @@
-import { Duration, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
+import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from "aws-cdk-lib";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as elasticache from "aws-cdk-lib/aws-elasticache";
 import * as rds from "aws-cdk-lib/aws-rds";
@@ -64,7 +64,11 @@ export class DataStack extends Stack {
       storageType: rds.StorageType.GP3,
       storageEncrypted: true,
       multiAz: false,
+      // Seven days of point-in-time recovery, to any second (ADR-033). Kept when the
+      // instance is deleted, until they expire: deleting the database must not delete
+      // the way back.
       backupRetention: Duration.days(7),
+      deleteAutomatedBackups: false,
       deletionProtection: true,
       removalPolicy: RemovalPolicy.SNAPSHOT,
       // Every connection must use TLS (the default since Postgres 15, stated so it stays).
@@ -118,7 +122,13 @@ export class DataStack extends Stack {
       enforceSSL: true,
       objectOwnership: s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
       removalPolicy: RemovalPolicy.RETAIN,
-      lifecycleRules: [{ abortIncompleteMultipartUploadAfter: Duration.days(7) }],
+      // A deleted or overwritten file stays recoverable for 30 days (ADR-033). A delete
+      // only adds a marker; the old version is removed by the rule below, not by anyone.
+      versioned: true,
+      lifecycleRules: [
+        { abortIncompleteMultipartUploadAfter: Duration.days(7) },
+        { noncurrentVersionExpiration: Duration.days(30), expiredObjectDeleteMarker: true },
+      ],
     });
 
     // Signs access tokens. Generated here, never seen by anyone.
@@ -126,5 +136,8 @@ export class DataStack extends Stack {
       secretName: "atlas/jwt-access-secret",
       generateSecretString: { passwordLength: 64, excludePunctuation: true },
     });
+
+    // For deploy/restore-drill.sh.
+    new CfnOutput(this, "DatabaseIdentifier", { value: this.database.instanceIdentifier });
   }
 }

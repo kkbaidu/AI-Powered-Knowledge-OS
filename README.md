@@ -79,6 +79,11 @@ task and a small ceiling (ADR-030, which also has the one-time email subscriptio
 worker scales from 1 to 3 tasks on its queue backlog, and a task with a job running is
 protected from scale-in, so no agent run is cut off (ADR-031).
 
+Postgres keeps 7 days of point-in-time recovery, even if the instance is deleted, and
+deleted or overwritten documents stay recoverable for 30 days. `deploy/restore-drill.sh`
+restores production into a temporary copy, checks it against production (schema, every
+audit event, intact audit chains), deletes it and prints the timings (ADR-033).
+
 Two helpers for a deployed stack, both of which read secrets without echo:
 `deploy/set-gemini-key.sh` checks the Gemini key with Google, stores it, and restarts the API and
 worker. `deploy/create-account.sh` creates the first account and organization.
@@ -168,6 +173,7 @@ Decisions and the reasoning behind them:
 - [ADR-030 Alarms, a dashboard and autoscaling](docs/adr/030-alarms-and-autoscaling.md)
 - [ADR-031 Scaling the worker on its queue](docs/adr/031-worker-queue-scaling.md)
 - [ADR-032 Least-privilege deploys](docs/adr/032-least-privilege-deploys.md)
+- [ADR-033 Backups and a restore drill](docs/adr/033-backups-and-restore-drill.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions
