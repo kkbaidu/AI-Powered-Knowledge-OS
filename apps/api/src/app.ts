@@ -7,6 +7,7 @@ import { notFound } from "./http/middleware/notFound.js";
 import type { Config } from "./config.js";
 import { healthRouter, type HealthDeps } from "./http/routes/health.js";
 import { authRouter } from "./http/routes/auth.js";
+import type { OAuthProvider } from "./auth/google.js";
 import { organizationsRouter } from "./http/routes/organizations.js";
 import { acceptInvitationRouter } from "./http/routes/invitations.js";
 import { createDb } from "./db/client.js";
@@ -37,6 +38,8 @@ export type AppDependencies = HealthDeps & {
   trustProxyHops?: number;
   // Where the web app is, for links in emails (config.email.appUrl).
   appUrl?: string;
+  // Sign in with Google, when configured (ADR-039).
+  google?: OAuthProvider;
 };
 
 // Exported so a test can prove the largest legitimate auth body still fits.
@@ -69,6 +72,7 @@ export function createApp(deps: AppDependencies): Express {
       rateLimiter: deps.rateLimiter,
       appUrl: deps.appUrl ?? "http://localhost:3000",
       ...(deps.rateLimits ? { rateLimits: deps.rateLimits } : {}),
+      ...(deps.google ? { google: deps.google } : {}),
     }));
   app.use(
     "/api/v1/organizations",

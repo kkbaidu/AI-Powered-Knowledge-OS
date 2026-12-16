@@ -42,6 +42,10 @@ const envSchema = z.object({
   // Where the web app is, for links in emails. Required in production: a link to
   // localhost in a real person's inbox is a broken product.
   APP_URL: z.url().optional(),
+  // Sign in with Google (ADR-039): an OAuth client of type "Web application", whose
+  // redirect URI is APP_URL/api/v1/auth/google/callback. Without both, the button is hidden.
+  GOOGLE_CLIENT_ID: z.preprocess((v) => (v === "" ? undefined : v), z.string().min(1).optional()),
+  GOOGLE_CLIENT_SECRET: z.preprocess((v) => (v === "" ? undefined : v), z.string().min(1).optional()),
   // Only for the restore drill's check (src/restore-check.ts, ADR-033): the database a
   // restored copy came from, and the time it was restored to.
   RESTORE_SOURCE_HOST: z.string().min(1).optional(),
@@ -87,6 +91,9 @@ const envSchema = z.object({
   }
   if (e.NODE_ENV === "production" && !e.APP_URL) {
     ctx.addIssue({ code: "custom", path: ["APP_URL"], message: "is required in production" });
+  }
+  if (!e.GOOGLE_CLIENT_ID !== !e.GOOGLE_CLIENT_SECRET) {
+    ctx.addIssue({ code: "custom", path: ["GOOGLE_CLIENT_SECRET"], message: "and GOOGLE_CLIENT_ID go together" });
   }
   if (!e.SMTP_USER !== !e.SMTP_PASSWORD) {
     ctx.addIssue({ code: "custom", path: ["SMTP_PASSWORD"], message: "and SMTP_USER go together" });
@@ -176,6 +183,11 @@ export function parseConfig(env: NodeJS.ProcessEnv) {
       // No trailing slash, so links can be built as `${appUrl}/...`.
       appUrl: (e.APP_URL ?? "http://localhost:3000").replace(/\/+$/, ""),
     }),
+
+    google:
+      e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET
+        ? Object.freeze({ clientId: e.GOOGLE_CLIENT_ID, clientSecret: e.GOOGLE_CLIENT_SECRET })
+        : null,
 
     auth: Object.freeze({
       accessTokenSecret: e.JWT_ACCESS_SECRET,

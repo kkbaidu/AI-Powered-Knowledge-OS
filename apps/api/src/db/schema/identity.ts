@@ -247,3 +247,30 @@ export const accountTokens = pgTable(
     index("account_tokens_user_purpose_idx").on(t.userId, t.purpose),
   ],
 );
+
+/* ───────────── oauth identities ───────────── */
+// A way to sign in other than a password: one row per account at an outside provider.
+// Matched by the provider's subject (its stable user id), never by email: an address can
+// change or be given to someone else, a subject cannot (ADR-039).
+export const oauthProvider = pgEnum("oauth_provider", ["google"]);
+
+export const oauthIdentities = pgTable(
+  "oauth_identities",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    provider: oauthProvider("provider").notNull(),
+    subject: text("subject").notNull(),
+    // The address the provider gave when linked; for people reading the table, not matching.
+    email: text("email").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // sign-in looks up by (provider, subject)
+    uniqueIndex("oauth_identities_provider_subject_uq").on(t.provider, t.subject),
+    // one account at each provider per person
+    uniqueIndex("oauth_identities_user_provider_uq").on(t.userId, t.provider),
+  ],
+);

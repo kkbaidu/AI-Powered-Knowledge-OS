@@ -17,7 +17,17 @@ import {
   verifyEmail,
   type LoginResult,
 } from "../../auth/auth.service.js";
-import { clearRefreshCookie, readCookie, REFRESH_COOKIE_NAME, setRefreshCookie } from "../../auth/cookies.js";
+import {
+  clearOAuthCookie,
+  clearRefreshCookie,
+  OAUTH_COOKIE_NAME,
+  readCookie,
+  REFRESH_COOKIE_NAME,
+  setOAuthCookie,
+  setRefreshCookie,
+} from "../../auth/cookies.js";
+import { newAuthorizationRequest, type AuthorizationRequest, type OAuthProvider } from "../../auth/google.js";
+import { signInWithProvider } from "../../auth/oauth.service.js";
 import { AppError, AuthError } from "../../types/errors.js";
 import { rateLimit, resetRateLimit } from "../middleware/rateLimit.js";
 import { getAuth, requireAuth } from "../middleware/requireAuth.js";
@@ -29,6 +39,8 @@ export interface AuthRouterDeps {
   rateLimiter: RateLimiter;
   appUrl: string;
   rateLimits?: AuthRateLimits;
+  // Sign in with Google; absent when it isn't configured (ADR-039).
+  google?: OAuthProvider;
 }
 
 export function authRouter({
@@ -37,6 +49,7 @@ export function authRouter({
   rateLimiter,
   appUrl,
   rateLimits = DEFAULT_AUTH_RATE_LIMITS,
+  google,
 }: AuthRouterDeps): Router {
   const router = Router();
   const limits = authRateLimitRules(rateLimits);
@@ -108,6 +121,53 @@ export function authRouter({
     const { body } = res.locals.validated as Validated<{ body: typeof resetPasswordBody }>;
     const context = { userAgent: req.get("user-agent"), ipAddress: req.ip };
     signedIn(res, await resetPassword(db, body.token, body.password, context, auth));
+  });
+
+  // Which ways to sign in the web app should offer.
+  router.get("/providers", (_req, res) => {
+    res.status(200).json({ success: true, data: { google: Boolean(google) } });
+  });
+
+  // Sign in with Google (ADR-039). The browser navigates here, so both routes answer with
+  // redirects, never JSON: on to Google, then back to the web app, with any failure as a
+  // code after "#" for the page to explain.
+  const redirectUri = `${appUrl}/api/v1/auth/google/callback`;
+  const backToApp = (res: Response, error?: string) =>
+    res.redirect(303, error ? `${appUrl}/#signin-error=${error}` : `${appUrl}/`);
+
+  router.get("/google", (_req, res) => {
+    if (!google) return backToApp(res, "google_unavailable");
+    const attempt = newAuthorizationRequest();
+    setOAuthCookie(res, Buffer.from(JSON.stringify(attempt)).toString("base64url"), auth);
+    res.redirect(303, google.authorizationUrl(attempt, redirectUri));
+  });
+
+  router.get("/google/callback", rateLimit(rateLimiter, [limits.loginPerIp]), async (req, res) => {
+    const attempt = readAttempt(readCookie(req, OAUTH_COOKIE_NAME));
+    clearOAuthCookie(res, auth); // one use, whatever happens next
+    if (!google) return backToApp(res, "google_unavailable");
+    if (req.query.error === "access_denied") return backToApp(res, "google_cancelled");
+
+    const { code, state } = req.query;
+    // The state must be the one this browser was given: otherwise someone could finish
+    // their own sign-in in your browser, and you'd be using their account (login CSRF).
+    if (!attempt || typeof code !== "string" || typeof state !== "string" || state !== attempt.state) {
+      req.log.warn({ hasAttempt: Boolean(attempt) }, "Google sign-in: state missing or mismatched");
+      return backToApp(res, "google_failed");
+    }
+
+    try {
+      const profile = await google.exchange(code, attempt, redirectUri);
+      const context = { userAgent: req.get("user-agent"), ipAddress: req.ip };
+      const result = await signInWithProvider(db, "google", profile, context, auth);
+      // The web app picks the session up from this cookie, as after a reload.
+      setRefreshCookie(res, result.refreshToken, auth);
+      backToApp(res);
+    } catch (err) {
+      const known = err instanceof AppError ? OAUTH_ERRORS[err.code] : undefined;
+      if (!known) req.log.error({ err }, "Google sign-in failed");
+      backToApp(res, known ?? "google_failed");
+    }
   });
 
   router.post(
@@ -196,4 +256,22 @@ export function authRouter({
   });
 
   return router;
+}
+
+// Failures the person can act on, by the code the page shows them.
+const OAUTH_ERRORS: Record<string, string> = {
+  OAUTH_EMAIL_UNVERIFIED: "google_email_unverified",
+  OAUTH_ACCOUNT_MISMATCH: "google_account_mismatch",
+  ACCOUNT_SUSPENDED: "account_suspended",
+};
+
+function readAttempt(cookie: string | undefined): AuthorizationRequest | null {
+  if (!cookie) return null;
+  try {
+    const value = JSON.parse(Buffer.from(cookie, "base64url").toString()) as Partial<AuthorizationRequest>;
+    const ok = [value.state, value.nonce, value.codeVerifier].every((v) => typeof v === "string" && v.length >= 32);
+    return ok ? (value as AuthorizationRequest) : null;
+  } catch {
+    return null;
+  }
 }
