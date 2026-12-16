@@ -3,28 +3,34 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ApiError, createApi } from "@/lib/api";
 import { readServerEvents } from "@/lib/serverEvents";
-import type { Conversation, Message, Organization, SourceSummary } from "@/lib/types";
+import type { Conversation, InvitationPreview, Message, Organization, SourceSummary } from "@/lib/types";
 import { Answer } from "./Answer";
 import { AgentList, AgentsMain, useAgents } from "./Agents";
 import { AuditFilters, AuditMain, useAudit } from "./Audit";
 import { DocumentsMain, useDocuments, WorkspaceList } from "./Documents";
+import { TeamMain, TeamNav, useTeam } from "./Team";
+import { AcceptInvitation, CreateOrganization } from "./Onboarding";
+import { AuthForm, type LinkInvitation } from "./AuthForm";
+import { invitationToken, randomSuffix, slugFrom } from "@/lib/onboarding";
 import { citedNumbers } from "@/lib/answerText";
 import { groupByDate } from "@/lib/dateGroups";
 import {
   AlertIcon,
   ArrowUpIcon,
   CheckIcon,
+  ChevronsIcon,
   CloseIcon,
   CopyIcon,
   DocumentIcon,
   Logo,
   MenuIcon,
   NewChatIcon,
+  PeopleIcon,
+  PlusIcon,
   SignOutIcon,
   StopIcon,
   TrashIcon,
 } from "./Icons";
-import { LoginForm } from "./LoginForm";
 import { SourcePanel, type ShownSource } from "./SourcePanel";
 
 const api = createApi();
@@ -37,13 +43,47 @@ interface Live {
   sources: SourceSummary[] | null; // null until the search is done
 }
 
-type View = "chats" | "agents" | "documents" | "audit";
+// Team is not a tab: it opens from the organization menu at the foot of the rail.
+type View = "chats" | "agents" | "documents" | "audit" | "team";
 const VIEWS: View[] = ["chats", "documents", "agents", "audit"];
-const VIEW_LABEL: Record<View, string> = { chats: "Chats", documents: "Documents", agents: "Agents", audit: "Audit" };
+const LAST_ORG = "atlas.organization"; // which organization to open next time: an id, not a secret
+
+interface Me {
+  id: string;
+  email: string;
+  displayName: string | null;
+}
+
+// An invitation link this tab was opened with (#invitation=…), until it is accepted or set aside.
+interface LinkState extends LinkInvitation {
+  token: string;
+}
+
+function rememberedOrg(): string | null {
+  try {
+    return localStorage.getItem(LAST_ORG);
+  } catch {
+    return null;
+  }
+}
+
+function rememberOrg(id: string) {
+  try {
+    localStorage.setItem(LAST_ORG, id);
+  } catch {
+    // Storage refused (private mode): the first organization opens next time.
+  }
+}
+const VIEW_LABEL: Record<View, string> = { chats: "Chats", documents: "Documents", agents: "Agents", audit: "Audit", team: "Team" };
 
 export function ChatApp() {
   const [phase, setPhase] = useState<"starting" | "signed-out" | "ready">("starting");
   const [org, setOrg] = useState<Organization | null>(null);
+  const [orgs, setOrgs] = useState<Organization[]>([]);
+  const [me, setMe] = useState<Me | null>(null);
+  const [link, setLink] = useState<LinkState | null>(null);
+  const [creating, setCreating] = useState(false); // another organization, from the menu
+  const [orgMenu, setOrgMenu] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -57,19 +97,47 @@ export function ChatApp() {
   const agents = useAgents(api, org);
   const docs = useDocuments(api, org);
   const audit = useAudit(api, org);
+  const team = useTeam(api, org);
   const stopRef = useRef<AbortController | null>(null);
   const answerRef = useRef(""); // the live answer so far, readable after the stream ends
   const endRef = useRef<HTMLDivElement | null>(null);
 
-  const enter = useCallback(async () => {
-    const { organizations } = await api.json<{ organizations: Organization[] }>("/organizations");
-    const first = organizations[0] ?? null;
-    if (first) {
-      const list = await api.json<{ conversations: Conversation[] }>(`/organizations/${first.id}/conversations`);
-      setConversations(list.conversations);
-    }
-    setOrg(first);
+  const enter = useCallback(async (preferId?: string) => {
+    const [{ user }, { organizations }] = await Promise.all([
+      api.json<{ user: Me }>("/auth/me"),
+      api.json<{ organizations: Organization[] }>("/organizations"),
+    ]);
+    const wanted = preferId ?? rememberedOrg();
+    const chosen = organizations.find((o) => o.id === wanted) ?? organizations[0] ?? null;
+    setConversations(chosen ? (await api.json<{ conversations: Conversation[] }>(`/organizations/${chosen.id}/conversations`)).conversations : []);
+    if (chosen) rememberOrg(chosen.id);
+    setMe(user);
+    setOrgs(organizations);
+    setOrg(chosen);
+    setActiveId(null);
+    setMessages([]);
+    setShown(null);
+    setView("chats");
+    setCreating(false);
+    setNavOpen(false);
     setPhase("ready");
+  }, []);
+
+  // An invitation link: read the token from the fragment, then ask what it is for. The
+  // link stays in the address bar until it is used or set aside, so a reload keeps it.
+  useEffect(() => {
+    function read() {
+      const token = invitationToken(window.location.hash);
+      if (!token) return;
+      setLink({ token, preview: null, invalid: false });
+      api
+        .json<{ invitation: InvitationPreview }>("/invitations/lookup", { method: "POST", body: JSON.stringify({ token }) })
+        .then(({ invitation }) => setLink({ token, preview: invitation, invalid: false }))
+        .catch(() => setLink({ token, preview: null, invalid: true }));
+    }
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
   }, []);
 
   // On load, the refresh cookie (if any) signs the person back in.
@@ -92,13 +160,67 @@ export function ChatApp() {
 
   async function login(email: string, password: string) {
     await api.login(email, password);
+    // "Sign in and join": with the invited address, accept at once. If that fails, the
+    // invitation screen shows next, and can say why.
+    if (link?.preview && link.preview.email.toLowerCase() === email.trim().toLowerCase()) {
+      const joined = await join(link.token).catch(() => null);
+      if (joined) return enter(joined);
+    }
     await enter();
+  }
+
+  // Accepts an invitation and returns the organization joined.
+  async function join(token: string): Promise<string> {
+    const { organization } = await api.json<{ organization: Organization }>("/invitations/accept", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    });
+    setLinkAside();
+    return organization.id;
+  }
+
+  async function signUp(name: string, email: string, password: string) {
+    await api.json("/auth/register", { method: "POST", body: JSON.stringify({ displayName: name, email, password }) });
+    await login(email, password);
+  }
+
+  function setLinkAside() {
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    setLink(null);
+  }
+
+  async function acceptLink() {
+    if (link) await enter(await join(link.token));
+  }
+
+  // The slug never shows; if the one made from the name is taken, try once with an ending.
+  async function createOrg(name: string) {
+    const create = (slug: string) =>
+      api.json<{ organization: Organization }>("/organizations", { method: "POST", body: JSON.stringify({ name, slug }) });
+    let created;
+    try {
+      created = await create(slugFrom(name));
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.code !== "ORGANIZATION_SLUG_TAKEN") throw err;
+      created = await create(slugFrom(name, randomSuffix()));
+    }
+    await enter(created.organization.id);
+  }
+
+  async function chooseOrg(id: string) {
+    setOrgMenu(false);
+    if (id === org?.id || live) return;
+    stopRef.current?.abort();
+    await enter(id);
   }
 
   async function logout() {
     stopRef.current?.abort();
     await api.logout();
     setPhase("signed-out");
+    setOrgMenu(false);
+    setMe(null);
+    setOrgs([]);
     setOrg(null);
     setConversations([]);
     setActiveId(null);
@@ -115,6 +237,7 @@ export function ChatApp() {
     // Every time, not once: another view may have changed them (an agent's note).
     if (next === "documents") docs.load().catch(() => undefined);
     if (next === "audit") void audit.load();
+    if (next === "team") void team.load();
   }
 
   async function open(id: string | null) {
@@ -252,7 +375,31 @@ export function ChatApp() {
         <span className="sr-only">Loading…</span>
       </main>
     );
-  if (phase === "signed-out") return <LoginForm onLogin={login} />;
+  // An invitation link waits for its lookup, so the form opens knowing whom it is for.
+  const lookingUp = !!link && !link.preview && !link.invalid;
+  if (phase === "signed-out" && !lookingUp) return <AuthForm key={link?.token ?? "none"} onSignIn={login} onSignUp={signUp} invitation={link} />;
+
+  if (phase === "signed-out" || (link && me)) {
+    return link && me && !lookingUp ? (
+      <AcceptInvitation
+        preview={link.preview}
+        invalid={link.invalid}
+        accountEmail={me.email}
+        onAccept={acceptLink}
+        onDismiss={setLinkAside}
+        onSwitchAccount={() => void logout()}
+      />
+    ) : (
+      <main className="boot" aria-busy="true">
+        <Logo size={36} />
+        <span className="sr-only">Loading the invitation…</span>
+      </main>
+    );
+  }
+
+  if (!org || creating) {
+    return <CreateOrganization onCreate={createOrg} onCancel={org ? () => setCreating(false) : undefined} onSignOut={() => void logout()} />;
+  }
 
   async function copy(id: string, text: string) {
     try {
@@ -373,6 +520,8 @@ export function ChatApp() {
           <WorkspaceList state={docs} onPicked={() => setNavOpen(false)} />
         ) : view === "audit" ? (
           <AuditFilters state={audit} onPicked={() => setNavOpen(false)} />
+        ) : view === "team" ? (
+          <TeamNav state={team} onPicked={() => setNavOpen(false)} />
         ) : (
           <>
             <div className="rail-new">
@@ -410,16 +559,52 @@ export function ChatApp() {
             </div>
           </>
         )}
-        <div className="rail-foot">
-          <span className="avatar" aria-hidden="true">
-            {org?.name.charAt(0).toUpperCase() ?? "?"}
-          </span>
-          <span className="who">
-            <b>{org?.name ?? "No organization"}</b>
-            {org && <span>{org.role}</span>}
-          </span>
-          <button type="button" className="icon-btn" onClick={logout} aria-label="Sign out" title="Sign out">
-            <SignOutIcon />
+        <div className="rail-foot" onKeyDown={(e) => e.key === "Escape" && orgMenu && (e.stopPropagation(), setOrgMenu(false))}>
+          {orgMenu && <div className="menu-scrim" onClick={() => setOrgMenu(false)} aria-hidden="true" />}
+          {orgMenu && (
+            <div className="org-menu" id="org-menu" role="menu" aria-label="Organization">
+              <p className="menu-label">{me?.email}</p>
+              {orgs.map((o) => (
+                <button key={o.id} type="button" role="menuitemradio" aria-checked={o.id === org.id} className="menu-item" onClick={() => void chooseOrg(o.id)} disabled={busy}>
+                  <span className="avatar small" aria-hidden="true">
+                    {o.name.charAt(0).toUpperCase()}
+                  </span>
+                  <span className="grow">{o.name}</span>
+                  {o.id === org.id && <CheckIcon />}
+                </button>
+              ))}
+              <hr />
+              <button type="button" role="menuitem" className="menu-item" onClick={() => (setOrgMenu(false), switchView("team"))} disabled={busy}>
+                <PeopleIcon />
+                <span className="grow">Team</span>
+              </button>
+              <button type="button" role="menuitem" className="menu-item" onClick={() => (setOrgMenu(false), setCreating(true))} disabled={busy}>
+                <PlusIcon />
+                <span className="grow">New organization</span>
+              </button>
+              <hr />
+              <button type="button" role="menuitem" className="menu-item" onClick={() => void logout()}>
+                <SignOutIcon />
+                <span className="grow">Sign out</span>
+              </button>
+            </div>
+          )}
+          <button
+            type="button"
+            className="org-switch"
+            onClick={() => setOrgMenu((o) => !o)}
+            aria-haspopup="menu"
+            aria-expanded={orgMenu}
+            aria-controls={orgMenu ? "org-menu" : undefined}
+          >
+            <span className="avatar" aria-hidden="true">
+              {org.name.charAt(0).toUpperCase()}
+            </span>
+            <span className="who">
+              <b>{org.name}</b>
+              <span>{org.role}</span>
+            </span>
+            <ChevronsIcon />
           </button>
         </div>
       </nav>
@@ -430,6 +615,8 @@ export function ChatApp() {
         <DocumentsMain state={docs} org={org} onOpenNav={() => setNavOpen(true)} />
       ) : view === "audit" && org ? (
         <AuditMain state={audit} org={org} onOpenNav={() => setNavOpen(true)} />
+      ) : view === "team" && org && me ? (
+        <TeamMain state={team} org={org} meId={me.id} onOpenNav={() => setNavOpen(true)} />
       ) : (
           <main className={empty ? "chat is-empty" : "chat"}>
             <header className="chat-bar">
