@@ -27,13 +27,20 @@ describe("cutoff table", () => {
 describe("answer scores", () => {
   it("separates answering, refusing and citing", () => {
     const scores = answerScores([
-      { answerable: true, refused: false, cited: 2, citedRelevant: 1 },
-      { answerable: true, refused: false, cited: 1, citedRelevant: 0 },
+      { answerable: true, refused: false, cited: 2, citedRelevant: 1, claims: 2, supportedClaims: 2 },
+      { answerable: true, refused: false, cited: 1, citedRelevant: 0, claims: 3, supportedClaims: 1 },
       { answerable: true, refused: true, cited: 0, citedRelevant: 0 },
       { answerable: false, refused: true, cited: 0, citedRelevant: 0 },
       { answerable: false, refused: false, cited: 1, citedRelevant: 0 },
     ]);
-    expect(scores).toEqual({ answered: 0.667, correctRefusals: 0.5, citedRelevantSource: 0.5, citationPrecision: 0.333 });
+    expect(scores).toEqual({
+      answered: 0.667,
+      correctRefusals: 0.5,
+      citedRelevantSource: 0.5,
+      citationPrecision: 0.333,
+      fullySupported: 0.5, // the first: 2 of 2 claims
+      supportedSentences: 0.6, // 3 of 5 claims
+    });
   });
 
   it("recognises refusals without mistaking answers for them", () => {

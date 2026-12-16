@@ -98,6 +98,7 @@ export function chatRouter(deps: ChatRouterDeps): Router {
           role: m.role,
           content: m.content,
           status: m.status,
+          grounding: m.grounding,
           createdAt: m.createdAt,
           citations: cited
             .filter((c) => c.messageId === m.id)

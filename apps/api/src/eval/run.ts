@@ -16,7 +16,7 @@ import { createGeminiEmbeddings } from "../ai/gemini.js";
 import { createGeminiChat } from "../ai/geminiChat.js";
 import { insertConversation } from "../chat/chat.repository.js";
 import { answerQuestion } from "../chat/chat.service.js";
-import { NO_SOURCES_ANSWER } from "../chat/prompt.js";
+import type { Grounding } from "../chat/grounding.js";
 import { config } from "../config.js";
 import { createDb } from "../db/client.js";
 import { documentChunks, documents } from "../db/schema/index.js";
@@ -158,26 +158,35 @@ async function main() {
     let answers;
     if (args.answers) {
       const chatModel = createGeminiChat({ apiKey });
-      const cases: (AnswerCase & { id: string; answer: string; error?: string })[] = [];
+      const cases: (AnswerCase & { id: string; answer: string; grounding?: string; error?: string })[] = [];
       for (const [i, qn] of QUESTIONS.entries()) {
         if (i > 0) await sleep(Number(args.pause)); // stay inside free-tier requests per minute
         const conversation = await insertConversation(db, { organizationId: orgId, userId: owner.userId, workspaceId: workspace.id, title: qn.id });
         let answer = "";
         let sources: { number: number; chunkId: string }[] = [];
         let cited: number[] = [];
+        let grounding: Grounding | undefined;
         let error: string | undefined;
         await answerQuestion({ db, embedder, chatModel }, viewer, conversation, qn.question, (event, data) => {
           const d = data as Record<string, unknown>;
           if (event === "sources") sources = data as typeof sources;
           if (event === "token") answer += d.text as string;
-          if (event === "done") cited = d.citations as number[];
+          if (event === "done") {
+            cited = d.citations as number[];
+            grounding = d.grounding as Grounding | undefined;
+          }
           if (event === "error") error = d.code as string;
         }, new AbortController().signal);
         const citedChunks = cited.map((n) => chunkById.get(sources[n - 1]!.chunkId)!);
+        const claims = grounding?.sentences.filter((s) => s.verdict !== "no_claim") ?? [];
         cases.push({
           id: qn.id,
           answerable: qn.kind !== "unanswerable",
-          refused: answer === NO_SOURCES_ANSWER || isRefusal(answer),
+          // "Not found" is what the person sees: a refusal, or an answer nothing supports.
+          refused: grounding ? grounding.verdict === "not_found" : isRefusal(answer),
+          claims: claims.length,
+          supportedClaims: claims.filter((s) => s.verdict === "supported").length,
+          grounding: grounding?.verdict,
           cited: cited.length,
           citedRelevant: citedChunks.filter((c) => matches(qn, c)).length,
           answer,
@@ -189,8 +198,8 @@ async function main() {
       answers = { scores: answerScores(ok), errors: cases.length - ok.length, cases };
       console.log(`\n\nAnswers (${ok.length} of ${cases.length} completed):`);
       console.table(answers.scores);
-      const wrong = ok.filter((c) => c.answerable === c.refused || (c.answerable && c.citedRelevant === 0));
-      for (const c of wrong) console.log(`  ${c.id}: ${c.answer.replace(/\s+/g, " ").slice(0, 160)}`);
+      const wrong = ok.filter((c) => c.answerable === c.refused || (c.answerable && (c.citedRelevant === 0 || c.grounding !== "grounded")));
+      for (const c of wrong) console.log(`  ${c.id} (${c.grounding ?? "?"}): ${c.answer.replace(/\s+/g, " ").slice(0, 160)}`);
     }
 
     if (args.json) {

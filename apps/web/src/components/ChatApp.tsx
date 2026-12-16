@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type Keyboard
 import { ApiError, createApi } from "@/lib/api";
 import { readServerEvents } from "@/lib/serverEvents";
 import type { Conversation, InvitationPreview, Message, Organization, SourceSummary } from "@/lib/types";
-import { Answer } from "./Answer";
+import { Answer, GroundingNote, NotFound } from "./Answer";
 import { AgentList, AgentsMain, useAgents } from "./Agents";
 import { AuditFilters, AuditMain, useAudit } from "./Audit";
 import { DocumentsMain, useDocuments, WorkspaceList } from "./Documents";
@@ -41,6 +41,7 @@ interface Live {
   question: string;
   answer: string;
   sources: SourceSummary[] | null; // null until the search is done
+  checking: boolean; // written; each sentence is being checked against its sources
 }
 
 // Team is not a tab: it opens from the organization menu at the foot of the rail.
@@ -375,7 +376,7 @@ export function ChatApp() {
     const stop = new AbortController();
     stopRef.current = stop;
     setDraft("");
-    setLive({ question, answer: "", sources: null });
+    setLive({ question, answer: "", sources: null, checking: false });
     answerRef.current = "";
     try {
       const res = await api.request(`/organizations/${org.id}/conversations/${id}/messages`, {
@@ -397,7 +398,8 @@ export function ChatApp() {
         else if (event === "token") {
           answerRef.current += (data as { text: string }).text;
           setLive((l) => l && { ...l, answer: answerRef.current });
-        } else if (event === "error") setNotice((data as { message: string }).message);
+        } else if (event === "checking") setLive((l) => l && { ...l, checking: true });
+        else if (event === "error") setNotice((data as { message: string }).message);
       }
     } catch {
       if (!stop.signal.aborted) setNotice("The connection was lost before the answer finished.");
@@ -778,13 +780,29 @@ export function ChatApp() {
                         <div className="reply">
                           <Logo size={26} />
                           <div>
-                            <Answer
-                              text={answer.content}
-                              isSource={(n) => answer.citations.some((c) => c.number === n)}
-                              onCite={(n) => showSaved(answer, n)}
-                              selected={shown?.messageId === answer.id ? shown.number : null}
-                            />
-                            {sourceChips(
+                            {answer.grounding?.verdict === "not_found" ? (
+                              <NotFound
+                                grounding={answer.grounding}
+                                draft={
+                                  <Answer
+                                    text={answer.content}
+                                    isSource={(n) => answer.citations.some((c) => c.number === n)}
+                                    onCite={(n) => showSaved(answer, n)}
+                                    selected={shown?.messageId === answer.id ? shown.number : null}
+                                    grounding={answer.grounding}
+                                  />
+                                }
+                              />
+                            ) : (
+                              <Answer
+                                text={answer.content}
+                                isSource={(n) => answer.citations.some((c) => c.number === n)}
+                                onCite={(n) => showSaved(answer, n)}
+                                selected={shown?.messageId === answer.id ? shown.number : null}
+                                grounding={answer.grounding}
+                              />
+                            )}
+                            {answer.grounding?.verdict !== "not_found" && sourceChips(
                               [...answer.citations]
                                 .sort((a, b) => a.number - b.number)
                                 .map((c) => ({
@@ -795,7 +813,7 @@ export function ChatApp() {
                               answer.id,
                             )}
                             <div className="actions">
-                              {answer.content && (
+                              {answer.content && answer.grounding?.verdict !== "not_found" && (
                                 <button
                                   type="button"
                                   className="icon-btn"
@@ -805,6 +823,9 @@ export function ChatApp() {
                                 >
                                   {copied === answer.id ? <CheckIcon /> : <CopyIcon />}
                                 </button>
+                              )}
+                              {answer.grounding && answer.grounding.verdict !== "not_found" && (
+                                <GroundingNote grounding={answer.grounding} />
                               )}
                               {answer.status !== "complete" && (
                                 <span className="status">
@@ -843,6 +864,7 @@ export function ChatApp() {
                               showLive,
                               "live",
                             )}
+                          {live.checking && <p className="thinking checking">Checking each sentence against its sources…</p>}
                         </div>
                       </div>
                     </div>

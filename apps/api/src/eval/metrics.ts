@@ -49,6 +49,8 @@ export interface AnswerCase {
   refused: boolean; // the answer says it could not find it
   cited: number; // citations in the answer
   citedRelevant: number; // of those, pointing at a relevant chunk
+  claims?: number; // sentences stating a fact, as the grounding check judged them
+  supportedClaims?: number; // of those, supported by their own citations
 }
 
 export interface AnswerScores {
@@ -56,6 +58,8 @@ export interface AnswerScores {
   correctRefusals: number; // unanswerable questions that were refused
   citedRelevantSource: number; // answered questions citing at least one relevant chunk
   citationPrecision: number; // relevant citations / all citations, over answered questions
+  fullySupported: number; // answered questions with every claim supported (the release's 90% target)
+  supportedSentences: number; // supported claims / all claims, over answered questions
 }
 
 export function answerScores(cases: AnswerCase[]): AnswerScores {
@@ -69,12 +73,14 @@ export function answerScores(cases: AnswerCase[]): AnswerScores {
     correctRefusals: share(unanswerable.filter((c) => c.refused).length, unanswerable.length),
     citedRelevantSource: share(answered.filter((c) => c.citedRelevant > 0).length, answered.length),
     citationPrecision: share(answered.reduce((sum, c) => sum + c.citedRelevant, 0), cited),
+    fullySupported: share(answered.filter((c) => c.claims !== undefined && c.claims > 0 && c.supportedClaims === c.claims).length, answered.length),
+    supportedSentences: share(
+      answered.reduce((sum, c) => sum + (c.supportedClaims ?? 0), 0),
+      answered.reduce((sum, c) => sum + (c.claims ?? 0), 0),
+    ),
   };
 }
 
-// The model's ways of saying "not in the documents". Deliberately narrow: a false match
-// would count a wrong answer as a correct refusal.
-const REFUSAL = /\b(could ?n[o']t|can ?not|unable to) find\b|\bnot (mentioned|found|covered) in the (documents|sources)\b|\bdo(es)? not (contain|mention|say)\b/i;
-export const isRefusal = (answer: string) => REFUSAL.test(answer);
+export { isRefusal } from "../chat/grounding.js";
 
 const round = (x: number) => Math.round(x * 1000) / 1000;
