@@ -210,3 +210,26 @@ export const SlidersIcon = ({ size = 15 }: { size?: number }) => (
     <circle cx="17" cy="18" r="2" />
   </Icon>
 );
+
+// Two people: the team.
+export const PeopleIcon = ({ size = 15 }: { size?: number }) => (
+  <Icon size={size}>
+    <circle cx="9" cy="8" r="3.25" />
+    <path d="M3.5 19.5a5.5 5.5 0 0 1 11 0" />
+    <path d="M15.5 4.9a3.25 3.25 0 0 1 0 6.2M17.5 14.4a5.5 5.5 0 0 1 3 5.1" />
+  </Icon>
+);
+
+// Up and down chevrons: a menu that opens over the control.
+export const ChevronsIcon = ({ size = 14 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M8 9.5l4-4 4 4M8 14.5l4 4 4-4" />
+  </Icon>
+);
+
+export const LinkIcon = ({ size = 14 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1" />
+    <path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" />
+  </Icon>
+);

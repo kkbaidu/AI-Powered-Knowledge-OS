@@ -56,6 +56,34 @@ export interface OrgMember extends Person {
   status: string;
 }
 
+// The Team view and joining (apps/api/src/http/routes/members.ts, invitations.ts, ADR-036).
+export interface TeamMember extends OrgMember {
+  joinedAt: string;
+}
+
+export interface Role {
+  name: string;
+  permissions: string[];
+  assignable: boolean; // whether you could give it: it holds no permission you lack
+}
+
+export interface PendingInvitation {
+  id: string;
+  email: string;
+  role: string;
+  invitedBy: string;
+  expiresAt: string;
+}
+
+// What an invitation link is for, shown before signing in.
+export interface InvitationPreview {
+  organizationName: string;
+  inviterName: string;
+  role: string;
+  email: string;
+  expiresAt: string;
+}
+
 // Documents (see apps/api/src/http/routes/documents.ts, ADR-010 and ADR-011).
 export type DocumentStatus = "uploaded" | "processing" | "ready" | "failed";
 

@@ -77,6 +77,25 @@ async function findRole(executor: DbExecutor, where: SQL | undefined): Promise<R
 export const findRoleWithPermissions = (executor: DbExecutor, organizationId: string, name: string) =>
   findRole(executor, and(eq(roles.organizationId, organizationId), eq(roles.name, name)));
 
+// Every role of one organization with its permissions, most permissions first.
+export async function listRoles(executor: DbExecutor, organizationId: string): Promise<Omit<RoleWithPermissions, "id">[]> {
+  const rows = await executor
+    .select({ name: roles.name, permission: permissions.name })
+    .from(roles)
+    .leftJoin(rolePermissions, eq(rolePermissions.roleId, roles.id))
+    .leftJoin(permissions, eq(permissions.id, rolePermissions.permissionId))
+    .where(eq(roles.organizationId, organizationId));
+  const byName = new Map<string, string[]>();
+  for (const { name, permission } of rows) {
+    const list = byName.get(name) ?? [];
+    if (permission) list.push(permission);
+    byName.set(name, list);
+  }
+  return [...byName]
+    .map(([name, list]) => ({ name, permissions: list.sort() }))
+    .sort((a, b) => b.permissions.length - a.permissions.length || a.name.localeCompare(b.name));
+}
+
 export const findRoleById = (executor: DbExecutor, id: string) => findRole(executor, eq(roles.id, id));
 
 export async function updateMemberRole(

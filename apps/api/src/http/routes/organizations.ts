@@ -24,6 +24,7 @@ import {
   requirePermission,
 } from "../middleware/requireMembership.js";
 import { validate, type Validated } from "../middleware/validate.js";
+import { listRoles } from "../../organizations/members.repository.js";
 import { agentsRouter } from "./agents.js";
 import { chatRouter } from "./chat.js";
 import { invitationsRouter } from "./invitations.js";
@@ -102,6 +103,18 @@ export function organizationsRouter(deps: OrganizationsRouterDeps): Router {
       res.status(200).json({ success: true, data: { organization: toPublicOrganization(organization) } });
     },
   );
+
+  // Any member may read the roles. "assignable" says whether the caller could give the role
+  // (invite with it, or change someone to it): the same rule the server enforces, that a
+  // role may not hold a permission the caller lacks.
+  router.get("/:organizationId/roles", requireMembership(db), async (_req, res) => {
+    const { organizationId, permissions } = getMembership(res);
+    const roles = (await listRoles(db, organizationId)).map((role) => ({
+      ...role,
+      assignable: role.permissions.every((p) => permissions.has(p)),
+    }));
+    res.status(200).json({ success: true, data: { roles } });
+  });
 
   router.use("/:organizationId/members", requireMembership(db), membersRouter(db));
   router.use("/:organizationId/invitations", requireMembership(db), invitationsRouter(db, appUrl));

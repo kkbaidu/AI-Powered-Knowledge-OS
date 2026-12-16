@@ -5,7 +5,7 @@ import type { Config } from "../../config.js";
 import type { Database } from "../../db/client.js";
 import { deleteInvitation, listPendingInvitations } from "../../organizations/invitations.repository.js";
 import { acceptInvitationBody, createInvitationBody } from "../../organizations/invitations.schemas.js";
-import { acceptInvitation, createInvitation } from "../../organizations/invitations.service.js";
+import { acceptInvitation, createInvitation, previewInvitation } from "../../organizations/invitations.service.js";
 import { NotFoundError } from "../../types/errors.js";
 import { getAuth, requireAuth } from "../middleware/requireAuth.js";
 import { getMembership, requirePermission } from "../middleware/requireMembership.js";
@@ -63,6 +63,13 @@ export function invitationsRouter(db: Database, appUrl: string): Router {
 // organization in the URL. The token is in the body, because URLs end up in logs.
 export function acceptInvitationRouter({ db, auth }: { db: Database; auth: Config["auth"] }): Router {
   const router = Router();
+
+  // No sign-in: the page shows this before the person has an account.
+  router.post("/lookup", validate({ body: acceptInvitationBody }), async (_req, res) => {
+    const { body } = res.locals.validated as Validated<{ body: typeof acceptInvitationBody }>;
+    res.set("Cache-Control", "no-store");
+    res.status(200).json({ success: true, data: { invitation: await previewInvitation(db, body.token) } });
+  });
 
   router.post(
     "/accept",
