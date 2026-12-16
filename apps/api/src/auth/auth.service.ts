@@ -1,8 +1,12 @@
 import { recordAudit } from "../audit/audit.js";
 import { isIP } from "node:net";
 import type { Config } from "../config.js";
-import type { DbExecutor } from "../db/client.js";
-import { AuthError, BusinessRuleError, PermissionError } from "../types/errors.js";
+import type { Database, DbExecutor } from "../db/client.js";
+import { AuthError, BusinessRuleError, NotFoundError, PermissionError } from "../types/errors.js";
+import { queueEmail } from "../email/outbox.js";
+import { passwordResetEmail, verificationEmail } from "../email/templates.js";
+import { findInvitationByTokenHash } from "../organizations/invitations.repository.js";
+import { consumeAccountToken, issueAccountToken, resetPasswordUrl, verifyEmailUrl } from "./accountTokens.js";
 import { signAccessToken } from "./accessTokens.js";
 import type { LoginInput, RegisterInput } from "./auth.schemas.js";
 import { hashPassword, needsRehash, verifyPassword } from "./passwords.js";
@@ -21,6 +25,7 @@ import {
   findUserById,
   insertUserIfEmailFree,
   updatePasswordHash,
+  updateUserStatus,
   type User,
 } from "./users.repository.js";
 
@@ -44,31 +49,144 @@ export function toPublicUser(user: User): PublicUser {
   };
 }
 
-export async function registerUser(db: DbExecutor, input: RegisterInput): Promise<PublicUser> {
+export interface Registered {
+  user: PublicUser;
+  // True when a link was emailed and the account waits for it (ADR-038).
+  verificationRequired: boolean;
+}
+
+export async function registerUser(db: DbExecutor, input: RegisterInput, appUrl: string): Promise<Registered> {
   // Hash before touching the database: no connection is held during the ~50ms of
   // CPU work, and a duplicate email costs about the same as a success.
   const passwordHash = await hashPassword(input.password);
 
-  const user = await insertUserIfEmailFree(db, {
-    email: input.email,
-    passwordHash,
-    displayName: input.displayName ?? null,
-    // MVP: there is no email verification flow yet, so accounts start active.
-    // When verification is built, new users start as "pending_verification".
-    status: "active",
+  return db.transaction(async (tx) => {
+    // Signing up from an invitation link: the link was emailed to this address, so
+    // holding it already proves the inbox. No second email.
+    const invitation = input.invitationToken
+      ? await findInvitationByTokenHash(tx, hashRefreshToken(input.invitationToken))
+      : null;
+    const proven = !!invitation && invitation.expiresAt > new Date() && invitation.email === input.email;
+
+    const user = await insertUserIfEmailFree(tx, {
+      email: input.email,
+      passwordHash,
+      displayName: input.displayName ?? null,
+      status: proven ? "active" : "pending_verification",
+    });
+
+    // 409: the request is valid but conflicts with existing state. This tells a caller
+    // which emails are registered (user enumeration). Accepted trade-off for a usable
+    // sign-up form; the mitigation is rate limiting on this route. See ADR-006.
+    if (!user) {
+      throw new BusinessRuleError(
+        "An account with this email already exists",
+        "EMAIL_ALREADY_REGISTERED",
+      );
+    }
+
+    // In the same transaction, as with invitations: no account without its email.
+    if (!proven) await queueVerification(tx, user, appUrl);
+    return { user: toPublicUser(user), verificationRequired: !proven };
   });
+}
 
-  // 409: the request is valid but conflicts with existing state. This tells a caller
-  // which emails are registered (user enumeration). Accepted trade-off for a usable
-  // sign-up form; the mitigation is rate limiting on this route. See ADR-006.
-  if (!user) {
-    throw new BusinessRuleError(
-      "An account with this email already exists",
-      "EMAIL_ALREADY_REGISTERED",
-    );
-  }
+async function queueVerification(tx: DbExecutor, user: User, appUrl: string) {
+  const token = await issueAccountToken(tx, user.id, "verify_email");
+  await queueEmail(tx, {
+    organizationId: null,
+    kind: "verify_email",
+    to: user.email,
+    ...verificationEmail({ name: user.displayName, url: verifyEmailUrl(appUrl, token) }),
+  });
+}
 
-  return toPublicUser(user);
+// One answer for an unknown, used, expired or replaced link.
+const linkInvalid = () => new NotFoundError("This link no longer works", "LINK_INVALID");
+
+// The link from the verification email: marks the address as confirmed and signs in.
+export async function verifyEmail(
+  db: DbExecutor,
+  token: string,
+  context: LoginContext,
+  settings: Config["auth"],
+): Promise<LoginResult> {
+  const user = await db.transaction(async (tx) => {
+    const userId = await consumeAccountToken(tx, token, "verify_email");
+    const found = userId ? await findUserById(tx, userId) : null;
+    if (!found) throw linkInvalid();
+    if (found.status === "suspended") throw new PermissionError("This account is suspended", "ACCOUNT_SUSPENDED");
+    if (found.status === "pending_verification") {
+      await updateUserStatus(tx, found.id, "active");
+      await recordAudit(tx, {
+        organizationId: null,
+        actorId: found.id,
+        action: "auth.email_verified",
+        target: { type: "user", id: found.id },
+      });
+    }
+    return { ...found, status: "active" as const };
+  });
+  return startSession(db, user, context, settings);
+}
+
+// "Send it again". Says nothing about whether the address has an account, or whether it
+// was already confirmed: the route answers 202 either way.
+export async function resendVerification(db: Database, email: string, appUrl: string): Promise<void> {
+  const user = await findUserByEmail(db, email);
+  if (user?.status !== "pending_verification") return;
+  await db.transaction((tx) => queueVerification(tx, user, appUrl));
+}
+
+// "Forgot your password". Also answers the same for every address (202).
+export async function requestPasswordReset(db: Database, email: string, appUrl: string): Promise<void> {
+  const user = await findUserByEmail(db, email);
+  if (!user || user.status === "suspended") return;
+  await db.transaction(async (tx) => {
+    const token = await issueAccountToken(tx, user.id, "reset_password");
+    await queueEmail(tx, {
+      organizationId: null,
+      kind: "reset_password",
+      to: user.email,
+      ...passwordResetEmail({ url: resetPasswordUrl(appUrl, token) }),
+    });
+    await recordAudit(tx, {
+      organizationId: null,
+      actorId: null, // whoever asked is not known to be the owner
+      action: "auth.password_reset_requested",
+      target: { type: "user", id: user.id },
+    });
+  });
+}
+
+// The link from the reset email: a new password, every other session ended, and a new
+// one here. It also confirms the address: the link came through its inbox.
+export async function resetPassword(
+  db: DbExecutor,
+  token: string,
+  password: string,
+  context: LoginContext,
+  settings: Config["auth"],
+): Promise<LoginResult> {
+  const passwordHash = await hashPassword(password); // before the transaction, as in sign-up
+  const user = await db.transaction(async (tx) => {
+    const userId = await consumeAccountToken(tx, token, "reset_password");
+    const found = userId ? await findUserById(tx, userId) : null;
+    if (!found) throw linkInvalid();
+    if (found.status === "suspended") throw new PermissionError("This account is suspended", "ACCOUNT_SUSPENDED");
+    await updatePasswordHash(tx, found.id, passwordHash);
+    if (found.status === "pending_verification") await updateUserStatus(tx, found.id, "active");
+    const revoked = await revokeAllUserSessions(tx, found.id);
+    await recordAudit(tx, {
+      organizationId: null,
+      actorId: found.id,
+      action: "auth.password_reset",
+      target: { type: "user", id: found.id },
+      metadata: { sessionsEnded: revoked },
+    });
+    return { ...found, status: "active" as const };
+  });
+  return startSession(db, user, context, settings);
 }
 
 export interface LoginContext {
@@ -133,6 +251,23 @@ export async function loginUser(
     throw new PermissionError("Verify your email before signing in", "EMAIL_NOT_VERIFIED");
   }
 
+  const result = await startSession(db, user, context, settings);
+
+  // We hold the plaintext only now, so this is the one chance to upgrade an old hash.
+  if (user.passwordHash && needsRehash(user.passwordHash)) {
+    await updatePasswordHash(db, user.id, await hashPassword(input.password));
+  }
+  return result;
+}
+
+// A new session for someone who has just proven who they are: with their password, or
+// with a link from their inbox (verifying their email, resetting their password).
+export async function startSession(
+  db: DbExecutor,
+  user: User,
+  context: LoginContext,
+  settings: Config["auth"],
+): Promise<LoginResult> {
   const refreshToken = generateRefreshToken();
   const now = new Date();
   const session = await db.transaction(async (tx) => {
@@ -154,11 +289,6 @@ export async function loginUser(
     });
     return created;
   });
-
-  // We hold the plaintext only now, so this is the one chance to upgrade an old hash.
-  if (user.passwordHash && needsRehash(user.passwordHash)) {
-    await updatePasswordHash(db, user.id, await hashPassword(input.password));
-  }
 
   const accessToken = await signAccessToken(
     { userId: user.id, sessionId: session.id },

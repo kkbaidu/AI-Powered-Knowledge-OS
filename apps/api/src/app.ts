@@ -67,6 +67,7 @@ export function createApp(deps: AppDependencies): Express {
       db,
       auth: deps.auth,
       rateLimiter: deps.rateLimiter,
+      appUrl: deps.appUrl ?? "http://localhost:3000",
       ...(deps.rateLimits ? { rateLimits: deps.rateLimits } : {}),
     }));
   app.use(

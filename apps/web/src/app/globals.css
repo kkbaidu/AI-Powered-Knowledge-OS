@@ -161,6 +161,10 @@ button:disabled { cursor: default; opacity: 0.4; }
   text-underline-offset: 3px; transition: text-decoration-color 120ms ease;
 }
 .text-link:not(:disabled):active { transform: none; }
+.text-link.quiet { font-weight: 400; color: var(--muted); }
+.login .label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.login .label-row .text-link { font-size: 0.8rem; }
+.login .heading p b { font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
 @media (hover: hover) and (pointer: fine) {
   .text-link:hover { text-decoration-color: currentColor; }
 }

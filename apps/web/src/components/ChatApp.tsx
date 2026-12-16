@@ -9,9 +9,9 @@ import { AgentList, AgentsMain, useAgents } from "./Agents";
 import { AuditFilters, AuditMain, useAudit } from "./Audit";
 import { DocumentsMain, useDocuments, WorkspaceList } from "./Documents";
 import { TeamMain, TeamNav, useTeam } from "./Team";
-import { AcceptInvitation, CreateOrganization } from "./Onboarding";
+import { AcceptInvitation, CreateOrganization, LinkProblem, ResetPassword } from "./Onboarding";
 import { AuthForm, type LinkInvitation } from "./AuthForm";
-import { invitationToken, randomSuffix, slugFrom } from "@/lib/onboarding";
+import { linkFromHash, randomSuffix, slugFrom } from "@/lib/onboarding";
 import { citedNumbers } from "@/lib/answerText";
 import { groupByDate } from "@/lib/dateGroups";
 import {
@@ -59,6 +59,22 @@ interface LinkState extends LinkInvitation {
   token: string;
 }
 
+// Take the emailed link out of the address bar, so a reload or a shared screenshot doesn't
+// carry it.
+const clearHash = () => window.history.replaceState(null, "", window.location.pathname + window.location.search);
+
+// A confirmation link works once, and React runs effects twice in development: one request
+// per token, whatever happens.
+const verifying = new Map<string, Promise<void>>();
+function verifyOnce(token: string): Promise<void> {
+  let request = verifying.get(token);
+  if (!request) {
+    request = api.signInWithLink("/auth/verify-email", { token });
+    verifying.set(token, request);
+  }
+  return request;
+}
+
 function rememberedOrg(): string | null {
   try {
     return localStorage.getItem(LAST_ORG);
@@ -84,6 +100,9 @@ export function ChatApp() {
   const [link, setLink] = useState<LinkState | null>(null);
   const [creating, setCreating] = useState(false); // another organization, from the menu
   const [orgMenu, setOrgMenu] = useState(false);
+  const [resetToken, setResetToken] = useState<string | null>(null); // #reset=…: choosing a new password
+  const [badVerifyLink, setBadVerifyLink] = useState(false);
+  const [authStart, setAuthStart] = useState<"forgot" | undefined>(undefined);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -126,25 +145,46 @@ export function ChatApp() {
   // An invitation link: read the token from the fragment, then ask what it is for. The
   // link stays in the address bar until it is used or set aside, so a reload keeps it.
   useEffect(() => {
-    function read() {
-      const token = invitationToken(window.location.hash);
-      if (!token) return;
+    function read(opened: boolean) {
+      const found = linkFromHash(window.location.hash);
+      if (found?.kind === "reset") return setResetToken(found.token);
+      // On load, the session effect below handles a confirmation link.
+      if (found?.kind === "verify" && !opened) {
+        clearHash();
+        verifyOnce(found.token).then(() => enter(), () => setBadVerifyLink(true));
+        return;
+      }
+      if (found?.kind !== "invitation") return;
+      const { token } = found;
       setLink({ token, preview: null, invalid: false });
       api
         .json<{ invitation: InvitationPreview }>("/invitations/lookup", { method: "POST", body: JSON.stringify({ token }) })
         .then(({ invitation }) => setLink({ token, preview: invitation, invalid: false }))
         .catch(() => setLink({ token, preview: null, invalid: true }));
     }
-    read();
-    window.addEventListener("hashchange", read);
-    return () => window.removeEventListener("hashchange", read);
-  }, []);
+    const changed = () => read(false);
+    read(true);
+    window.addEventListener("hashchange", changed);
+    return () => window.removeEventListener("hashchange", changed);
+  }, [enter]);
 
-  // On load, the refresh cookie (if any) signs the person back in.
+  // On load, a confirmation link signs in (ADR-038); otherwise the refresh cookie, if any,
+  // signs the person back in.
   useEffect(() => {
     let cancelled = false;
-    api
-      .restoreSession()
+    const found = linkFromHash(window.location.hash);
+    const signedIn: Promise<boolean> =
+      found?.kind === "verify"
+        ? verifyOnce(found.token).then(
+            () => (clearHash(), true),
+            () => {
+              clearHash();
+              if (!cancelled) setBadVerifyLink(true);
+              return api.restoreSession();
+            },
+          )
+        : api.restoreSession();
+    signedIn
       .then((ok) => (cancelled ? undefined : ok ? enter() : setPhase("signed-out")))
       .catch(() => !cancelled && setPhase("signed-out"));
     return () => {
@@ -179,13 +219,37 @@ export function ChatApp() {
     return organization.id;
   }
 
+  // From an invitation link, the token goes along: it proves the address, so no email.
   async function signUp(name: string, email: string, password: string) {
-    await api.json("/auth/register", { method: "POST", body: JSON.stringify({ displayName: name, email, password }) });
-    await login(email, password);
+    const body = { displayName: name, email, password, ...(link ? { invitationToken: link.token } : {}) };
+    const { verificationRequired } = await api.json<{ verificationRequired: boolean }>("/auth/register", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    if (!verificationRequired) await login(email, password);
+    return { verificationRequired };
+  }
+
+  const askFor = (path: string) => (email: string) =>
+    api.json<void>(path, { method: "POST", body: JSON.stringify({ email }) });
+  const resend = askFor("/auth/verify-email/resend");
+  const forgot = askFor("/auth/password-reset");
+
+  async function chooseNewPassword(password: string) {
+    await api.signInWithLink("/auth/password-reset/confirm", { token: resetToken, password });
+    clearHash();
+    setResetToken(null);
+    await enter();
+  }
+
+  function newResetLink() {
+    clearHash();
+    setResetToken(null);
+    setAuthStart("forgot");
   }
 
   function setLinkAside() {
-    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    clearHash();
     setLink(null);
   }
 
@@ -377,7 +441,30 @@ export function ChatApp() {
     );
   // An invitation link waits for its lookup, so the form opens knowing whom it is for.
   const lookingUp = !!link && !link.preview && !link.invalid;
-  if (phase === "signed-out" && !lookingUp) return <AuthForm key={link?.token ?? "none"} onSignIn={login} onSignUp={signUp} invitation={link} />;
+  if (badVerifyLink) {
+    return (
+      <LinkProblem
+        title="This link no longer works"
+        text="It was used already, or is more than 24 hours old. If you confirmed your email before, you're all set; if not, sign in to get a new link."
+        action="Continue"
+        onAction={() => setBadVerifyLink(false)}
+      />
+    );
+  }
+  if (resetToken) return <ResetPassword onReset={chooseNewPassword} onNewLink={newResetLink} />;
+  if (phase === "signed-out" && !lookingUp) {
+    return (
+      <AuthForm
+        key={`${link?.token ?? "none"}:${authStart ?? ""}`}
+        onSignIn={login}
+        onSignUp={signUp}
+        onResend={resend}
+        onForgot={forgot}
+        invitation={link}
+        start={authStart}
+      />
+    );
+  }
 
   if (phase === "signed-out" || (link && me)) {
     return link && me && !lookingUp ? (

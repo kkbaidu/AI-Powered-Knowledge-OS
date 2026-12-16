@@ -34,13 +34,14 @@ afterAll(async () => {
 });
 
 describe("POST /api/v1/auth/register", () => {
-  it("creates an active user and returns it without any password material", async () => {
+  it("creates a user waiting for its email to be confirmed, without any password material", async () => {
     const email = newEmail();
     const res = await register({ email, password: PASSWORD, displayName: "Ada" });
 
     expect(res.status).toBe(201);
     expect(res.body.success).toBe(true);
-    expect(res.body.data.user).toMatchObject({ email, displayName: "Ada", status: "active" });
+    expect(res.body.data.user).toMatchObject({ email, displayName: "Ada", status: "pending_verification" });
+    expect(res.body.data.verificationRequired).toBe(true);
     expect(res.body.data.user.id).toMatch(/^[0-9a-f-]{36}$/);
     expect(JSON.stringify(res.body)).not.toMatch(/password|argon2/i);
   });
@@ -100,7 +101,7 @@ describe("POST /api/v1/auth/register", () => {
     });
 
     expect(res.status).toBe(201);
-    expect(res.body.data.user.status).toBe("active");
+    expect(res.body.data.user.status).toBe("pending_verification");
     expect(res.body.data.user.id).not.toBe("00000000-0000-0000-0000-000000000000");
   });
 

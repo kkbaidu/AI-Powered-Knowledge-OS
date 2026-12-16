@@ -224,3 +224,26 @@ export const organizationInvitations = pgTable(
     }).onDelete("cascade"),
   ],
 );
+
+// One-time links sent by email: confirming an address, and resetting a password (ADR-038).
+export const accountTokenPurpose = pgEnum("account_token_purpose", ["verify_email", "reset_password"]);
+
+export const accountTokens = pgTable(
+  "account_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    purpose: accountTokenPurpose("purpose").notNull(),
+    // SHA-256 of the token, as for refresh tokens: the link works, the stored value doesn't.
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("account_tokens_token_hash_uq").on(t.tokenHash),
+    // A new link replaces the person's earlier one of the same kind.
+    index("account_tokens_user_purpose_idx").on(t.userId, t.purpose),
+  ],
+);
