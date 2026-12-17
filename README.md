@@ -170,6 +170,11 @@ docs/architecture/     Mermaid diagrams (implemented vs planned)
 
 ## Documentation
 
+Product:
+
+- [First release: answers you can prove](docs/product/first-release.md)
+- [Launch checklist for the first pilot teams](docs/product/launch-checklist.md)
+
 Decisions and the reasoning behind them:
 
 - [ADR-001 Data access with Drizzle](docs/adr/001-data-access-drizzle.md)
