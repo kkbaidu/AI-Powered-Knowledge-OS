@@ -15,7 +15,11 @@ import {
   listOrganizationsForUser,
   updateOrganizationName,
 } from "../../organizations/organizations.repository.js";
-import { createOrganizationBody, updateOrganizationBody } from "../../organizations/organizations.schemas.js";
+import { createOrganizationBody, deleteOrganizationBody, updateOrganizationBody } from "../../organizations/organizations.schemas.js";
+import { deleteOrganization } from "../../organizations/deleteOrganization.js";
+import { accountInUse } from "../../connectors/driveConnections.js";
+import { REFRESH_TOKEN_CONTEXT } from "../../connectors/driveSync.js";
+import { logger } from "../../logger.js";
 import { createOrganization, toPublicOrganization } from "../../organizations/organizations.service.js";
 import { getAuth, requireAuth } from "../middleware/requireAuth.js";
 import {
@@ -106,6 +110,35 @@ export function organizationsRouter(deps: OrganizationsRouterDeps): Router {
       });
       if (!organization) throw organizationNotFound(); // deleted since the membership check
       res.status(200).json({ success: true, data: { organization: toPublicOrganization(organization) } });
+    },
+  );
+
+  // Owner only (organization.delete is in no other role), with the name typed out. The
+  // database part is one transaction; files leave storage through the worker (ADR-049).
+  router.delete(
+    "/:organizationId",
+    requireMembership(db),
+    requirePermission("organization.delete"),
+    validate({ body: deleteOrganizationBody }),
+    async (req, res) => {
+      const { body } = res.locals.validated as Validated<{ body: typeof deleteOrganizationBody }>;
+      const { organizationId } = getMembership(res);
+      const deleted = await deleteOrganization(db, organizationId, getAuth(res).userId, body.name);
+      req.log.info({ organizationId, documents: deleted.documents }, "Organization deleted");
+      res.status(204).end();
+      // Drive access ends at Google too, unless the account still serves another
+      // organization (Google revokes the whole grant, not one token). Best effort, as when
+      // a folder is disconnected: the tokens are deleted here either way.
+      if (!deps.drive) return;
+      const { google, secrets } = deps.drive;
+      const emails = new Set<string>();
+      for (const grant of deleted.driveGrants) {
+        if (emails.has(grant.googleEmail)) continue;
+        emails.add(grant.googleEmail);
+        const refresh = secrets.open(grant.refreshToken, REFRESH_TOKEN_CONTEXT);
+        if (!refresh || (await accountInUse(db, grant.googleEmail, null))) continue;
+        await google.revoke(refresh).catch((err: unknown) => logger.warn({ err }, "Could not revoke a Drive token"));
+      }
     },
   );
 

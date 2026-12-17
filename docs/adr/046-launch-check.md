@@ -39,7 +39,7 @@ Run against the local API, with the worker, Mailpit and Gemini, it passed in abo
 When the API or Mailpit can't be reached, it says so in one line, without a stack trace.
 
 ## Known limitations
-- **The data stays.** There's no way to delete an organization yet, so each run leaves a "Launch check" organization behind. That is harmless locally and on staging. Deleting an organization is a later feature.
+- **The account stays.** Each run deletes its organization at the end (ADR-049), but the "Launch check" account itself remains. That is harmless locally and on staging.
 - **One document type.** It uploads Markdown. PDFs and Word files are covered by the ingestion tests, not here.
 - **It checks the API, not the pages.** A browser test (Playwright) would also catch a broken page. It is a larger tool to add and keep running; this check covers the server side of the promise first.
 

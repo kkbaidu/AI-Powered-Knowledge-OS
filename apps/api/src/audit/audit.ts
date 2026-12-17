@@ -16,6 +16,7 @@ export const AUDIT_ACTIONS = [
   "auth.oauth_linked",
   "organization.created",
   "organization.updated",
+  "organization.deleted",
   "invitation.created",
   "invitation.revoked",
   "invitation.accepted",

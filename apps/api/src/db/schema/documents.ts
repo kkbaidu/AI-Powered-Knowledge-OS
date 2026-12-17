@@ -118,3 +118,20 @@ export const documentChunks = pgTable(
     }).onDelete("cascade"),
   ],
 );
+
+/* ───────────── file_deletions ───────────── */
+// Files whose rows are gone, waiting to be removed from storage (ADR-049). Written in the
+// same transaction that deletes the rows, so a crash between the two can't leave a file
+// behind for good: the worker removes them and retries what fails. Keys only, no org id:
+// nothing here says whose the file was once the row is gone.
+export const fileDeletions = pgTable(
+  "file_deletions",
+  {
+    storageKey: text("storage_key").primaryKey(),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("file_deletions_due_idx").on(t.nextAttemptAt)],
+);

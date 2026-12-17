@@ -7,9 +7,9 @@
 //   node deploy/launch-check.mjs http://localhost:3000                  # pnpm dev
 //   node deploy/launch-check.mjs http://localhost:8080                  # compose.production.yml
 //
-// It writes: an account, an organization and a document, all named "Launch check". So it
-// runs where email goes to Mailpit and nobody minds the data: locally, in Compose, on a
-// staging stack. Never against production, which keeps the read-only smoke test (ADR-032).
+// It writes: an account, an organization and a document, all named "Launch check". It deletes
+// the organization at the end, which checks deleting too; the account stays. So it runs where
+// email goes to Mailpit and nobody minds the data: locally, in Compose, on a staging stack. Never against production, which keeps the read-only smoke test (ADR-032).
 // It needs a Gemini key and a running worker: the worker sends the email and reads the file.
 // Plain Node 22, no dependencies.
 
@@ -165,6 +165,11 @@ async function main() {
   const source = await call("GET", `${org}/sources/${cited[0].chunkId}`);
   if (!JSON.stringify(source).includes(String(DAYS))) fail("the cited passage doesn't contain the fact");
   step("the cited passage opens and holds the fact");
+
+  // Last, the way out (ADR-049): the organization and its document go, the account stays.
+  await call("DELETE", org, { json: { name: "Launch check" }, expect: [204] });
+  await call("GET", org, { expect: [404] });
+  step("organization deleted");
 
   console.log(`Launch check passed in ${((Date.now() - started) / 1000).toFixed(1)}s (account ${EMAIL})`);
 }

@@ -24,6 +24,7 @@
   --danger: #d4292f;
   --danger-bg: #fdf1f1;
   --danger-line: #f6cfd0;
+  --on-danger: #ffffff;
   --mark: #fff4c2; /* highlight in the source passage */
   --scrim: rgb(0 0 0 / 0.28);
   --shadow-composer: 0 1px 2px rgb(0 0 0 / 0.04), 0 6px 24px -6px rgb(0 0 0 / 0.08);
@@ -72,6 +73,7 @@
     --danger: #ff6369;
     --danger-bg: #2a1213;
     --danger-line: #4d1f21;
+    --on-danger: #0a0a0a;
     --mark: #4a3d0c;
     --scrim: rgb(0 0 0 / 0.6);
     --shadow-composer: 0 0 0 1px rgb(255 255 255 / 0.02), 0 8px 28px -8px rgb(0 0 0 / 0.6);
@@ -807,6 +809,18 @@ select.field { appearance: none; padding-right: 2.2rem; cursor: pointer;
 .invite-sent b { font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
 .invite-sent > svg { color: var(--ink); }
 .invite-sent .btn-quiet { margin-left: auto; }
+/* Deleting an organization: set apart by a rule, red only on the buttons that delete. */
+.danger-zone { margin-top: 1.25rem; padding-top: 1.75rem; border-top: 1px solid var(--line); }
+.delete-form { flex-direction: column; align-items: stretch; gap: 0.6rem; max-width: 26rem; }
+.delete-form label { font-size: 0.9rem; color: var(--ink-2); }
+.delete-form label b { font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
+.delete-actions { display: flex; gap: 0.5rem; align-items: center; }
+.btn-destroy { background: var(--danger); color: var(--on-danger); transition: background-color 150ms ease; }
+.btn-danger-quiet { color: var(--danger); }
+@media (hover: hover) and (pointer: fine) {
+  .btn-destroy:not(:disabled):hover { background: color-mix(in srgb, var(--danger) 86%, var(--bg)); }
+  .btn-danger-quiet:not(:disabled):hover { background: var(--danger-bg); border-color: var(--danger-line); }
+}
 @media (max-width: 560px) {
   .ws-add.invite-form { flex-wrap: wrap; }
   .ws-add.invite-form .field[type="email"] { flex-basis: 100%; }
