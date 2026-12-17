@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { AppStack } from "../lib/app-stack.js";
 import { CiStack } from "../lib/ci-stack.js";
 import { DataStack } from "../lib/data-stack.js";
+import { MailStack } from "../lib/mail-stack.js";
 
 // ADR-032: what CloudFormation may do when deploying, and the boundary every role carries.
 const cdkJson = JSON.parse(readFileSync(new URL("../cdk.json", import.meta.url), "utf8"));
@@ -21,7 +22,8 @@ describe("every role the stacks create", () => {
   const data = new DataStack(app, "AtlasData", { env });
   const stacks: Stack[] = [
     data,
-    new AppStack(app, "AtlasApp", { env, data, imageRepository: "ghcr.io/example", imageTag: "sha-1234567", geminiSecretName: "atlas/gemini-api-key" }),
+    new AppStack(app, "AtlasApp", { env, data, imageRepository: "ghcr.io/example", imageTag: "sha-1234567", geminiSecretName: "atlas/gemini-api-key", mail: { domain: "example.com", from: "Atlas <no-reply@example.com>" } }),
+    new MailStack(app, "AtlasMail", { env, domain: "example.com" }),
     new CiStack(app, "AtlasCi", { env, githubRepository: "example/atlas", githubSubjectPrefix: "repo:example@1/atlas@2", githubEnvironment: "production" }),
   ];
   const roles = stacks.flatMap((s) => Object.values(Template.fromStack(s).findResources("AWS::IAM::Role")).map((r) => r.Properties));

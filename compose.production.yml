@@ -29,6 +29,7 @@ x-backend-env: &backend-env
   # Emails go to Mailpit, which keeps them and delivers none: open http://localhost:8025.
   SMTP_HOST: mailpit
   SMTP_PORT: 1025
+  MAIL_FROM: "Atlas <no-reply@atlas.localhost>"
   APP_URL: http://localhost:${ATLAS_WEB_PORT:-8080}
   # Sign in with Google (ADR-039): optional, the button is hidden without both.
   GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}

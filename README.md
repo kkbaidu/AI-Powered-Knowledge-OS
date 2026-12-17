@@ -114,6 +114,10 @@ Google sign-in and Drive stay off on AWS until `deploy/set-google-oauth.sh` has 
 Google client and made the connector key; then set `"google": true` in `infra/cdk.json` and
 deploy (ADR-045).
 
+Email goes through Amazon SES from the domain in `infra/cdk.json` (`mailDomain`, `mailFrom`).
+The `AtlasMail` stack is deployed once, before the app; add its DKIM records to your DNS
+and request SES production access (ADR-047).
+
 `node deploy/launch-check.mjs <base>` walks the whole journey on a running stack: sign up,
 confirm the email in Mailpit, upload a note, ask about it, and check the answer cites it
 (ADR-046). It writes data and uses Gemini, so run it locally, in Compose or on staging, not
@@ -170,6 +174,11 @@ docs/architecture/     Mermaid diagrams (implemented vs planned)
 
 ## Documentation
 
+Product:
+
+- [First release: answers you can prove](docs/product/first-release.md)
+- [Launch checklist for the first pilot teams](docs/product/launch-checklist.md)
+
 Decisions and the reasoning behind them:
 
 - [ADR-001 Data access with Drizzle](docs/adr/001-data-access-drizzle.md)
@@ -218,6 +227,7 @@ Decisions and the reasoning behind them:
 - [ADR-044 CI pulls Docker Hub images through Google's mirror](docs/adr/044-docker-hub-mirror.md)
 - [ADR-045 Google sign-in and Drive on AWS](docs/adr/045-google-on-aws.md)
 - [ADR-046 A launch check, from sign-up to a cited answer](docs/adr/046-launch-check.md)
+- [ADR-047 Production email through Amazon SES](docs/adr/047-email-through-ses.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions
