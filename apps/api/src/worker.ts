@@ -17,6 +17,7 @@ import { createPostgresPool } from "./infra/postgres.js";
 import { createCloudWatchSink, publishQueueMetrics } from "./infra/queueMetrics.js";
 import { createS3Storage } from "./infra/storage.js";
 import { createTaskProtection, protectWhileBusy } from "./infra/taskProtection.js";
+import { removeDeletedFiles } from "./documents/fileDeletions.js";
 import { createDocumentWorker } from "./ingestion/documentWorker.js";
 import { sweepQueuedRuns, sweepUnfinished } from "./ingestion/sweep.js";
 import { logger } from "./logger.js";
@@ -73,6 +74,10 @@ async function runSweep() {
     // Runs the API or this worker started, whose process died, and approvals left a day.
     const closed = await sweepAgentRuns(db);
     if (closed.stalled + closed.expired > 0) logger.info(closed, "Closed agent runs nobody will finish");
+    // Files of deleted organizations (ADR-049).
+    const files = await removeDeletedFiles(db, storage);
+    if (files.removed + files.failed > 0) logger.info(files, "Removed deleted files from storage");
+    if (files.stuck > 0) logger.error({ stuck: files.stuck }, "Deleted files that storage keeps refusing to remove");
   } catch (err) {
     logger.error({ err }, "Sweep failed; will try again");
   }

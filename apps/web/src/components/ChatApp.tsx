@@ -794,7 +794,7 @@ export function ChatApp() {
       ) : view === "quality" && org ? (
         <QualityMain state={quality} org={org} onOpenNav={() => setNavOpen(true)} />
       ) : view === "team" && org && me ? (
-        <TeamMain state={team} org={org} meId={me.id} onOpenNav={() => setNavOpen(true)} />
+        <TeamMain state={team} org={org} meId={me.id} onOpenNav={() => setNavOpen(true)} onDeleted={() => void enter()} />
       ) : (
           <main className={empty ? "chat is-empty" : "chat"}>
             <header className="chat-bar">

@@ -229,6 +229,7 @@ Decisions and the reasoning behind them:
 - [ADR-046 A launch check, from sign-up to a cited answer](docs/adr/046-launch-check.md)
 - [ADR-047 Production email through Amazon SES](docs/adr/047-email-through-ses.md)
 - [ADR-048 Reading scanned PDFs](docs/adr/048-scanned-pdfs.md)
+- [ADR-049 Deleting an organization](docs/adr/049-delete-an-organization.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

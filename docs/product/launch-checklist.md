@@ -48,7 +48,7 @@ The code is done (ADR-047): the worker sends through SES's API with its own role
 | ☐ | Walk the journey once on production, with a real inbox: sign up, confirm, invite a second address, upload, ask, open the source, flag an answer | Owner | This is the first release's measure: a new team gets a cited answer in under 10 minutes, without help. Time it. |
 | ☐ | Connect a Drive folder of real documents, with a mix of PDFs, Word files and Google Docs | Owner | Scanned pages are read from their images, up to 100 pages a document (ADR-048). Include a scan, and check its citations open on the right page. |
 | ☐ | A privacy notice and terms of use, linked from sign-up | Owner | Pilot teams will upload contracts and policies. They'll ask where the data lives (eu-north-1), who can see it, what goes to Gemini, and how to delete it. |
-| ☐ | A way to delete an organization and its data, or a written promise to do it by hand on request | Owner (decide), Code | The app can't delete an organization yet (ADR-046 notes the same gap). |
+| ☑ | A way to delete an organization and its data | Code | The Owner deletes it on the Team page by typing its name (ADR-049). Gone from the app at once; files leave backups within 30 days. The audit log keeps a record of the deletion: say so in the privacy notice. |
 
 ## 5. After launch, weekly
 
