@@ -26,6 +26,11 @@ new AppStack(app, "AtlasApp", {
   imageRepository: (app.node.tryGetContext("imageRepository") as string | undefined) ?? "ghcr.io/kkbaidu",
   imageTag,
   geminiSecretName: "atlas/gemini-api-key",
+  // Off until its secrets exist (deploy/set-google-oauth.sh); then set "google": true in
+  // cdk.json, so CI deploys keep it on. On without the secrets, the API and worker can't start.
+  google: [true, "true"].includes(app.node.tryGetContext("google") as boolean | string)
+    ? { oauthSecretName: "atlas/google-oauth", connectorKeySecretName: "atlas/connector-secret-key" }
+    : undefined,
 });
 
 // The role GitHub Actions deploys with (.github/workflows/deploy.yml). Deployed once by
