@@ -45,3 +45,11 @@ export const loginBody = z.object({
 });
 
 export type LoginInput = z.output<typeof loginBody>;
+
+// Deleting your account (ADR-051): the password when the account has one, so a session
+// left open on someone else's screen can't do it; otherwise (Google only) the email typed
+// out. Not the password policy: a password set under older rules must still work here.
+export const deleteAccountBody = z.object({
+  password: z.string().min(1).max(PASSWORD_MAX_LENGTH).optional(),
+  email: email.optional(),
+});

@@ -89,7 +89,11 @@ export default function Privacy() {
           The owner of an organization can delete it, with everything in it, from the Team page. It leaves the app at once, and
           leaves the backups within 30 days. The audit log keeps a record that it was deleted, and its earlier events.
         </li>
-        <li>To delete your account, write to {contactLine()}. It&apos;s done by hand for now.</li>
+        <li>
+          You can delete your account under Your account, in the menu, or from the first screen if you&apos;re in no
+          organization. It takes your conversations and agent runs with it. Documents and agents you added stay with their
+          organization, no longer naming you. If you own an organization, delete it first.
+        </li>
       </ul>
 
       <h2>Your rights</h2>

@@ -1,0 +1,145 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { ApiError, type Api } from "@/lib/api";
+import { AlertIcon, MenuIcon } from "./Icons";
+
+export interface AccountUser {
+  email: string;
+  displayName: string | null;
+  emailSignIn: boolean;
+}
+
+interface Props {
+  api: Api;
+  me: AccountUser;
+  // The account is gone: back to the sign-in page.
+  onDeleted: () => void;
+}
+
+/* ───────────── The account view, inside the app ───────────── */
+
+export function AccountMain({ onOpenNav, ...props }: Props & { onOpenNav: () => void }) {
+  return (
+    <main className="chat docs">
+      <header className="chat-bar">
+        <button type="button" className="icon-btn mobile" onClick={onOpenNav} aria-label="Show navigation">
+          <MenuIcon />
+        </button>
+        <h1 className="title">Your account</h1>
+      </header>
+      <div className="thread docs-page">
+        <p className="docs-meta">
+          Signed in as <b>{props.me.email}</b>
+          {props.me.displayName && <> ({props.me.displayName})</>}.
+        </p>
+        <DeleteAccount {...props} />
+      </div>
+    </main>
+  );
+}
+
+/* ───────────── The same, for someone with no organization ───────────── */
+
+export function AccountPage({ onBack, ...props }: Props & { onBack: () => void }) {
+  return (
+    <main className="login account-page">
+      <div>
+        <DeleteAccount {...props} />
+        <p className="fine">
+          <button type="button" className="text-link" onClick={onBack}>
+            Back
+          </button>
+        </p>
+      </div>
+    </main>
+  );
+}
+
+// Closed until asked for. Then the password, or the email typed out for an account that
+// only signs in with Google (ADR-051). The server checks it, and that no organization would
+// be left without its owner.
+function DeleteAccount({ api, me, onDeleted }: Props) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const ready = me.emailSignIn ? value !== "" : value.trim().toLowerCase() === me.email.toLowerCase();
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!ready) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const body = me.emailSignIn ? { password: value } : { email: value.trim() };
+      await api.json("/auth/me", { method: "DELETE", body: JSON.stringify(body) });
+      onDeleted();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not reach the server.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="ws-section danger-zone account-delete" aria-labelledby="account-delete-h">
+      <h2 id="account-delete-h">Delete your account</h2>
+      <p>
+        Deletes your account, and your conversations and agent runs in every organization. Documents and agents you added stay
+        with their organization. It can&apos;t be undone. If you own an organization, delete it first on its Team page.
+      </p>
+      {!open ? (
+        <div>
+          <button type="button" className="btn btn-secondary btn-danger-quiet" onClick={() => setOpen(true)}>
+            Delete account…
+          </button>
+        </div>
+      ) : (
+        <form className="ws-add delete-form" onSubmit={submit}>
+          <label htmlFor="delete-account-proof">
+            {me.emailSignIn ? (
+              "Enter your password to confirm"
+            ) : (
+              <>
+                Type <b>{me.email}</b> to confirm
+              </>
+            )}
+          </label>
+          <input
+            id="delete-account-proof"
+            className="field"
+            type={me.emailSignIn ? "password" : "text"}
+            autoComplete={me.emailSignIn ? "current-password" : "off"}
+            spellCheck={false}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            autoFocus
+          />
+          <div className="delete-actions">
+            <button type="submit" className="btn btn-destroy" disabled={!ready || busy}>
+              {busy ? "Deleting…" : "Delete my account"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-quiet"
+              onClick={() => {
+                setOpen(false);
+                setValue("");
+                setError(null);
+              }}
+              disabled={busy}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+      {error && (
+        <div className="notice" role="alert">
+          <AlertIcon />
+          <p>{error}</p>
+        </div>
+      )}
+    </section>
+  );
+}

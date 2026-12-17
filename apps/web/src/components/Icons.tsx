@@ -228,6 +228,14 @@ export const PeopleIcon = ({ size = 15 }: { size?: number }) => (
   </Icon>
 );
 
+// One person: your own account.
+export const PersonIcon = ({ size = 15 }: { size?: number }) => (
+  <Icon size={size}>
+    <circle cx="12" cy="8" r="3.5" />
+    <path d="M5.5 20a6.5 6.5 0 0 1 13 0" />
+  </Icon>
+);
+
 // Up and down chevrons: a menu that opens over the control.
 export const ChevronsIcon = ({ size = 14 }: { size?: number }) => (
   <Icon size={size}>

@@ -14,9 +14,11 @@ interface CreateProps {
   // Set when the person already has an organization and can go back to it.
   onCancel?: () => void;
   onSignOut: () => void;
+  // Deleting the account, for someone with no organization to reach the menu from.
+  onAccount: () => void;
 }
 
-export function CreateOrganization({ onCreate, onCancel, onSignOut }: CreateProps) {
+export function CreateOrganization({ onCreate, onCancel, onSignOut, onAccount }: CreateProps) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -66,7 +68,12 @@ export function CreateOrganization({ onCreate, onCancel, onSignOut }: CreateProp
             Joining an existing team? Open the invitation link from your email.{" "}
             <button type="button" className="text-link" onClick={onSignOut}>
               Sign out
+            </button>{" "}
+            or{" "}
+            <button type="button" className="text-link" onClick={onAccount}>
+              delete your account
             </button>
+            .
           </p>
         )}
       </form>
