@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Api } from "@/lib/api";
+import { isImageType } from "@/lib/documents";
 import { markedItems, readingBlocks, type OpenedSource } from "@/lib/sourceView";
 import { ChevronLeftIcon, ChevronRightIcon } from "./Icons";
 
@@ -17,27 +18,69 @@ function loadPdfjs() {
   return pdfjs;
 }
 
-// A cited passage in its document (ADR-040): the PDF page itself, or the document's text.
+// A cited passage in its document (ADR-040): the PDF page itself, the image with what Atlas
+// read from it (ADR-055), or the document's text.
 export function DocumentView({ api, orgId, source }: { api: Api; orgId: string; source: OpenedSource }) {
   const cited = source.passages.find((p) => p.id === source.chunkId);
-  if (source.document.mimeType === "application/pdf" && cited) {
-    const { document: doc } = source;
-    const file = `/organizations/${orgId}/workspaces/${doc.workspace.id}/documents/${doc.id}/content`;
+  const { document: doc } = source;
+  const file = `/organizations/${orgId}/workspaces/${doc.workspace.id}/documents/${doc.id}/content`;
+  if (doc.mimeType === "application/pdf" && cited) {
     return <PdfView api={api} file={file} passage={cited.content} startPage={cited.page ?? 1} />;
   }
+  if (isImageType(doc.mimeType)) return <ImageView api={api} file={file} source={source} />;
   return <ReadingView source={source} />;
+}
+
+/* ───────────── Images: the picture, then what Atlas read from it ───────────── */
+
+// The answer came from Atlas's reading of the image, not from its pixels, so both are shown:
+// the picture to check against, and the reading with the cited part marked.
+function ImageView({ api, file, source }: { api: Api; file: string; source: OpenedSource }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    let made: string | null = null;
+    // A link cannot carry the access token, so fetch the file and show it from memory.
+    (async () => {
+      const res = await api.request(file);
+      if (!res.ok) throw new Error(`content ${res.status}`);
+      const blob = await res.blob();
+      if (cancelled) return;
+      made = URL.createObjectURL(blob);
+      setUrl(made);
+    })().catch(() => !cancelled && setFailed(true));
+    return () => {
+      cancelled = true;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [api, file]);
+
+  return (
+    <div className="image-source">
+      <figure className="image-frame" aria-busy={!url && !failed}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- a private blob, not an optimisable asset */}
+        {url && <img src={url} alt={`${source.document.name}, as uploaded`} onError={() => setFailed(true)} />}
+        {failed && <p className="viewer-note">The image could not be shown. What Atlas read from it is below, and the file can be downloaded.</p>}
+      </figure>
+      <p className="image-reading-note">What Atlas read from the image. The passage used in the answer is marked.</p>
+      {/* Not scrolled to the passage: the picture is what to check it against, and the reading is short. */}
+      <ReadingView source={source} scrollToCited={false} />
+    </div>
+  );
 }
 
 /* ───────────── DOCX, Markdown, text: the document's own words, in order ───────────── */
 
-function ReadingView({ source }: { source: OpenedSource }) {
+function ReadingView({ source, scrollToCited = true }: { source: OpenedSource; scrollToCited?: boolean }) {
   const blocks = useMemo(() => readingBlocks(source.passages, source.chunkId), [source]);
   const citedRef = useRef<HTMLElement | null>(null);
 
   // Straight to the passage, as if the document had been opened there.
   useEffect(() => {
-    citedRef.current?.scrollIntoView({ block: "center" });
-  }, [blocks]);
+    if (scrollToCited) citedRef.current?.scrollIntoView({ block: "center" });
+  }, [blocks, scrollToCited]);
 
   // The first marked piece gets the scroll: a passage can start in the block before.
   const firstCited = useMemo(() => {

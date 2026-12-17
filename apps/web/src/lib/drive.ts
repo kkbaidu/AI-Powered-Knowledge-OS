@@ -61,7 +61,7 @@ const SYNC_ERRORS: Record<string, string> = {
 export const syncErrorText = (code: string) => SYNC_ERRORS[code] ?? "The last sync didn't finish. Atlas will try again shortly.";
 
 export const SKIP_LABEL: Record<SkipReason, string> = {
-  unsupported_type: "Not a PDF, Word, Google Doc, text or Markdown file",
+  unsupported_type: "Not a PDF, Word, Google Doc, text, Markdown or image file",
   too_large: "Larger than 20 MB",
   duplicate: "Same content as another document here",
   download_failed: "Couldn't be downloaded; tried again next sync",

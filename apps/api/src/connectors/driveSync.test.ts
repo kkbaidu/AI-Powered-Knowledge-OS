@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createFakeDrive } from "../test/drive.js";
+import { MAX_IMAGE_BYTES } from "../documents/fileTypes.js";
 import { contentKeyOf, importAs, listTree, MAX_FILE_BYTES, planSync } from "./driveSync.js";
 import type { DriveFileRow } from "./driveConnections.js";
 import type { DriveFile } from "./googleDrive.js";
@@ -35,10 +36,13 @@ describe("importAs", () => {
     });
     expect(importAs(file({ name: "notes", mimeType: "text/markdown" }))).toEqual({ name: "notes.md" });
     expect(importAs(file({ name: "a/b\u0007c.pdf" }))).toEqual({ name: "a-b-c.pdf" });
+    expect(importAs(file({ name: "Whiteboard", mimeType: "image/jpeg" }))).toEqual({ name: "Whiteboard.jpg" });
+    expect(importAs(file({ name: "chart.png", mimeType: "image/png" }))).toEqual({ name: "chart.png" });
   });
 
   it("leaves out what Atlas can't read, or what is too big", () => {
-    expect(importAs(file({ mimeType: "image/png" }))).toEqual({ skip: "unsupported_type" });
+    expect(importAs(file({ mimeType: "image/gif" }))).toEqual({ skip: "unsupported_type" });
+    expect(importAs(file({ name: "Board", mimeType: "image/jpeg", size: MAX_IMAGE_BYTES + 1 }))).toEqual({ skip: "too_large" });
     expect(importAs(file({ mimeType: "application/vnd.google-apps.spreadsheet" }))).toEqual({ skip: "unsupported_type" });
     expect(importAs(file({ size: MAX_FILE_BYTES + 1 }))).toEqual({ skip: "too_large" });
   });
@@ -69,10 +73,10 @@ describe("planSync", () => {
   });
 
   it("skips a file once, and drops its document if it had one", () => {
-    expect(planSync([file({ mimeType: "image/png" })], []).skip).toEqual([
+    expect(planSync([file({ mimeType: "image/gif" })], []).skip).toEqual([
       expect.objectContaining({ reason: "unsupported_type", documentId: null }),
     ]);
-    expect(planSync([file({ mimeType: "image/png" })], [known({ skipped: "unsupported_type", documentId: null })]).skip).toEqual([]);
+    expect(planSync([file({ mimeType: "image/gif" })], [known({ skipped: "unsupported_type", documentId: null })]).skip).toEqual([]);
     expect(planSync([file({ size: MAX_FILE_BYTES + 1 })], [known()]).skip).toEqual([
       expect.objectContaining({ reason: "too_large", documentId: "d1" }),
     ]);

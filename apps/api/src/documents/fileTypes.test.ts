@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { detectMimeType, parseFileName } from "./fileTypes.js";
+import { detectMimeType, MAX_IMAGE_BYTES, parseFileName } from "./fileTypes.js";
 
 const codeOf = (fn: () => unknown) => {
   try {
@@ -17,8 +17,12 @@ describe("detectMimeType", () => {
     ["a.docx", "PK\x03\x04rest", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
     ["a.txt", "héllo", "text/plain"],
     ["notes.v2.md", "# Title", "text/markdown"],
+    ["board.png", "\x89PNG\r\n\x1a\nIHDR", "image/png"],
+    ["IMG_0042.JPG", "\xff\xd8\xff\xe0JFIF", "image/jpeg"],
+    ["shot.jpeg", "\xff\xd8\xff\xe1Exif", "image/jpeg"],
+    ["chart.webp", "RIFF\x10\0\0\0WEBPVP8 ", "image/webp"],
   ])("accepts %s", (name, content, mimeType) => {
-    expect(detectMimeType(name, Buffer.from(content))).toBe(mimeType);
+    expect(detectMimeType(name, Buffer.from(content, mimeType.startsWith("image/") ? "latin1" : "utf8"))).toBe(mimeType);
   });
 
   it.each([
@@ -27,11 +31,19 @@ describe("detectMimeType", () => {
     ["text with a NUL byte", "a.txt", Buffer.from("a\0b")],
     ["text that is not UTF-8", "a.md", Buffer.from([0xff, 0xfe, 0x41])],
     ["a file shorter than its signature", "a.pdf", Buffer.from("%P")],
+    ["a PDF renamed to .png", "a.png", Buffer.from("%PDF-1.7")],
+    ["a WAV file renamed to .webp", "a.webp", Buffer.from("RIFF\x10\0\0\0WAVEfmt ", "latin1")],
   ])("refuses %s", (_label, name, content) => {
     expect(codeOf(() => detectMimeType(name, content))).toBe("FILE_CONTENT_MISMATCH");
   });
 
-  it.each(["a.exe", "a.html", "a.svg", "noextension", ".pdf", "a.pdf.exe", "a.constructor"])(
+  it("refuses an image too big to send to the model whole", () => {
+    const big = Buffer.alloc(MAX_IMAGE_BYTES + 1);
+    Buffer.from("\x89PNG\r\n\x1a\n", "latin1").copy(big);
+    expect(codeOf(() => detectMimeType("big.png", big))).toBe("FILE_TOO_LARGE");
+  });
+
+  it.each(["a.gif", "a.heic", "a.exe", "a.html", "a.svg", "noextension", ".pdf", "a.pdf.exe", "a.constructor"])(
     "refuses the unsupported name %s",
     (name) => {
       expect(codeOf(() => detectMimeType(name, Buffer.from("%PDF-")))).toBe("UNSUPPORTED_FILE_TYPE");

@@ -412,6 +412,19 @@ button:disabled { cursor: default; opacity: 0.4; }
   scroll-margin: 6rem;
 }
 
+/* Image: the picture on the rail's grey like a PDF page, then Atlas's reading of it. */
+.image-source { display: grid; gap: 0; padding-top: 1.25rem; }
+.image-frame {
+  margin: 0 1.25rem; justify-self: center; max-width: calc(100% - 2.5rem); min-height: 12rem; min-width: 16rem;
+  display: grid; place-items: center; background: #ffffff; border-radius: var(--r-xs); overflow: hidden;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 28px -12px rgb(0 0 0 / 0.18);
+}
+.image-frame[aria-busy="true"] { background: color-mix(in srgb, #ffffff 70%, var(--rail)); }
+.image-frame img { display: block; max-width: 100%; max-height: 62vh; height: auto; object-fit: contain; }
+.image-frame .viewer-note { margin: 1.25rem; }
+.image-reading-note { margin: 1.4rem auto 0.6rem; width: min(40rem, 100% - 2.5rem); font-size: 0.8rem; color: var(--muted); }
+.image-source .reading { min-height: 0; border-radius: var(--r-xs) var(--r-xs) 0 0; width: min(40rem, 100% - 2.5rem); }
+
 /* PDF: the page itself, on the rail's grey, like paper on a desk. */
 .pdf { display: grid; justify-items: center; gap: 0.9rem; padding: 0 1.25rem 2.5rem; }
 .pdf-pages {
