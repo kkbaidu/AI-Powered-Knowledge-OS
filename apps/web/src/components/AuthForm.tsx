@@ -236,6 +236,18 @@ export function AuthForm({ onSignIn, onSignUp, onResend, onForgot, invitation, s
             {signUp ? "Sign in" : "Create an account"}
           </button>
         </p>
+        {/* Signing in with Google also creates an account, so the terms are named in both modes. */}
+        <p className="fine legal-links">
+          {signUp ? "By creating an account, you agree to the " : "By continuing, you agree to the "}
+          <a href="/terms" target="_blank" rel="noopener">
+            terms of use
+          </a>{" "}
+          and acknowledge the{" "}
+          <a href="/privacy" target="_blank" rel="noopener">
+            privacy notice
+          </a>
+          .
+        </p>
       </form>
     </main>
   );

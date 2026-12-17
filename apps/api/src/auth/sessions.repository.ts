@@ -1,4 +1,4 @@
-import { and, eq, gt, or, sql } from "drizzle-orm";
+import { and, eq, gt, lt, or, sql } from "drizzle-orm";
 import type { DbExecutor } from "../db/client.js";
 import { sessions, users } from "../db/schema/index.js";
 
@@ -126,4 +126,13 @@ export async function revokeAllUserSessions(
     .where(and(eq(sessions.userId, userId), eq(sessions.revoked, false)))
     .returning({ id: sessions.id });
   return rows.length;
+}
+
+// Sessions past their expiry can never be used again: each refresh moves the expiry 30
+// days on, so this removes a session (its device and IP address with it) 30 days after its
+// last use, as the privacy notice says (ADR-050). A revoked session goes when it expires.
+// Returns how many went.
+export async function deleteExpiredSessions(executor: DbExecutor, now = new Date()): Promise<number> {
+  const gone = await executor.delete(sessions).where(lt(sessions.expiresAt, now)).returning({ id: sessions.id });
+  return gone.length;
 }
