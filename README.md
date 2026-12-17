@@ -230,6 +230,7 @@ Decisions and the reasoning behind them:
 - [ADR-047 Production email through Amazon SES](docs/adr/047-email-through-ses.md)
 - [ADR-048 Reading scanned PDFs](docs/adr/048-scanned-pdfs.md)
 - [ADR-049 Deleting an organization](docs/adr/049-delete-an-organization.md)
+- [ADR-050 A privacy notice and terms, written from the system](docs/adr/050-privacy-notice-and-terms.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions
