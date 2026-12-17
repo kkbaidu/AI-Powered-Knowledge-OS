@@ -86,6 +86,17 @@ The first release's promise (`docs/product/first-release.md`, feature 5): connec
   - A cancelled connection showed a red error. Cancelling was the person's own choice, so it now says nothing.
   - The folder picker offered to sync the whole of My Drive.
 
+## Later change: naming a disabled Drive API
+Setting up Drive on a new machine showed a gap. If the Google Drive API is turned off in the Cloud project, Google answers every Drive call with 403. Atlas turned any Drive failure in the folder picker into "That folder can't be opened". That sent people looking for a problem with the folder when the fault was in the server's setup.
+
+- **Read Google's reason.** A 403 whose reason is `accessNotConfigured` or `SERVICE_DISABLED` becomes its own code, `drive_api_disabled`. Other 403s, such as no access to a file, stay `drive_unavailable`.
+- **Answer by who can fix it.** The folder routes answer:
+  - 404 `DRIVE_FOLDER_NOT_FOUND` only when the folder is really gone (the person can choose another);
+  - 503 `DRIVE_API_DISABLED` for the disabled API (whoever runs Atlas must enable it);
+  - 502 `DRIVE_UNAVAILABLE` for anything else from Google.
+- **A sync that hits it stops with that code**, and the page says the same thing.
+- **Tests:** unit tests feed Google's real error shapes to the client. An integration test checks that a missing folder and a disabled API give different answers.
+
 ## Known limitations
 - **Google verification.** `drive.readonly` is a restricted scope. Until Google verifies the app, which includes a yearly security assessment:
   - only the test users listed in Google Cloud (up to 100) can connect;
@@ -104,4 +115,5 @@ The first release's promise (`docs/product/first-release.md`, feature 5): connec
 - *What happens if two workers run?* Each claims a different connection: `FOR UPDATE SKIP LOCKED` skips rows another transaction holds, and the claim is a single statement. If a worker dies mid-sync, its lease runs out after 10 minutes and another worker takes over. The sync is idempotent, because it compares the folder with `drive_files`, so running a sync twice does no harm.
 - *How do you keep the refresh token safe?* It is encrypted with a key that is not in the database, bound to its purpose, never sent to the browser, and revoked on disconnect. The OAuth attempt cookie is sealed the same way, so it can't be read or swapped for another workspace. In production I'd move the key to KMS, and rotate it using the version prefix.
 - *Why act as the connecting user?* Their Google account is what reads the files, so their permissions are what Atlas really has. Tying the sync to their Atlas permissions closes the gap where an ex-admin's Drive would keep feeding a workspace. It also makes the audit trail honest: the documents show who brought them in.
+- *Why not show Google's own error message?* It names the Cloud project and links to its console, which is the server operator's business, not the workspace's. The code is enough to say what is wrong and who can fix it.
 - *What would you do about permissions in Drive?* Today the folder's contents are published to the workspace, which is the model a team expects for a policies folder. Mirroring Drive's sharing per document would mean storing the readers of each document, and filtering search by them. That is a real design change to retrieval, so I left it out of this step on purpose.

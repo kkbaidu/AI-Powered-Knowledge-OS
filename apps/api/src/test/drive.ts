@@ -16,6 +16,8 @@ export function createFakeDrive() {
     email: "lin@example.com",
     scopes: ["openid", "email", DRIVE_SCOPE],
     revoked: false,
+    // As when the Google Drive API is turned off in the Cloud project: every Drive call fails.
+    apiDisabled: false,
     failDownloads: new Set<string>(),
   };
   const revokedTokens: string[] = [];
@@ -38,6 +40,7 @@ export function createFakeDrive() {
       revokedTokens.push(refreshToken);
     },
     async *children(_token, folderId) {
+      if (state.apiDisabled) throw new DriveError("drive_api_disabled", "403 accessNotConfigured");
       if (!folders.has(folderId)) throw new DriveError("folder_not_found", "no folder");
       for (const [id, f] of folders) {
         if (f.parent === folderId) yield { id, name: f.name, mimeType: FOLDER_TYPE, size: null, md5: null, modifiedTime: now() };
@@ -49,6 +52,7 @@ export function createFakeDrive() {
       }
     },
     async folder(_token, folderId) {
+      if (state.apiDisabled) throw new DriveError("drive_api_disabled", "403 accessNotConfigured");
       const f = folders.get(folderId);
       if (!f) throw new DriveError("folder_not_found", "no folder");
       return { id: folderId, name: f.name };

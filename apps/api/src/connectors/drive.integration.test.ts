@@ -164,6 +164,24 @@ describe("connecting a Google Drive folder", () => {
   });
 });
 
+describe("when Drive fails", () => {
+  it("tells a missing folder apart from a Drive API that is turned off", async () => {
+    const s = await setup();
+    await connect(s.app, s.owner.token, s.base);
+
+    const missing = await request(s.app).get(`${s.base}/folders?parent=gone`).set(as(s.owner.token));
+    expect(missing.status).toBe(404);
+    expect(missing.body.error.code).toBe("DRIVE_FOLDER_NOT_FOUND");
+
+    s.fake.state.apiDisabled = true;
+    const off = await request(s.app).get(`${s.base}/folders`).set(as(s.owner.token));
+    expect(off.status).toBe(503);
+    expect(off.body.error).toMatchObject({ code: "DRIVE_API_DISABLED", message: expect.stringMatching(/Google Drive API is turned off/) });
+    const choose = await request(s.app).put(`${s.base}/folder`).set(as(s.owner.token)).send({ folderId: "policies" });
+    expect(choose.body.error.code).toBe("DRIVE_API_DISABLED");
+  });
+});
+
 describe("syncing a folder", () => {
   it("brings files in, through subfolders, and leaves out what it can't read", async () => {
     const s = await setup();
