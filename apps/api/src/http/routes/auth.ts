@@ -5,6 +5,7 @@ import type { RateLimiter } from "../../infra/rateLimiter.js";
 import { authRateLimitRules, DEFAULT_AUTH_RATE_LIMITS, type AuthRateLimits } from "../../auth/rateLimitPolicy.js";
 import { deleteAccountBody, emailBody, linkTokenBody, loginBody, registerBody, resetPasswordBody } from "../../auth/auth.schemas.js";
 import { deleteAccount } from "../../auth/deleteAccount.js";
+import { exportAccount, recordExport } from "../../auth/exportAccount.js";
 import {
   getCurrentUser,
   loginUser,
@@ -247,6 +248,25 @@ export function authRouter({
     const user = await getCurrentUser(db, getAuth(res).userId);
     res.status(200).json({ success: true, data: { user } });
   });
+
+  // Everything Atlas keeps about the caller, as a file to save (ADR-053). Strict session check
+  // and the sign-in limit per IP: it reads a lot, and a stolen token shouldn't be able to
+  // copy it out quietly. Each export is recorded on the person's own audit chain.
+  router.get(
+    "/me/export",
+    requireAuth({ auth, db }, { checkSession: true }),
+    rateLimit(rateLimiter, [limits.loginPerIp]),
+    async (req, res) => {
+      const userId = getAuth(res).userId;
+      const data = await exportAccount(db, userId);
+      await recordExport(db, userId);
+      req.log.info({ userId, conversations: data.conversations.length }, "Account exported");
+      const day = data.exportedAt.slice(0, 10);
+      res.setHeader("Content-Disposition", `attachment; filename="atlas-export-${day}.json"`);
+      res.setHeader("Cache-Control", "no-store");
+      res.status(200).type("application/json").send(JSON.stringify(data, null, 2));
+    },
+  );
 
   // Revokes every session of the signed-in user. A destructive account-level action, so
   // it uses the strict check: a token from an already-ended session cannot call it.

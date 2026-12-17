@@ -40,7 +40,7 @@ Notices are often copied from a template, and then describe a system nobody buil
 ## Known limitations
 - **Not legal advice.** The structure follows what a GDPR notice needs (who, what, why, where, who else, how long, rights), but a lawyer should review both pages before paying customers.
 - **No acceptance record.** Sign-up doesn't store which version of the terms was accepted. That's fine for pilots; it's needed once the terms change.
-- **No data export.** It's by request. Account deletion became self-service in ADR-051.
+- ~~**No data export.**~~ Self-service since ADR-053, as account deletion is since ADR-051.
 - **Changes are promised by email to owners,** with no mechanism yet. For a handful of pilots, that's a manual email.
 
 ## Interview notes

@@ -98,8 +98,13 @@ export default function Privacy() {
 
       <h2>Your rights</h2>
       <p>
-        You can ask for a copy of your data, to correct it, to have it deleted, or object to how it&apos;s used. Write to{" "}
-        {contactLine()}. You can also complain to your data protection authority.
+        You can download a copy of your data at any time under Your account: one file with your account, organizations and
+        roles, conversations (with the name, section and page of each source an answer cited), ratings, agent runs and
+        sign-ins. It doesn&apos;t include the text of your organization&apos;s documents, which belong to the organization.
+      </p>
+      <p>
+        You can also ask us to correct your data, to delete it, or object to how it&apos;s used. Write to {contactLine()}.
+        You can also complain to your data protection authority.
       </p>
 
       <h2>Changes</h2>

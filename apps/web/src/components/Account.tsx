@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { ApiError, type Api } from "@/lib/api";
-import { AlertIcon, MenuIcon } from "./Icons";
+import { AlertIcon, DownloadIcon, MenuIcon } from "./Icons";
 
 export interface AccountUser {
   email: string;
@@ -33,6 +33,7 @@ export function AccountMain({ onOpenNav, ...props }: Props & { onOpenNav: () => 
           Signed in as <b>{props.me.email}</b>
           {props.me.displayName && <> ({props.me.displayName})</>}.
         </p>
+        <ExportData api={props.api} />
         <DeleteAccount {...props} />
       </div>
     </main>
@@ -45,6 +46,7 @@ export function AccountPage({ onBack, ...props }: Props & { onBack: () => void }
   return (
     <main className="login account-page">
       <div>
+        <ExportData api={props.api} />
         <DeleteAccount {...props} />
         <p className="fine">
           <button type="button" className="text-link" onClick={onBack}>
@@ -53,6 +55,55 @@ export function AccountPage({ onBack, ...props }: Props & { onBack: () => void }
         </p>
       </div>
     </main>
+  );
+}
+
+// One file with everything Atlas keeps about you (ADR-053). A link can't carry the access
+// token, so the file is fetched and handed to the browser, named as the server named it.
+function ExportData({ api }: { api: Api }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function download() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.request("/auth/me/export");
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+        throw new Error(body?.error?.message ?? "Your data could not be exported.");
+      }
+      const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "atlas-export.json";
+      const url = URL.createObjectURL(await res.blob());
+      Object.assign(document.createElement("a"), { href: url, download: name }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 1_000);
+    } catch (err) {
+      setError(err instanceof Error && err.message !== "Failed to fetch" ? err.message : "Could not reach the server.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="ws-section" aria-labelledby="account-export-h">
+      <h2 id="account-export-h">Your data</h2>
+      <p className="ws-none">
+        One file with your account, your organizations and roles, your conversations with the sources each answer cited, your
+        ratings, your agent runs and your sign-ins. The documents themselves stay with their organization.
+      </p>
+      <div>
+        <button type="button" className="btn btn-secondary" onClick={() => void download()} disabled={busy}>
+          <DownloadIcon />
+          {busy ? "Preparing…" : "Download your data"}
+        </button>
+      </div>
+      {error && (
+        <div className="notice" role="alert">
+          <AlertIcon />
+          <p>{error}</p>
+        </div>
+      )}
+    </section>
   );
 }
 
