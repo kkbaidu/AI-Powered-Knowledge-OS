@@ -1,7 +1,8 @@
+import { PDFDocument } from "pdf-lib";
 import { describe, it, expect } from "vitest";
 import { strToU8, zipSync } from "fflate";
-import { docx, pdf } from "../test/files.js";
-import { extractBlocks, parseMarkdown, parsePlainText, parseWordXml } from "./extract.js";
+import { docx, pdf, SCAN } from "../test/files.js";
+import { extractBlocks, extractDocument, MAX_SCANNED_PAGES, parseMarkdown, parsePlainText, parseWordXml, SCAN_BATCH_PAGES } from "./extract.js";
 
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const p = (text: string, style = "") =>
@@ -113,7 +114,22 @@ describe("pdf", () => {
     ]);
   });
 
-  it("says why a scan or a corrupt file cannot be used", async () => {
+  it("sets scanned pages aside, as a small PDF of just those pages, to be read from their images", async () => {
+    const { blocks, scanned } = await extractDocument("application/pdf", pdf("First page of real text here", SCAN, "", SCAN));
+    expect(blocks).toEqual([{ text: "First page of real text here", page: 1 }]);
+    expect(scanned.map((s) => s.pages)).toEqual([[2, 4]]); // the blank page 3 has no image: left alone
+    expect((await PDFDocument.load(scanned[0]!.pdf)).getPageCount()).toBe(2);
+  });
+
+  it("splits a long scan into batches, and refuses one too long to read", async () => {
+    const { scanned } = await extractDocument("application/pdf", pdf(...Array<string>(MAX_SCANNED_PAGES).fill(SCAN)));
+    expect(scanned.map((s) => s.pages.length)).toEqual(Array<number>(MAX_SCANNED_PAGES / SCAN_BATCH_PAGES).fill(SCAN_BATCH_PAGES));
+    await expect(extractDocument("application/pdf", pdf(...Array<string>(MAX_SCANNED_PAGES + 1).fill(SCAN)))).rejects.toMatchObject({
+      reason: "too_many_scanned_pages",
+    });
+  });
+
+  it("says why a blank or a corrupt file cannot be used", async () => {
     await expect(extractBlocks("application/pdf", pdf(""))).rejects.toMatchObject({ reason: "no_text" });
     await expect(extractBlocks("application/pdf", Buffer.from("%PDF-1.4 junk"))).rejects.toMatchObject({
       reason: "unreadable_file",

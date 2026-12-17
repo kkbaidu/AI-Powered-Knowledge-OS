@@ -1,5 +1,6 @@
 import { strFromU8, unzipSync } from "fflate";
-import { extractText } from "unpdf";
+import { PDFDocument } from "pdf-lib";
+import { extractText, getDocumentProxy, inspectPages } from "unpdf";
 import type { documentFailureReason } from "../db/schema/index.js";
 import { cleanText, createOutline, type Block } from "./text.js";
 
@@ -16,26 +17,52 @@ export class UnprocessableFileError extends Error {
 const MAX_TEXT_LENGTH = 5_000_000; // characters; about 2,500 pages
 const MAX_XML_BYTES = 50 * 1024 * 1024;
 
+// PDF pages that hold no text of their own, like a scan: the worker has them read from the
+// page image (readScans.ts). `pdf` holds exactly those pages, in the order of `pages`.
+export interface ScannedPages {
+  pages: number[];
+  pdf: Uint8Array;
+}
+export interface Extraction {
+  blocks: Block[];
+  scanned: ScannedPages[];
+}
+
+// A page is a scan when it is mostly image and has almost no text. A scanned page often
+// carries a stamped page number or a little noise; a real page of text has far more. A
+// blank page, or a short one without an image, is just that, and isn't sent to be read.
+const MIN_PAGE_TEXT = 20;
+const MIN_IMAGE_COVERAGE = 0.5;
+// Scanned pages are read 10 at a time, so each request to the model stays small, and at
+// most 100 a document, which bounds what one upload can cost.
+export const SCAN_BATCH_PAGES = 10;
+export const MAX_SCANNED_PAGES = 100;
+
 // Runs inside the extraction process (see runExtraction.ts), because files are hostile.
-export async function extractBlocks(mimeType: string, content: Uint8Array): Promise<Block[]> {
-  let blocks: Block[];
+export async function extractDocument(mimeType: string, content: Uint8Array): Promise<Extraction> {
+  let extraction: Extraction;
   try {
-    blocks = await parse(mimeType, content);
+    extraction = mimeType === "application/pdf" ? await parsePdf(content) : { blocks: await parse(mimeType, content), scanned: [] };
   } catch (err) {
     if (err instanceof UnprocessableFileError) throw err;
     throw new UnprocessableFileError("unreadable_file", { cause: err });
   }
-  if (blocks.length === 0) throw new UnprocessableFileError("no_text");
-  if (blocks.reduce((sum, b) => sum + b.text.length, 0) > MAX_TEXT_LENGTH) {
+  if (extraction.blocks.length === 0 && extraction.scanned.length === 0) throw new UnprocessableFileError("no_text");
+  if (extraction.blocks.reduce((sum, b) => sum + b.text.length, 0) > MAX_TEXT_LENGTH) {
     throw new UnprocessableFileError("too_much_text");
   }
+  return extraction;
+}
+
+// The text, for files with no scanned pages: what most tests want.
+export async function extractBlocks(mimeType: string, content: Uint8Array): Promise<Block[]> {
+  const { blocks, scanned } = await extractDocument(mimeType, content);
+  if (blocks.length === 0 && scanned.length > 0) throw new UnprocessableFileError("no_text");
   return blocks;
 }
 
 async function parse(mimeType: string, content: Uint8Array): Promise<Block[]> {
   switch (mimeType) {
-    case "application/pdf":
-      return parsePdf(content);
     case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
       return parseDocx(content);
     case "text/markdown":
@@ -47,11 +74,34 @@ async function parse(mimeType: string, content: Uint8Array): Promise<Block[]> {
   }
 }
 
-async function parsePdf(content: Uint8Array): Promise<Block[]> {
-  const { text: pages } = await extractText(new Uint8Array(content), { mergePages: false });
-  return pages
-    .map((text, i) => ({ text: cleanText(text).trim(), page: i + 1 }))
-    .filter((block) => block.text.length > 0);
+async function parsePdf(content: Uint8Array): Promise<Extraction> {
+  const doc = await getDocumentProxy(new Uint8Array(content));
+  const { text: pages } = await extractText(doc, { mergePages: false });
+  const { pages: inspected } = await inspectPages(doc);
+  const scans = inspected
+    .map((p, i) => ({ ...p, page: i + 1 }))
+    .filter((p) => p.textLength < MIN_PAGE_TEXT && p.imageCoverage >= MIN_IMAGE_COVERAGE)
+    .map((p) => p.page);
+  if (scans.length > MAX_SCANNED_PAGES) throw new UnprocessableFileError("too_many_scanned_pages");
+  return {
+    blocks: pages
+      .map((text, i) => ({ text: cleanText(text).trim(), page: i + 1 }))
+      .filter((p) => p.text.length > 0 && !scans.includes(p.page)),
+    scanned: scans.length > 0 ? await splitPages(content, scans) : [],
+  };
+}
+
+// Copies the given pages (1-based) into small PDFs of their own, a batch at a time.
+async function splitPages(content: Uint8Array, pages: number[]): Promise<ScannedPages[]> {
+  const source = await PDFDocument.load(content, { updateMetadata: false });
+  const batches: ScannedPages[] = [];
+  for (let i = 0; i < pages.length; i += SCAN_BATCH_PAGES) {
+    const batch = pages.slice(i, i + SCAN_BATCH_PAGES);
+    const out = await PDFDocument.create();
+    for (const page of await out.copyPages(source, batch.map((p) => p - 1))) out.addPage(page);
+    batches.push({ pages: batch, pdf: await out.save() });
+  }
+  return batches;
 }
 
 export function parsePlainText(text: string): Block[] {

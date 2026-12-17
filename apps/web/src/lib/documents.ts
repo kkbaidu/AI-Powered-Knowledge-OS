@@ -47,7 +47,9 @@ export function failureText(reason: AtlasDocument["failureReason"]): string {
     case "unreadable_file":
       return "The file could not be opened. It may be damaged or password-protected.";
     case "no_text":
-      return "No text was found. Scanned PDFs are not read yet.";
+      return "No text was found, not even on its scanned pages.";
+    case "too_many_scanned_pages":
+      return "It has more than 100 scanned pages to read. Split it into smaller files.";
     case "too_much_text":
       return "The file has more text than one document may hold. Split it into smaller files.";
     default:

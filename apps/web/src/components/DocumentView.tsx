@@ -125,7 +125,8 @@ function PdfView({ api, file, passage, startPage }: { api: Api; file: string; pa
 
 function PdfPage({ pdf, number, passage, cited }: { pdf: PdfDocument; number: number; passage: string; cited: boolean }) {
   const frameRef = useRef<HTMLDivElement | null>(null);
-  const [state, setState] = useState<"drawing" | "marked" | "unmarked">("drawing");
+  // "scanned": the page is an image with no text of its own, so there's nothing to mark.
+  const [state, setState] = useState<"drawing" | "marked" | "unmarked" | "scanned">("drawing");
 
   useEffect(() => {
     const frame = frameRef.current;
@@ -166,6 +167,10 @@ function PdfPage({ pdf, number, passage, cited }: { pdf: PdfDocument; number: nu
       await layer.render();
       if (cancelled) return;
 
+      if (layer.textContentItemsStr.join("").trim() === "") {
+        setState("scanned");
+        return;
+      }
       const marked = markedItems(layer.textContentItemsStr, passage);
       layer.textDivs.forEach((div, i) => marked.has(i) && div.classList.add("cited"));
       setState(marked.size ? "marked" : "unmarked");
@@ -181,8 +186,12 @@ function PdfPage({ pdf, number, passage, cited }: { pdf: PdfDocument; number: nu
 
   return (
     <>
-      <div className="pdf-page" ref={frameRef} aria-label={`Page ${number}`} aria-busy={state === "drawing"} />
+      {/* Above the page, so it's read before the page, not found after scrolling past it. */}
       {state === "unmarked" && cited && <p className="viewer-note">The passage isn&apos;t marked on this page. Its exact place couldn&apos;t be found in the PDF&apos;s text.</p>}
+      {state === "scanned" && cited && (
+        <p className="viewer-note">This page is a scan. Atlas read its text from the image, so the passage can&apos;t be marked on it.</p>
+      )}
+      <div className="pdf-page" ref={frameRef} aria-label={`Page ${number}`} aria-busy={state === "drawing"} />
     </>
   );
 }

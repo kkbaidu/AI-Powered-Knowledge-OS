@@ -9,11 +9,12 @@ import { deleteDocument, uploadDocument } from "../documents/documents.service.j
 import { createDocumentQueue } from "../infra/documentQueue.js";
 import { createPostgresPool } from "../infra/postgres.js";
 import { noopDocumentQueue } from "../test/documentQueue.js";
-import { pdf } from "../test/files.js";
+import { pdf, SCAN } from "../test/files.js";
 import { assertDatabaseReady, expectPgError, unique } from "../test/integration.js";
 import { createMemoryStorage } from "../test/storage.js";
 import { tenantFixtures } from "../test/tenants.js";
 import { createFakeEmbeddings, fakeVector } from "../test/embeddings.js";
+import { createFakePageReader } from "../test/pageReader.js";
 import { createWorkspace } from "../workspaces/workspaces.service.js";
 import { createDocumentWorker } from "./documentWorker.js";
 import { UnprocessableFileError } from "./extract.js";
@@ -120,7 +121,7 @@ describe("processDocument", () => {
   });
 
   it.each([
-    ["result", async () => [{ text: "old" }]],
+    ["result", async () => ({ blocks: [{ text: "old" }], scanned: [] })],
     ["failure", async () => Promise.reject(new UnprocessableFileError("no_text"))],
   ])("ignores the late %s of a worker that was replaced", async (_label, lateOutcome) => {
     const doc = await uploaded();
@@ -141,7 +142,7 @@ describe("processDocument", () => {
                 embedder,
                 extract: () =>
                   new Promise((resolve) => {
-                    finishSecond = () => resolve([{ text: "new" }]);
+                    finishSecond = () => resolve({ blocks: [{ text: "new" }], scanned: [] });
                     secondIsRunning();
                   }),
               },
@@ -165,9 +166,73 @@ describe("processDocument", () => {
     const doc = await uploaded();
     const extract = async () => {
       await deleteDocument({ db, storage }, doc.workspaceId, doc.id, null);
-      return [{ text: "x" }];
+      return { blocks: [{ text: "x" }], scanned: [] };
     };
     await processDocument({ db, storage, embedder, extract }, doc.id);
+    expect(await chunksOf(doc.id)).toEqual([]);
+  });
+});
+
+describe("scanned PDF pages", () => {
+  const scan = (...pages: string[]) => uploaded("scan.pdf", pdf(...pages));
+
+  it("reads pages without text from their images, in page order, with their page numbers", async () => {
+    const doc = await scan("A page of real text, typed and saved as PDF", SCAN, "Another page of real text, typed and saved");
+    const pageReader = createFakePageReader();
+    await processDocument({ db, storage, embedder, pageReader }, doc.id);
+
+    expect(await load(doc.id)).toMatchObject({ status: "ready" });
+    expect(pageReader.calls).toEqual([1]); // one batch, of one page
+    // Short pages share a chunk, as they do in any PDF; the read page sits in its place.
+    expect((await chunksOf(doc.id)).map((c) => c.content).join("\n\n")).toBe(
+      ["A page of real text, typed and saved as PDF", "Read from the image: page 1 of 1", "Another page of real text, typed and saved"].join("\n\n"),
+    );
+  });
+
+  it("reads a whole scan in batches of 10 pages", async () => {
+    const doc = await scan(...Array<string>(23).fill(SCAN));
+    const pageReader = createFakePageReader();
+    await processDocument({ db, storage, embedder, pageReader }, doc.id);
+    expect(pageReader.calls).toEqual([10, 10, 3]);
+    const text = (await chunksOf(doc.id)).map((c) => c.content).join("\n\n");
+    expect(text.match(/Read from the image/g)).toHaveLength(23);
+  });
+
+  it("without a page reader, keeps the text pages, and fails a scan with nothing else", async () => {
+    const mixed = await scan("A page of real text, typed and saved as PDF", SCAN);
+    await processDocument({ db, storage, embedder }, mixed.id);
+    expect((await chunksOf(mixed.id)).map((c) => c.content)).toEqual(["A page of real text, typed and saved as PDF"]);
+
+    const only = await scan(SCAN);
+    await processDocument({ db, storage, embedder }, only.id);
+    expect(await load(only.id)).toMatchObject({ status: "failed", failureReason: "no_text" });
+  });
+
+  it("leaves blank pages alone, fails a scan with nothing legible, and one with more pages than it will read", async () => {
+    const report = await scan("A page of real text, typed and saved as PDF", "", "x");
+    const untouched = createFakePageReader();
+    await processDocument({ db, storage, embedder, pageReader: untouched }, report.id);
+    expect(untouched.calls).toEqual([]); // a blank page and a short one have no image to read
+    expect((await chunksOf(report.id)).map((c) => c.content)).toEqual(["A page of real text, typed and saved as PDF\n\nx"]);
+
+    const blank = await scan(SCAN, SCAN);
+    await processDocument({ db, storage, embedder, pageReader: createFakePageReader(() => "") }, blank.id);
+    expect(await load(blank.id)).toMatchObject({ status: "failed", failureReason: "no_text" });
+
+    const long = await scan(...Array<string>(101).fill(SCAN));
+    const pageReader = createFakePageReader();
+    await processDocument({ db, storage, embedder, pageReader }, long.id);
+    expect(await load(long.id)).toMatchObject({ status: "failed", failureReason: "too_many_scanned_pages" });
+    expect(pageReader.calls).toEqual([]);
+  });
+
+  it("tries again when reading the pages fails", async () => {
+    const doc = await scan(SCAN);
+    const failing = createFakePageReader(() => {
+      throw new Error("model unavailable");
+    });
+    await expect(processDocument({ db, storage, embedder, pageReader: failing }, doc.id)).rejects.toThrow("model unavailable");
+    expect(await load(doc.id)).toMatchObject({ status: "processing" });
     expect(await chunksOf(doc.id)).toEqual([]);
   });
 });
@@ -192,7 +257,7 @@ describe("queue, worker and sweep (real Redis)", () => {
     const name = unique("test-documents");
     const queue = createDocumentQueue(config.redis, name);
     const doc = await uploaded();
-    const extract = vi.fn().mockRejectedValueOnce(new Error("down")).mockResolvedValue([{ text: "ok" }]);
+    const extract = vi.fn().mockRejectedValueOnce(new Error("down")).mockResolvedValue({ blocks: [{ text: "ok" }], scanned: [] });
     const worker = createDocumentWorker(config.redis, { db, storage, embedder, extract }, { name, retryDelaysMs: [50] });
 
     await queue.add(doc.id);
