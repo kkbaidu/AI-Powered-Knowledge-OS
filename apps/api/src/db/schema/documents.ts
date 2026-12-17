@@ -23,8 +23,9 @@ export const documentStatus = pgEnum("document_status", ["uploaded", "processing
 // Why processing gave up. A code, not an error message: messages can contain internals.
 export const documentFailureReason = pgEnum("document_failure_reason", [
   "unreadable_file", // corrupt, password-protected, or not really this type
-  "no_text", // nothing to extract, e.g. a scanned PDF
+  "no_text", // nothing to extract: no text, and no scanned pages to read
   "too_much_text",
+  "too_many_scanned_pages", // more than MAX_SCANNED_PAGES pages to read from images
   "processing_error", // kept failing for another reason
 ]);
 

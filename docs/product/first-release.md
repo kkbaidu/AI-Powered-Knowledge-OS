@@ -48,7 +48,7 @@ The person who buys it is an operations or compliance lead. The people who use i
 1 and 2 are needed before anyone else uses it. 3 and 4 make it trustworthy, and are what sets it apart. 5 is what keeps it in daily use.
 
 ## Not in this release
-Billing and plans, SAML SSO, Slack and Teams apps, SharePoint and Notion connectors, scanned documents (OCR), mobile. Each is real work, and none is needed for the first ten teams.
+Billing and plans, SAML SSO, Slack and Teams apps, SharePoint and Notion connectors, mobile. Each is real work, and none is needed for the first ten teams. (Scanned documents were on this list; the first Drive sync showed teams need them, and ADR-048 added them.)
 
 ## How we'll know it works
 - A new team signs up, invites someone and gets a cited answer in under 10 minutes, without help.

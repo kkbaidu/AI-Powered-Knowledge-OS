@@ -1,14 +1,13 @@
 import { fork } from "node:child_process";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { UnprocessableFileError, type FailureReason } from "./extract.js";
-import type { Block } from "./text.js";
+import { UnprocessableFileError, type Extraction, type FailureReason } from "./extract.js";
 
 export interface ExtractionRequest {
   mimeType: string;
   content: Uint8Array;
 }
-export type ExtractionResult = { blocks: Block[] } | { reason: FailureReason; detail: string };
+export type ExtractionResult = Extraction | { reason: FailureReason; detail: string };
 
 const TIMEOUT_MS = 60_000;
 const here = dirname(fileURLToPath(import.meta.url));
@@ -19,7 +18,7 @@ const extension = extname(fileURLToPath(import.meta.url)); // .ts in development
 export function runExtraction(
   request: ExtractionRequest,
   { timeoutMs = TIMEOUT_MS, entry = join(here, `extractionProcess${extension}`) } = {},
-): Promise<Block[]> {
+): Promise<Extraction> {
   return new Promise((resolve, reject) => {
     const child = fork(entry, {
       cwd: here,
@@ -39,7 +38,7 @@ export function runExtraction(
       clearTimeout(timer);
       process.off("exit", kill);
       if (!result) reject(new Error(`Extraction process died (code ${code}, signal ${signal})`));
-      else if ("blocks" in result) resolve(result.blocks);
+      else if ("blocks" in result) resolve({ blocks: result.blocks, scanned: result.scanned ?? [] });
       else reject(new UnprocessableFileError(result.reason, { cause: result.detail }));
     });
     child.send(request, (err) => err && reject(err));

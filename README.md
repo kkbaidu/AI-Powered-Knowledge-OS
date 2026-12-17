@@ -228,6 +228,7 @@ Decisions and the reasoning behind them:
 - [ADR-045 Google sign-in and Drive on AWS](docs/adr/045-google-on-aws.md)
 - [ADR-046 A launch check, from sign-up to a cited answer](docs/adr/046-launch-check.md)
 - [ADR-047 Production email through Amazon SES](docs/adr/047-email-through-ses.md)
+- [ADR-048 Reading scanned PDFs](docs/adr/048-scanned-pdfs.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

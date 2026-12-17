@@ -97,7 +97,7 @@ export interface AtlasDocument {
   mimeType: string;
   sizeBytes: number;
   status: DocumentStatus;
-  failureReason: "unreadable_file" | "no_text" | "too_much_text" | "processing_error" | null;
+  failureReason: "unreadable_file" | "no_text" | "too_much_text" | "too_many_scanned_pages" | "processing_error" | null;
   origin: "upload" | "agent" | "google_drive";
   uploadedBy: string | null;
   createdAt: string;

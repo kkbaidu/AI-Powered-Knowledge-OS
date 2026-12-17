@@ -15,7 +15,7 @@ function script(code: string): string {
 
 describe("runExtraction", { timeout: 20_000 }, () => {
   it("returns the text, or the reason there is none", async () => {
-    expect(await runExtraction(request)).toEqual([{ text: "héllo" }]);
+    expect(await runExtraction(request)).toEqual({ blocks: [{ text: "héllo" }], scanned: [] });
     await expect(runExtraction({ ...request, content: Buffer.from(" ") })).rejects.toMatchObject({ reason: "no_text" });
   });
 
@@ -34,7 +34,7 @@ describe("runExtraction", { timeout: 20_000 }, () => {
     const entry = script(
       "process.on('message', () => process.send({ blocks: [{ text: String(process.env.ATLAS_TEST_SECRET) }] }, () => process.exit()))",
     );
-    expect(await runExtraction(request, { entry })).toEqual([{ text: "undefined" }]);
+    expect((await runExtraction(request, { entry })).blocks).toEqual([{ text: "undefined" }]);
     vi.unstubAllEnvs();
   });
 });

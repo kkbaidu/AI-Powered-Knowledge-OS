@@ -141,6 +141,20 @@
       "when": 1797450865353,
       "tag": "0019_google_drive",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797497016586,
+      "tag": "0020_scanned_pages",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797497437629,
+      "tag": "0021_read_failed_scans",
+      "breakpoints": true
     }
   ]
 }

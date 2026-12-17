@@ -46,7 +46,7 @@ The code is done (ADR-047): the worker sends through SES's API with its own role
 |---|---|---|---|
 | ☐ | Run the launch check against a local production build, or a staging stack: `node deploy/launch-check.mjs <base>` | Owner | ADR-046. It needs Mailpit, so it can't run against production itself. |
 | ☐ | Walk the journey once on production, with a real inbox: sign up, confirm, invite a second address, upload, ask, open the source, flag an answer | Owner | This is the first release's measure: a new team gets a cited answer in under 10 minutes, without help. Time it. |
-| ☐ | Connect a Drive folder of real documents, with a mix of PDFs, Word files and Google Docs | Owner | Atlas can't read scanned PDFs (no OCR). Tell pilots up front, or check their folders. |
+| ☐ | Connect a Drive folder of real documents, with a mix of PDFs, Word files and Google Docs | Owner | Scanned pages are read from their images, up to 100 pages a document (ADR-048). Include a scan, and check its citations open on the right page. |
 | ☐ | A privacy notice and terms of use, linked from sign-up | Owner | Pilot teams will upload contracts and policies. They'll ask where the data lives (eu-north-1), who can see it, what goes to Gemini, and how to delete it. |
 | ☐ | A way to delete an organization and its data, or a written promise to do it by hand on request | Owner (decide), Code | The app can't delete an organization yet (ADR-046 notes the same gap). |
 
@@ -58,4 +58,4 @@ The code is done (ADR-047): the worker sends through SES's API with its own role
 - Run the restore drill monthly (ADR-033).
 
 ## Known gaps pilots will notice
-Scanned PDFs (no OCR), Sheets and Slides, SharePoint, billing, and SAML sign-in. All are outside the first release on purpose (`first-release.md`, "Not in this release"). Of these, OCR is the one most likely to come up first: contracts and signed forms are often scans.
+Sheets and Slides, SharePoint, billing, and SAML sign-in. All are outside the first release on purpose (`first-release.md`, "Not in this release"). Scanned PDFs, also on that list at first, are now read (ADR-048).
