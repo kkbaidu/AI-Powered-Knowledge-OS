@@ -110,6 +110,10 @@ and restarts the API and worker. The first person signs up in the web app, like 
 after; a deployment needs SMTP settings for that, because new accounts confirm their email
 first (ADR-038).
 
+Google sign-in and Drive stay off on AWS until `deploy/set-google-oauth.sh` has stored the
+Google client and made the connector key; then set `"google": true` in `infra/cdk.json` and
+deploy (ADR-045).
+
 ## Scripts (run from the repo root with `pnpm --filter @atlas/api <script>`)
 
 | Script | What it does |
@@ -207,6 +211,7 @@ Decisions and the reasoning behind them:
 - [ADR-042 Feedback on answers, and a quality page](docs/adr/042-answer-feedback.md)
 - [ADR-043 Google Drive folders, synced into a workspace](docs/adr/043-google-drive.md)
 - [ADR-044 CI pulls Docker Hub images through Google's mirror](docs/adr/044-docker-hub-mirror.md)
+- [ADR-045 Google sign-in and Drive on AWS](docs/adr/045-google-on-aws.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

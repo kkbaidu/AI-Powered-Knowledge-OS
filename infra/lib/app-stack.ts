@@ -27,6 +27,12 @@ export interface AppStackProps extends StackProps {
   imageTag: string;
   /** The secret holding the Gemini API key, created by hand before the first deploy. */
   geminiSecretName: string;
+  /**
+   * Google sign-in and the Drive connector (ADR-045), both created by hand with
+   * deploy/set-google-oauth.sh: a JSON secret {clientId, clientSecret}, and the 32-byte key
+   * that seals Drive's tokens. Left out, Google is off: the button and Drive are hidden.
+   */
+  google?: { oauthSecretName: string; connectorKeySecretName: string };
 }
 
 // The running app: containers, the load balancer in front of them, and CloudFront in
@@ -113,6 +119,19 @@ export class AppStack extends Stack {
 
     const apiTaskDef = apiTask("Api", 512, 1024, ["node", "--import", "./dist/telemetry/instrumentation.js", "dist/server.js"], 4000);
     const workerTaskDef = apiTask("Worker", 512, 1024, ["node", "--import", "./dist/telemetry/instrumentation.js", "dist/worker.js"]);
+
+    // Google: the API signs people in and connects Drive; the worker syncs Drive. The
+    // release task needs neither, so it doesn't get them.
+    if (props.google) {
+      const oauth = secretsmanager.Secret.fromSecretNameV2(this, "GoogleOAuth", props.google.oauthSecretName);
+      const connectorKey = secretsmanager.Secret.fromSecretNameV2(this, "ConnectorKey", props.google.connectorKeySecretName);
+      for (const task of [apiTaskDef, workerTaskDef]) {
+        const container = task.defaultContainer!;
+        container.addSecret("GOOGLE_CLIENT_ID", ecs.Secret.fromSecretsManager(oauth, "clientId"));
+        container.addSecret("GOOGLE_CLIENT_SECRET", ecs.Secret.fromSecretsManager(oauth, "clientSecret"));
+        container.addSecret("CONNECTOR_SECRET_KEY", ecs.Secret.fromSecretsManager(connectorKey));
+      }
+    }
     const releaseTaskDef = apiTask("Release", 256, 512, ["node", "dist/release.js"]);
 
     // The worker publishes its queue backlog, which its scaling reads (ADR-031). Only into

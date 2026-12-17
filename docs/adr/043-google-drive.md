@@ -103,7 +103,7 @@ Setting up Drive on a new machine showed a gap. If the Google Drive API is turne
   - their tokens expire after 7 days, which is why the reconnect state exists.
 
   For the first pilot teams this is acceptable. A public launch needs the verification.
-- **Not in the AWS deployment yet.** The CDK stack doesn't pass `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` or `CONNECTOR_SECRET_KEY` to the containers, so Drive (and Google sign-in) are off there. Compose and `.env.example` have them.
+- **On AWS, off until its secrets exist.** ADR-045 passes the Google client and `CONNECTOR_SECRET_KEY` to the API and worker, behind a `cdk.json` switch.
 - **One folder per workspace, and one account per folder.**
 - **Limits:** 2,000 files and 500 folders a folder, each file up to 20 MB. Past the file limit, the page says only the first 2,000 are synced.
 - **Up to 15 minutes behind.** Drive's push notifications (`files.watch`) would make it near real time. They need a public HTTPS endpoint and channel renewal.
