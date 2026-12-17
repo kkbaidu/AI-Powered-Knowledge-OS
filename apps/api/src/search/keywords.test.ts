@@ -1,0 +1,28 @@
+import { describe, expect, it } from "vitest";
+import { keywordTerms, MAX_TERMS } from "./keywords.js";
+
+describe("keywordTerms", () => {
+  it("keeps the words that say what is being looked for", () => {
+    expect(keywordTerms("Who owns the pilot, and when is the go / no-go review?")).toEqual(["owns", "pilot", "go", "no-go", "review"]);
+    expect(keywordTerms("What is our refund window?")).toEqual(["refund", "window"]);
+  });
+
+  it("keeps codes and numbers whole, and each word once", () => {
+    expect(keywordTerms("ERR_AUTH_401")).toEqual(["err_auth_401"]);
+    expect(keywordTerms("Is v2.1 the same as V2.1?")).toEqual(["v2.1", "same"]);
+  });
+
+  it("leaves a query with search syntax as it was written", () => {
+    expect(keywordTerms('"refund window"')).toBeNull();
+    expect(keywordTerms("refunds -vacation")).toBeNull();
+    expect(keywordTerms("Can I get a refund or an exchange?")).toEqual(["get", "refund", "exchange"]); // "or" is a word in a question
+    expect(keywordTerms("a no-go decision")).not.toBeNull(); // a hyphen inside a word isn't an exclusion
+  });
+
+  it("gives nothing to look for when only common words are left, and caps a long query", () => {
+    expect(keywordTerms("what is it?")).toBeNull();
+    expect(keywordTerms("!!! ???")).toBeNull();
+    const long = Array.from({ length: 30 }, (_, i) => `word${i}`).join(" ");
+    expect(keywordTerms(long)).toHaveLength(MAX_TERMS);
+  });
+});
