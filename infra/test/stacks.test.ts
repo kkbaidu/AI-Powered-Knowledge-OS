@@ -127,6 +127,37 @@ describe("app stack", () => {
     });
   });
 
+  it("gives Google's client and the connector key to the API and worker only, when Google is on", () => {
+    // Each container's name, and the names of the secrets it gets.
+    const secretsOf = (template: Template): Record<string, string[]> =>
+      Object.fromEntries(
+        Object.values(template.findResources("AWS::ECS::TaskDefinition")).map((t) => {
+          const c = t.Properties.ContainerDefinitions[0] as { Name: string; Secrets?: { Name: string }[] };
+          return [c.Name, (c.Secrets ?? []).map((x) => x.Name)];
+        }),
+      );
+    const google = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "CONNECTOR_SECRET_KEY"];
+    for (const secrets of Object.values(secretsOf(web))) expect(secrets).not.toContain("GOOGLE_CLIENT_ID");
+
+    const withGoogle = new App();
+    const d = new DataStack(withGoogle, "Data", { env });
+    const on = Template.fromStack(
+      new AppStack(withGoogle, "App", {
+        env,
+        data: d,
+        imageRepository: "ghcr.io/example",
+        imageTag: "sha-1234567",
+        geminiSecretName: "atlas/gemini-api-key",
+        google: { oauthSecretName: "atlas/google-oauth", connectorKeySecretName: "atlas/connector-secret-key" },
+      }),
+    );
+    const byName = secretsOf(on);
+    expect(byName.Api).toEqual(expect.arrayContaining(google));
+    expect(byName.Worker).toEqual(expect.arrayContaining(google));
+    expect(byName.Release).not.toContain("GOOGLE_CLIENT_ID");
+    expect(byName.Web).toEqual([]);
+  });
+
   it("runs the release task before the API and worker update", () => {
     web.resourceCountIs("Custom::Trigger", 1);
   });
