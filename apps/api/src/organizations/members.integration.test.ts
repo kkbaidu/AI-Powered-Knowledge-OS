@@ -61,7 +61,7 @@ describe("GET members", () => {
       [viewer.email, "Viewer"],
     ]);
     expect(Object.keys(res.body.data.members[0]).sort()).toEqual(
-      ["displayName", "email", "joinedAt", "role", "status", "userId"],
+      ["displayName", "email", "joinedAt", "owner", "role", "status", "userId"],
     );
   });
 });

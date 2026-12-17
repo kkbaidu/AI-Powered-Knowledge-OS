@@ -15,7 +15,13 @@ import {
   listOrganizationsForUser,
   updateOrganizationName,
 } from "../../organizations/organizations.repository.js";
-import { createOrganizationBody, deleteOrganizationBody, updateOrganizationBody } from "../../organizations/organizations.schemas.js";
+import {
+  createOrganizationBody,
+  deleteOrganizationBody,
+  transferOwnershipBody,
+  updateOrganizationBody,
+} from "../../organizations/organizations.schemas.js";
+import { transferOwnership } from "../../organizations/transferOwnership.js";
 import { deleteOrganization } from "../../organizations/deleteOrganization.js";
 import { accountInUse } from "../../connectors/driveConnections.js";
 import { REFRESH_TOKEN_CONTEXT } from "../../connectors/driveSync.js";
@@ -141,6 +147,17 @@ export function organizationsRouter(deps: OrganizationsRouterDeps): Router {
       }
     },
   );
+
+  // Hands the organization to another member (ADR-052). Who may is checked in the service,
+  // under the organization's lock: only the person in owner_id.
+  router.put("/:organizationId/owner", requireMembership(db), validate({ body: transferOwnershipBody }), async (req, res) => {
+    const { body } = res.locals.validated as Validated<{ body: typeof transferOwnershipBody }>;
+    const { organizationId } = getMembership(res);
+    const transfer = { organizationId, actorId: getAuth(res).userId, newOwnerId: body.userId };
+    const { previousOwnerRole } = await transferOwnership(db, transfer);
+    req.log.info(transfer, "Organization ownership transferred");
+    res.status(200).json({ success: true, data: { ownerId: body.userId, role: previousOwnerRole } });
+  });
 
   // Any member may read the roles. "assignable" says whether the caller could give the role
   // (invite with it, or change someone to it): the same rule the server enforces, that a

@@ -15,7 +15,7 @@ Most of an account already went with its `users` row:
   - **An account with a password:** the password. A session left open on a shared screen can't delete the account.
   - **An account that only signs in with Google:** the email address typed out. There's no secret to ask for. Asking for a fresh Google sign-in would be stronger, and is noted below.
   - The check uses the sign-in limit per IP, so a password can't be guessed here faster than at sign-in. It runs the strict session check, as signing out everywhere does.
-- **Refused while the person owns an organization, naming it:** "You own Harbour Legal. Delete it on the Team page first, then your account." Transferring ownership doesn't exist yet. Deleting the organization is the path that does.
+- **Refused while the person owns an organization, naming it:** "You own Harbour Legal. Delete it on the Team page first, then your account." Transferring ownership didn't exist yet, so deleting the organization was the only path. ADR-052 added the transfer, and the message now offers both.
 - **One transaction, with the user row locked first.** Creating an organization takes a key-share lock on its owner's row. So an organization created at that moment either committed first, and is found by the ownership check, or waits and then fails on the missing owner. There is no window for an organization without an owner.
 - **The organizations they were in record that they left** (`member.left`, with `accountDeleted: true`), with no name, since the account is gone; the audit view shows "A deleted account". Their own chain records `account.deleted`. Their account emails (password resets, confirmations) leave the outbox.
 - **In the app:**
@@ -40,7 +40,7 @@ Most of an account already went with its `users` row:
 
 ## Known limitations
 - **Google-only accounts confirm with the typed email,** which proves intent, not identity. A fresh Google sign-in (OIDC `max_age=0`) before deleting would be stronger.
-- **No ownership transfer.** An owner who wants to leave a team that should carry on can't yet hand it over.
+- ~~**No ownership transfer.**~~ Added in ADR-052.
 - **Drive connections the person made stay with their workspace,** stopped until someone reconnects or disconnects them (ADR-043). The Google grant isn't revoked by the account deletion. Disconnecting revokes it.
 - **Backups** hold the account for up to 30 days, as the privacy notice says.
 

@@ -63,6 +63,7 @@ export interface OrgMember extends Person {
 // The Team view and joining (apps/api/src/http/routes/members.ts, invitations.ts, ADR-036).
 export interface TeamMember extends OrgMember {
   joinedAt: string;
+  owner: boolean; // the one accountable person (owner_id), ADR-052
 }
 
 export interface Role {
