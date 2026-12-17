@@ -15,6 +15,7 @@ export const AUDIT_ACTIONS = [
   "auth.password_reset",
   "auth.oauth_linked",
   "account.deleted",
+  "account.exported",
   "organization.created",
   "organization.updated",
   "organization.deleted",
