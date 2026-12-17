@@ -22,7 +22,7 @@ Notices are often copied from a template, and then describe a system nobody buil
   - *"You can see and end your sessions"* wasn't true: the web app has no session list. The notice says what is true, that a password reset ends every other session.
 - **What can't be checked in code is stated and flagged.**
   - *Gemini's data use* depends on the plan. On the paid tier, Google doesn't use the content to improve its products; on the free tier it may. The notice assumes paid, and the launch checklist asks the owner to confirm it.
-  - *Account deletion* has no button yet. The notice says it's done by hand on request.
+  - *Account deletion* had no button yet, so the notice said it was done by hand on request. It's now self-service (ADR-051).
 - **The operator's name and contact live in one file** (`apps/web/src/lib/legal.ts`). While they're empty, both pages show a draft banner. An unfinished notice can't pass for a final one, and filling two strings removes the banner.
 - **Plain pages at `/privacy` and `/terms`,** static, readable without signing in, and in the app's own type and colours. Sign-up says "By creating an account, you agree to the terms of use and acknowledge the privacy notice". Sign-in says the same with "By continuing", because signing in with Google can also create an account.
 - **The terms are short and pilot-shaped:**
@@ -40,7 +40,7 @@ Notices are often copied from a template, and then describe a system nobody buil
 ## Known limitations
 - **Not legal advice.** The structure follows what a GDPR notice needs (who, what, why, where, who else, how long, rights), but a lawyer should review both pages before paying customers.
 - **No acceptance record.** Sign-up doesn't store which version of the terms was accepted. That's fine for pilots; it's needed once the terms change.
-- **No self-service account deletion or data export.** Both are by request.
+- **No data export.** It's by request. Account deletion became self-service in ADR-051.
 - **Changes are promised by email to owners,** with no mechanism yet. For a handful of pilots, that's a manual email.
 
 ## Interview notes

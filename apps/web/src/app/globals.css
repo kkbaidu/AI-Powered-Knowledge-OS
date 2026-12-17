@@ -813,6 +813,7 @@ select.field { appearance: none; padding-right: 2.2rem; cursor: pointer;
 .danger-zone { margin-top: 1.25rem; padding-top: 1.75rem; border-top: 1px solid var(--line); }
 .delete-form { flex-direction: column; align-items: stretch; gap: 0.6rem; max-width: 26rem; }
 .delete-form label { font-size: 0.9rem; color: var(--ink-2); }
+.delete-form .field { flex: none; } /* .ws-add grows fields along its row; here the row is a column */
 .delete-form label b { font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
 .delete-actions { display: flex; gap: 0.5rem; align-items: center; }
 .btn-destroy { background: var(--danger); color: var(--on-danger); transition: background-color 150ms ease; }
@@ -942,3 +943,13 @@ select.field { appearance: none; padding-right: 2.2rem; cursor: pointer;
   margin-bottom: 1.75rem; padding: 0.7rem 0.85rem; border: 1px solid var(--line-strong); border-radius: var(--r-sm);
   background: var(--subtle); color: var(--ink); font-size: 0.88rem; line-height: 1.5;
 }
+
+/* ───────────── Your account (ADR-051) ───────────── */
+.docs-meta b { font-weight: 500; color: var(--ink); }
+.account-page > div { width: min(26rem, 100%); display: grid; gap: 1.1rem; }
+.account-page .danger-zone { margin-top: 0; padding-top: 0; border-top: 0; }
+/* Inside .login, whose form and button rules are for the sign-in card: undo them here. */
+.account-page .delete-form { max-width: none; width: auto; display: flex; gap: 0.6rem; }
+.account-page .delete-form label { font-weight: 400; }
+.account-page .btn { width: auto; height: 2.5rem; margin-top: 0; }
+.account-page .btn-quiet { height: 2rem; }

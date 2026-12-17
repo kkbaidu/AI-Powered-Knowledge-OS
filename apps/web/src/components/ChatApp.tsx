@@ -12,6 +12,7 @@ import { AuditFilters, AuditMain, useAudit } from "./Audit";
 import { DocumentsMain, useDocuments, WorkspaceList } from "./Documents";
 import { driveReturn, returnErrorText } from "@/lib/drive";
 import { TeamMain, TeamNav, useTeam } from "./Team";
+import { AccountMain, AccountPage } from "./Account";
 import { AcceptInvitation, CreateOrganization, LinkProblem, ResetPassword } from "./Onboarding";
 import { AuthForm, RETURN_HASH_KEY, type LinkInvitation } from "./AuthForm";
 import { linkFromHash, randomSuffix, slugFrom } from "@/lib/onboarding";
@@ -29,6 +30,7 @@ import {
   MenuIcon,
   NewChatIcon,
   PeopleIcon,
+  PersonIcon,
   FlagIcon,
   PlusIcon,
   SignOutIcon,
@@ -48,8 +50,8 @@ interface Live {
   checking: boolean; // written; each sentence is being checked against its sources
 }
 
-// Team is not a tab: it opens from the organization menu at the foot of the rail.
-type View = "chats" | "agents" | "documents" | "audit" | "team" | "quality";
+// Team and your account are not tabs: they open from the menu at the foot of the rail.
+type View = "chats" | "agents" | "documents" | "audit" | "team" | "quality" | "account";
 const VIEWS: View[] = ["chats", "documents", "agents", "audit"];
 const LAST_ORG = "atlas.organization"; // which organization to open next time: an id, not a secret
 
@@ -57,6 +59,7 @@ interface Me {
   id: string;
   email: string;
   displayName: string | null;
+  emailSignIn: boolean;
 }
 
 // An invitation link this tab was opened with (#invitation=…), until it is accepted or set aside.
@@ -105,7 +108,7 @@ function rememberOrg(id: string) {
     // Storage refused (private mode): the first organization opens next time.
   }
 }
-const VIEW_LABEL: Record<View, string> = { chats: "Chats", documents: "Documents", agents: "Agents", audit: "Audit", team: "Team", quality: "Quality" };
+const VIEW_LABEL: Record<View, string> = { chats: "Chats", documents: "Documents", agents: "Agents", audit: "Audit", team: "Team", quality: "Quality", account: "Your account" };
 
 export function ChatApp() {
   const [phase, setPhase] = useState<"starting" | "signed-out" | "ready">("starting");
@@ -114,6 +117,7 @@ export function ChatApp() {
   const [me, setMe] = useState<Me | null>(null);
   const [link, setLink] = useState<LinkState | null>(null);
   const [creating, setCreating] = useState(false); // another organization, from the menu
+  const [accountPage, setAccountPage] = useState(false); // deleting the account, with no organization
   const [orgMenu, setOrgMenu] = useState(false);
   const [resetToken, setResetToken] = useState<string | null>(null); // #reset=…: choosing a new password
   const [badVerifyLink, setBadVerifyLink] = useState(false);
@@ -549,7 +553,18 @@ export function ChatApp() {
   }
 
   if (!org || creating) {
-    return <CreateOrganization onCreate={createOrg} onCancel={org ? () => setCreating(false) : undefined} onSignOut={() => void logout()} />;
+    // With no organization there is no menu, so the account is reached from here.
+    if (!org && accountPage && me) {
+      return <AccountPage api={api} me={me} onDeleted={() => (setAccountPage(false), void logout())} onBack={() => setAccountPage(false)} />;
+    }
+    return (
+      <CreateOrganization
+        onCreate={createOrg}
+        onCancel={org ? () => setCreating(false) : undefined}
+        onSignOut={() => void logout()}
+        onAccount={() => setAccountPage(true)}
+      />
+    );
   }
 
   // Saves a rating, then shows it. The thumb shows the saved state, never a hopeful one.
@@ -759,6 +774,10 @@ export function ChatApp() {
                 <span className="grow">New organization</span>
               </button>
               <hr />
+              <button type="button" role="menuitem" className="menu-item" onClick={() => (setOrgMenu(false), setNavOpen(false), switchView("account"))} disabled={busy}>
+                <PersonIcon />
+                <span className="grow">Your account</span>
+              </button>
               <button type="button" role="menuitem" className="menu-item" onClick={() => void logout()}>
                 <SignOutIcon />
                 <span className="grow">Sign out</span>
@@ -793,6 +812,8 @@ export function ChatApp() {
         <AuditMain state={audit} org={org} onOpenNav={() => setNavOpen(true)} />
       ) : view === "quality" && org ? (
         <QualityMain state={quality} org={org} onOpenNav={() => setNavOpen(true)} />
+      ) : view === "account" && me ? (
+        <AccountMain api={api} me={me} onDeleted={() => void logout()} onOpenNav={() => setNavOpen(true)} />
       ) : view === "team" && org && me ? (
         <TeamMain state={team} org={org} meId={me.id} onOpenNav={() => setNavOpen(true)} onDeleted={() => void enter()} />
       ) : (
