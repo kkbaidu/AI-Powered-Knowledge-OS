@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { failureText, fileKind, fileProblem, formatSize, inProgress, MAX_FILE_BYTES } from "./documents";
+import { failureText, fileKind, fileProblem, formatSize, inProgress, isImageName, isImageType, MAX_FILE_BYTES, MAX_IMAGE_BYTES } from "./documents";
 
 describe("fileProblem", () => {
-  it.each(["Policy.pdf", "notes.MD", "a.b.docx", "readme.txt"])("accepts %s", (name) => {
+  it.each(["Policy.pdf", "notes.MD", "a.b.docx", "readme.txt", "board.png", "IMG_0042.JPG", "shot.jpeg", "chart.webp"])("accepts %s", (name) => {
     expect(fileProblem({ name, size: 10 })).toBeNull();
   });
 
-  it.each(["photo.png", "archive.zip", "pdf", ".md", "notes.md.exe"])("refuses %s by its type", (name) => {
+  it.each(["photo.gif", "photo.heic", "archive.zip", "pdf", ".md", "notes.md.exe"])("refuses %s by its type", (name) => {
     expect(fileProblem({ name, size: 10 })).toMatch(/Only PDF/);
   });
 
@@ -14,6 +14,11 @@ describe("fileProblem", () => {
     expect(fileProblem({ name: "a.txt", size: 0 })).toBe("This file is empty.");
     expect(fileProblem({ name: "a.pdf", size: MAX_FILE_BYTES + 1 })).toBe("Files can be up to 20 MB.");
     expect(fileProblem({ name: "a.pdf", size: MAX_FILE_BYTES })).toBeNull();
+  });
+
+  it("holds images to their own, lower limit", () => {
+    expect(fileProblem({ name: "board.png", size: MAX_IMAGE_BYTES })).toBeNull();
+    expect(fileProblem({ name: "board.png", size: MAX_IMAGE_BYTES + 1 })).toBe("Images can be up to 14 MB.");
   });
 });
 
@@ -31,6 +36,9 @@ describe("documents", () => {
     expect(fileKind("application/pdf")).toBe("PDF");
     expect(fileKind("application/vnd.openxmlformats-officedocument.wordprocessingml.document")).toBe("Word");
     expect(fileKind("text/markdown")).toBe("Markdown");
+    expect(fileKind("image/jpeg")).toBe("Image");
+    expect(isImageType("image/webp") && !isImageType("image/svg+xml")).toBe(true);
+    expect(isImageName("Board.PNG") && !isImageName("png")).toBe(true);
   });
 
   it("knows which are still being worked on", () => {

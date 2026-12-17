@@ -24,6 +24,7 @@ import {
   type DriveFile,
   type GoogleDrive,
 } from "./googleDrive.js";
+import { MAX_IMAGE_BYTES } from "../documents/fileTypes.js";
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024; // as an upload (MAX_FILE_SIZE)
 export const MAX_FILES = 2_000;
@@ -40,6 +41,10 @@ const IMPORTABLE: Record<string, string> = {
   "text/markdown": ".md",
   "text/x-markdown": ".md",
   [GOOGLE_DOC_TYPE]: ".docx", // exported as Word: keeps the headings
+  // Images (ADR-055): a photo of a whiteboard or a screenshot in the folder is a source too.
+  "image/png": ".png",
+  "image/jpeg": ".jpg",
+  "image/webp": ".webp",
 };
 
 type Skip = NonNullable<DriveFileRow["skipped"]>;
@@ -49,7 +54,8 @@ type Skip = NonNullable<DriveFileRow["skipped"]>;
 export function importAs(file: DriveFile): { name: string } | { skip: Skip } {
   const ext = IMPORTABLE[file.mimeType];
   if (!ext) return { skip: "unsupported_type" };
-  if (file.size !== null && file.size > MAX_FILE_BYTES) return { skip: "too_large" };
+  const limit = file.mimeType.startsWith("image/") ? MAX_IMAGE_BYTES : MAX_FILE_BYTES;
+  if (file.size !== null && file.size > limit) return { skip: "too_large" };
   const clean = file.name.replace(/[\p{Cc}/\\]/gu, "-").trim() || "Untitled";
   const named = clean.toLowerCase().endsWith(ext) ? clean : `${clean}${ext}`;
   return { name: named.length > 255 ? `${named.slice(0, 255 - ext.length)}${ext}` : named };

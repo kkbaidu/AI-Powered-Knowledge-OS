@@ -14,6 +14,7 @@ import { assertDatabaseReady, expectPgError, unique } from "../test/integration.
 import { createMemoryStorage } from "../test/storage.js";
 import { tenantFixtures } from "../test/tenants.js";
 import { createFakeEmbeddings, fakeVector } from "../test/embeddings.js";
+import { createFakeImageReader } from "../test/imageReader.js";
 import { createFakePageReader } from "../test/pageReader.js";
 import { createWorkspace } from "../workspaces/workspaces.service.js";
 import { createDocumentWorker } from "./documentWorker.js";
@@ -234,6 +235,43 @@ describe("scanned PDF pages", () => {
     await expect(processDocument({ db, storage, embedder, pageReader: failing }, doc.id)).rejects.toThrow("model unavailable");
     expect(await load(doc.id)).toMatchObject({ status: "processing" });
     expect(await chunksOf(doc.id)).toEqual([]);
+  });
+});
+
+describe("images", () => {
+  const PNG = Buffer.from("\x89PNG\r\n\x1a\nnot really pixels", "latin1");
+
+  it("reads an image into passages of what it shows and the words in it, without the extraction process", async () => {
+    const doc = await uploaded("board.png", PNG);
+    expect(doc.mimeType).toBe("image/png");
+    const imageReader = createFakeImageReader();
+    const extract = vi.fn();
+    await processDocument({ db, storage, embedder, imageReader, extract }, doc.id);
+
+    expect(await load(doc.id)).toMatchObject({ status: "ready", failureReason: null });
+    expect(imageReader.calls).toEqual(["image/png"]);
+    expect(extract).not.toHaveBeenCalled(); // nothing decodes the image here
+    const chunks = await chunksOf(doc.id);
+    expect(chunks.map((c) => [c.section, c.content])).toEqual([
+      ["What the image shows", "Whiteboard. A whiteboard with a launch plan."],
+      ["Text in the image", "Launch on 3 March\n\nOwner: Ama"],
+    ]);
+    expect(chunks.every((c) => c.page === null)).toBe(true);
+  });
+
+  it("fails an image with nothing to read, or when no reader is set up; tries again when reading fails", async () => {
+    const empty = await uploaded("blank.png", PNG);
+    await processDocument({ db, storage, embedder, imageReader: createFakeImageReader({ kind: "other", text: "", description: "" }) }, empty.id);
+    expect(await load(empty.id)).toMatchObject({ status: "failed", failureReason: "no_text" });
+
+    const unread = await uploaded("photo.png", PNG);
+    await processDocument({ db, storage, embedder }, unread.id);
+    expect(await load(unread.id)).toMatchObject({ status: "failed", failureReason: "unreadable_file" });
+
+    const later = await uploaded("chart.png", PNG);
+    const failing = { model: "fake", read: () => Promise.reject(new Error("model unavailable")) };
+    await expect(processDocument({ db, storage, embedder, imageReader: failing }, later.id)).rejects.toThrow("model unavailable");
+    expect(await load(later.id)).toMatchObject({ status: "processing" });
   });
 });
 
