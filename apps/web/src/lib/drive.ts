@@ -53,6 +53,7 @@ const SYNC_ERRORS: Record<string, string> = {
     "The person who connected this folder can no longer manage integrations here, so syncing stopped. Connect again with your account.",
   workspace_archived: "This workspace is archived, so syncing is paused.",
   folder_not_found: "The folder can't be found: it may have been deleted, or unshared from this account. Choose another.",
+  drive_api_disabled: "The Google Drive API is turned off for this server, so syncing stopped. Whoever runs Atlas needs to enable it in Google Cloud.",
   drive_unavailable: "Google Drive didn't answer. Atlas will try again shortly.",
   too_many_files: "The folder holds more than 2,000 files, so only the first 2,000 are synced.",
 };

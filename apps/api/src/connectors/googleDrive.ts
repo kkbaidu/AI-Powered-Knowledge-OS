@@ -41,11 +41,28 @@ export class DriveAccessRevoked extends Error {
 export class DriveError extends Error {
   override name = "DriveError";
   constructor(
-    readonly code: "folder_not_found" | "drive_unavailable" | "file_too_large",
+    readonly code: "folder_not_found" | "drive_api_disabled" | "drive_unavailable" | "file_too_large",
     message: string,
   ) {
     super(message);
   }
+}
+
+// Why a Drive call failed, from Google's answer. A 403 can mean the Google Drive API is
+// turned off in the Cloud project that owns the client ID: a setup fault, not a Drive one,
+// and worth naming so nobody goes looking for a folder that is fine.
+export async function driveFailure(res: Response, what: string): Promise<DriveError> {
+  if (res.status === 404) return new DriveError("folder_not_found", `Drive answered 404 for ${what}`);
+  if (res.status === 403) {
+    const body = (await res.json().catch(() => null)) as {
+      error?: { errors?: { reason?: string }[]; details?: { reason?: string }[] };
+    } | null;
+    const reasons = [...(body?.error?.errors ?? []), ...(body?.error?.details ?? [])].map((e) => e.reason);
+    if (reasons.includes("accessNotConfigured") || reasons.includes("SERVICE_DISABLED")) {
+      return new DriveError("drive_api_disabled", `The Google Drive API is disabled (${what})`);
+    }
+  }
+  return new DriveError("drive_unavailable", `Drive answered ${res.status} for ${what}`);
 }
 
 export interface GoogleDrive {
@@ -79,8 +96,7 @@ export function createGoogleDrive({ clientId, clientSecret, fetch: doFetch = fet
 
   async function api<T>(token: string, path: string, params: Record<string, string>): Promise<T> {
     const res = await call(`${API}${path}?${new URLSearchParams(params)}`, { headers: { authorization: `Bearer ${token}` } });
-    if (res.status === 404) throw new DriveError("folder_not_found", `Drive answered 404 for ${path}`);
-    if (!res.ok) throw new DriveError("drive_unavailable", `Drive answered ${res.status} for ${path}`);
+    if (!res.ok) throw await driveFailure(res, path);
     return (await res.json()) as T;
   }
 
@@ -203,7 +219,8 @@ export function createGoogleDrive({ clientId, clientSecret, fetch: doFetch = fet
           ? `/files/${encodeURIComponent(file.id)}/export?${new URLSearchParams({ mimeType: DOCX_TYPE })}`
           : `/files/${encodeURIComponent(file.id)}?${new URLSearchParams({ alt: "media", supportsAllDrives: "true" })}`;
       const res = await call(`${API}${path}`, { headers: { authorization: `Bearer ${token}` } });
-      if (!res.ok || !res.body) throw new DriveError("drive_unavailable", `Drive answered ${res.status} for a download`);
+      if (!res.ok) throw await driveFailure(res, "a download");
+      if (!res.body) throw new DriveError("drive_unavailable", "Drive sent an empty download");
       // Read up to the limit and stop: a file can grow between listing and download.
       const chunks: Buffer[] = [];
       let total = 0;

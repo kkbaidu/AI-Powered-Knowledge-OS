@@ -28,6 +28,21 @@ import { getMembership, requirePermission } from "../middleware/requireMembershi
 import { getWorkspace } from "../middleware/requireWorkspace.js";
 import { validate, type Validated } from "../middleware/validate.js";
 
+// What the folder picker says when Drive fails. Only a missing folder is the person's to fix
+// by choosing another; the rest are about Google or this server's setup.
+function folderError(err: unknown): unknown {
+  if (!(err instanceof DriveError)) return err;
+  if (err.code === "folder_not_found") return new NotFoundError("That folder can't be opened", "DRIVE_FOLDER_NOT_FOUND");
+  if (err.code === "drive_api_disabled") {
+    return new AppError({
+      code: "DRIVE_API_DISABLED",
+      message: "The Google Drive API is turned off for this server. Whoever runs Atlas needs to enable it in Google Cloud.",
+      statusCode: 503,
+    });
+  }
+  return new AppError({ code: "DRIVE_UNAVAILABLE", message: "Google Drive didn't answer. Try again shortly.", statusCode: 502 });
+}
+
 // The Google Drive connector (ADR-043). `drive` is absent when it isn't configured.
 export interface DriveDeps extends DocumentDeps {
   drive?: { google: GoogleDrive; secrets: SecretBox };
@@ -142,8 +157,7 @@ export function driveRouter(deps: DriveDeps): Router {
       const sharedDrives = parent === "root" ? await drive.sharedDrives(token) : [];
       res.status(200).json({ success: true, data: { folder: current, folders, sharedDrives } });
     } catch (err) {
-      if (err instanceof DriveError) throw new NotFoundError("That folder can't be opened", "DRIVE_FOLDER_NOT_FOUND");
-      throw err;
+      throw folderError(err);
     }
   });
 
@@ -155,8 +169,7 @@ export function driveRouter(deps: DriveDeps): Router {
     const folder = await google()
       .google.folder(token, body.folderId)
       .catch((err: unknown) => {
-        if (err instanceof DriveError) throw new NotFoundError("That folder can't be opened", "DRIVE_FOLDER_NOT_FOUND");
-        throw err;
+        throw folderError(err);
       });
     const workspace = getWorkspace(res);
     const updated = await db.transaction(async (tx) => {
