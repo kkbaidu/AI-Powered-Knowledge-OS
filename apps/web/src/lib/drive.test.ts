@@ -20,6 +20,7 @@ describe("messages", () => {
     expect(returnErrorText("cancelled")).toMatch(/cancelled/);
     expect(returnErrorText("whatever")).toMatch(/Try again/);
     expect(syncErrorText("access_revoked")).toMatch(/Connect again/);
+    expect(syncErrorText("drive_api_disabled")).toMatch(/Google Drive API is turned off/);
     expect(syncErrorText("new_code")).toMatch(/try again/);
   });
 
