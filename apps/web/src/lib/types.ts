@@ -78,6 +78,8 @@ export interface PendingInvitation {
   role: string;
   invitedBy: string;
   expiresAt: string;
+  // Atlas won't mail this address: it bounced for good, or its owner marked Atlas as spam (ADR-054).
+  undeliverable: "bounce" | "complaint" | null;
 }
 
 // What an invitation link is for, shown before signing in.

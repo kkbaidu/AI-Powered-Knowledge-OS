@@ -11,6 +11,8 @@ import { createGoogleDrive } from "./connectors/googleDrive.js";
 import { createSecretBox } from "./infra/secretBox.js";
 import { createMailer } from "./email/mailer.js";
 import { deliverDue } from "./email/outbox.js";
+import { receiveEmailEvents } from "./email/emailEvents.js";
+import { SQSClient } from "@aws-sdk/client-sqs";
 import { createAgentQueue } from "./infra/agentQueue.js";
 import { createDocumentQueue } from "./infra/documentQueue.js";
 import { createPostgresPool } from "./infra/postgres.js";
@@ -28,6 +30,9 @@ import { measuredAgentModel, measuredEmbeddings } from "./telemetry/models.js";
 const SWEEP_EVERY_MS = 60_000;
 // How soon an email goes out after it is queued, at most. A query on an index of due rows.
 const EMAIL_EVERY_MS = 5_000;
+// Each round waits up to 10 s for events, so about three requests a minute: well inside
+// SQS's free tier.
+const EMAIL_EVENTS_EVERY_MS = 15_000;
 // How soon Sync now starts, at most. Each tick asks for one due folder by an index.
 const DRIVE_EVERY_MS = 10_000;
 
@@ -96,7 +101,7 @@ const deliverEmail = () => {
   delivering ??= withSpan("email.deliver", {}, async () => {
     try {
       const result = await deliverDue(db, mailer);
-      if (result.sent + result.retrying + result.failed > 0) logger.info(result, "Email delivery");
+      if (result.sent + result.retrying + result.failed + result.suppressed > 0) logger.info(result, "Email delivery");
       if (result.failed > 0) logger.error({ failed: result.failed }, "Emails given up on after every retry");
     } catch (err) {
       logger.error({ err }, "Email delivery failed; will try again");
@@ -106,6 +111,26 @@ const deliverEmail = () => {
   });
 };
 const emailTimer = setInterval(deliverEmail, EMAIL_EVERY_MS);
+
+// Bounces and complaints from SES (ADR-054), when the queue is configured (on AWS). Each
+// round long-polls for up to 10 seconds; one round at a time.
+const emailEvents = config.email.events;
+const sqs = emailEvents ? new SQSClient({ region: emailEvents.region }) : null;
+let receiving: Promise<void> | null = null;
+const receiveEvents = () => {
+  if (!emailEvents || !sqs) return;
+  receiving ??= withSpan("email.events", {}, async () => {
+    try {
+      const result = await receiveEmailEvents(db, sqs, emailEvents.queueUrl);
+      if (result.received > 0) logger.info(result, "Email events");
+    } catch (err) {
+      logger.error({ err }, "Reading email events failed; will try again");
+    }
+  }).finally(() => {
+    receiving = null;
+  });
+};
+const eventsTimer = setInterval(receiveEvents, EMAIL_EVENTS_EVERY_MS);
 
 // Google Drive folders (ADR-043): every few seconds, take one folder that is due (its
 // schedule came round, or someone pressed Sync now) and bring the workspace in step. One
@@ -135,8 +160,10 @@ async function shutdown(signal: string): Promise<void> {
   logger.info(`Received ${signal}, finishing current documents...`);
   clearInterval(sweepTimer);
   clearInterval(emailTimer);
+  clearInterval(eventsTimer);
   clearInterval(driveTimer);
   await delivering;
+  await receiving;
   await syncing; // a sync stops between files at worst; the next one carries on // an email being handed to the mail server is finished, not cut off
   stopQueueMetrics();
   // Anything cut off here is picked up again by another worker.

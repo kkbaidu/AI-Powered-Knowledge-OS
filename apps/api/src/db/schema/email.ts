@@ -42,3 +42,18 @@ export const emailOutbox = pgTable(
 );
 
 export type OutboxEmail = typeof emailOutbox.$inferSelect;
+
+/* ───────────── email_suppressions ───────────── */
+// Addresses Atlas no longer mails (ADR-054): a permanent bounce (the address doesn't exist)
+// or a complaint (the recipient marked it as spam), as Amazon SES reported it. Sending to them
+// again is what gets an SES account suspended. Lowercase, as every address Atlas stores.
+export const suppressionReason = pgEnum("email_suppression_reason", ["bounce", "complaint"]);
+
+export const emailSuppressions = pgTable("email_suppressions", {
+  address: text("address").primaryKey(),
+  reason: suppressionReason("reason").notNull(),
+  // What the receiving server said ("550 5.1.1 user unknown"), or the complaint's type.
+  detail: text("detail"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

@@ -15,10 +15,10 @@ The code is done (ADR-047): the worker sends through SES's API with its own role
 | | Item | Who | Notes |
 |---|---|---|---|
 | ☐ | Choose the sending domain and set `mailDomain` and `mailFrom` in `infra/cdk.json` | Owner | A domain you can add DNS records to, e.g. `no-reply@yourdomain.com`. Synth stops until they're set. |
-| ☐ | Re-run `deploy/set-execution-policy.sh` as an administrator | Owner | Adds SES to what a deploy may create (ADR-032). |
-| ☐ | `cdk deploy AtlasMail` once, and add its three DKIM CNAMEs at your DNS provider. SPF and DMARC records are good practice too | Owner | SES verifies the domain within about an hour of the records resolving. The identity is kept even if stacks are deleted. |
+| ☐ | Re-run `deploy/set-execution-policy.sh` as an administrator | Owner | Adds SES and SQS to what a deploy may create (ADR-032, ADR-054). |
+| ☐ | `cdk deploy AtlasMail` once, and add its three DKIM CNAMEs at your DNS provider. SPF and DMARC records are good practice too | Owner | SES verifies the domain within about an hour of the records resolving. The identity is kept even if stacks are deleted. The same stack creates the bounce queue (ADR-054), so deploy it before the app. |
 | ☐ | Request SES production access in the SES console | Owner | Until then SES only sends to verified addresses, 200 a day. AWS usually answers within a day. Ask early. |
-| ☐ | Handle bounces and complaints | Code, later | Not needed for a few pilots. SES suspends accounts with high bounce rates, so do it before wider use. |
+| ☑ | Handle bounces and complaints | Code | SES reports them to a queue the worker reads; those addresses aren't mailed again, and the Team page marks the invitation (ADR-054). |
 
 ## 2. Google (sign-in and Drive)
 

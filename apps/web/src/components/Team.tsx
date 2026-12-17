@@ -52,7 +52,7 @@ export function useTeam(api: Api, org: Organization | null) {
     });
     // Inviting the same address again replaces its invitation.
     setInvitations((list) => [
-      { ...data.invitation, invitedBy: "", expiresAt: String(data.invitation.expiresAt) },
+      { ...data.invitation, invitedBy: "", expiresAt: String(data.invitation.expiresAt), undeliverable: null },
       ...list.filter((i) => i.email !== data.invitation.email),
     ]);
     void api
@@ -284,6 +284,14 @@ export function TeamMain({ state, org, meId, onOpenNav, onDeleted, onRoleChanged
                           {i.role} · {expiresIn(i.expiresAt)}
                           {by && ` · invited by ${by}`}
                         </span>
+                        {i.undeliverable && (
+                          <span className="undeliverable">
+                            <AlertIcon />
+                            {i.undeliverable === "bounce"
+                              ? "This address doesn't exist, so the email couldn't be delivered. Check the spelling."
+                              : "This person marked Atlas's email as spam, so no more will be sent to them. Invite them again and send the new link yourself."}
+                          </span>
+                        )}
                       </span>
                       <button
                         type="button"
