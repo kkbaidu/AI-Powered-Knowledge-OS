@@ -232,6 +232,7 @@ Decisions and the reasoning behind them:
 - [ADR-049 Deleting an organization](docs/adr/049-delete-an-organization.md)
 - [ADR-050 A privacy notice and terms, written from the system](docs/adr/050-privacy-notice-and-terms.md)
 - [ADR-051 Deleting your own account](docs/adr/051-delete-your-account.md)
+- [ADR-052 Handing an organization to someone else](docs/adr/052-transfer-ownership.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

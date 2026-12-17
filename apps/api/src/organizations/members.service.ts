@@ -65,7 +65,7 @@ async function changeMember(
     // never end up with nobody in charge. Simpler and safer than counting Owners.
     if (targetId === actor.ownerId) {
       throw new BusinessRuleError(
-        "The organization's owner cannot be changed or removed",
+        "The organization's owner can't be changed or removed. They can transfer ownership to someone else first.",
         "ORGANIZATION_OWNER_PROTECTED",
       );
     }

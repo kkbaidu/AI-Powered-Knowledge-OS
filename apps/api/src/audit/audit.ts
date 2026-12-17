@@ -18,6 +18,7 @@ export const AUDIT_ACTIONS = [
   "organization.created",
   "organization.updated",
   "organization.deleted",
+  "organization.ownership_transferred",
   "invitation.created",
   "invitation.revoked",
   "invitation.accepted",

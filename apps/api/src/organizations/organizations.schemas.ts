@@ -30,3 +30,5 @@ export const changeMemberRoleBody = z.object({ role: z.string().min(1).max(100) 
 // Deleting needs the organization's name typed out: a confirmation a stray click or a
 // replayed request can't give. Compared exactly, as shown, after trimming.
 export const deleteOrganizationBody = z.object({ name });
+
+export const transferOwnershipBody = z.object({ userId: z.uuid() });

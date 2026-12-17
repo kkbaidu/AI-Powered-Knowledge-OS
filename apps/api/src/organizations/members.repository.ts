@@ -1,4 +1,4 @@
-import { and, asc, eq, type SQL } from "drizzle-orm";
+import { and, asc, eq, sql, type SQL } from "drizzle-orm";
 import type { DbExecutor, Transaction } from "../db/client.js";
 import {
   organizationMembers,
@@ -29,8 +29,11 @@ export function listMembers(executor: DbExecutor, organizationId: string) {
       role: roles.name,
       status: organizationMembers.status,
       joinedAt: organizationMembers.joinedAt,
+      // The one accountable person (owner_id), not just anyone with the Owner role.
+      owner: sql<boolean>`${organizations.ownerId} = ${users.id}`,
     })
     .from(organizationMembers)
+    .innerJoin(organizations, eq(organizations.id, organizationMembers.organizationId))
     .innerJoin(users, eq(users.id, organizationMembers.userId))
     .innerJoin(roles, eq(roles.id, organizationMembers.roleId))
     .where(eq(organizationMembers.organizationId, organizationId))

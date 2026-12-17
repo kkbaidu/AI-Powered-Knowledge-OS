@@ -34,6 +34,10 @@ describe("describeEvent", () => {
     );
   });
 
+  it("says who handed the organization to whom", () => {
+    expect(text(event("organization.ownership_transferred", {}, { subject: kofi }))).toBe("[Ama] made [kofi@example.com] the owner");
+  });
+
   it("says what happened to a workspace's Google Drive", () => {
     expect(text(event("drive.connected", { workspace: "Policies", googleEmail: "ama@example.com", reconnected: false }))).toBe(
       "[Ama] connected Google Drive to [Policies] as ama@example.com",

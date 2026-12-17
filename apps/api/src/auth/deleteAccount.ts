@@ -40,7 +40,7 @@ export async function deleteAccount(db: Database, userId: string, proof: Account
     if (owned.length > 0) {
       const names = owned.map((o) => o.name).join(", ");
       throw new BusinessRuleError(
-        `You own ${names}. Delete ${owned.length === 1 ? "it" : "them"} on the Team page first, then your account.`,
+        `You own ${names}. On the Team page, hand ${owned.length === 1 ? "it" : "each"} to someone else or delete ${owned.length === 1 ? "it" : "them"}, then your account.`,
         "OWNS_ORGANIZATIONS",
       );
     }
