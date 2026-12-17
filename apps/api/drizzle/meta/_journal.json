@@ -155,6 +155,13 @@
       "when": 1797497437629,
       "tag": "0021_read_failed_scans",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797498729730,
+      "tag": "0022_file_deletions",
+      "breakpoints": true
     }
   ]
 }

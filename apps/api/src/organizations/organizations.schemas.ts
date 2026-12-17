@@ -26,3 +26,7 @@ export const updateOrganizationBody = z.object({ name });
 // Roles are named, not referenced by id: names are unique within an organization, and the
 // lookup is always scoped to it.
 export const changeMemberRoleBody = z.object({ role: z.string().min(1).max(100) });
+
+// Deleting needs the organization's name typed out: a confirmation a stray click or a
+// replayed request can't give. Compared exactly, as shown, after trimming.
+export const deleteOrganizationBody = z.object({ name });

@@ -94,7 +94,13 @@ export function useTeam(api: Api, org: Organization | null) {
     }
   }
 
+  // Throws, so the form shows what went wrong where it was typed.
+  async function deleteOrganization(name: string) {
+    await api.json(`/organizations/${org!.id}`, { method: "DELETE", body: JSON.stringify({ name }) });
+  }
+
   return {
+    deleteOrganization,
     loaded: !!org && loadedFor === org.id,
     members,
     invitations,
@@ -144,9 +150,11 @@ interface MainProps {
   org: Organization;
   meId: string;
   onOpenNav: () => void;
+  // The organization is gone: pick another, or start a new one.
+  onDeleted: () => void;
 }
 
-export function TeamMain({ state, org, meId, onOpenNav }: MainProps) {
+export function TeamMain({ state, org, meId, onOpenNav, onDeleted }: MainProps) {
   const { loaded, members, invitations, roles, error, can } = state;
   const assignable = roles.filter((r) => r.assignable).map((r) => r.name);
   const canGive = (role: string) => assignable.includes(role);
@@ -271,8 +279,90 @@ export function TeamMain({ state, org, meId, onOpenNav }: MainProps) {
             )}
           </section>
         )}
+
+        {loaded && can("organization.delete") && <DeleteOrganization state={state} org={org} onDeleted={onDeleted} />}
       </div>
     </main>
+  );
+}
+
+// Owners only. Closed until asked for, then the name typed out: a delete this large
+// shouldn't be one click away, nor a browser confirm that Enter dismisses.
+function DeleteOrganization({ state, org, onDeleted }: { state: TeamState; org: Organization; onDeleted: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const matches = typed.trim() === org.name;
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!matches) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await state.deleteOrganization(typed.trim());
+      onDeleted();
+    } catch (err) {
+      setError(failure(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="ws-section danger-zone" aria-labelledby="team-delete-h">
+      <h2 id="team-delete-h">Delete organization</h2>
+      <p>
+        Deletes {org.name} for everyone: its workspaces, documents, conversations, agents and Drive connections. People keep
+        their Atlas accounts. It can&apos;t be undone. Files leave backups within 30 days, and the audit log keeps a record that
+        the organization was deleted.
+      </p>
+      {!open ? (
+        <div>
+          <button type="button" className="btn btn-secondary btn-danger-quiet" onClick={() => setOpen(true)}>
+            Delete organization…
+          </button>
+        </div>
+      ) : (
+        <form className="ws-add delete-form" onSubmit={submit}>
+          <label htmlFor="delete-org-name">
+            Type <b>{org.name}</b> to confirm
+          </label>
+          <input
+            id="delete-org-name"
+            className="field"
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+            autoFocus
+          />
+          <div className="delete-actions">
+            <button type="submit" className="btn btn-destroy" disabled={!matches || busy}>
+              {busy ? "Deleting…" : `Delete ${org.name}`}
+            </button>
+            <button
+              type="button"
+              className="btn btn-quiet"
+              onClick={() => {
+                setOpen(false);
+                setTyped("");
+                setError(null);
+              }}
+              disabled={busy}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+      {error && (
+        <div className="notice" role="alert">
+          <AlertIcon />
+          <p>{error}</p>
+        </div>
+      )}
+    </section>
   );
 }
 
