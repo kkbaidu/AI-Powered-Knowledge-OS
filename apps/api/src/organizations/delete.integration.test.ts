@@ -180,10 +180,13 @@ describe("removing deleted files", () => {
   });
 
   it("keeps a file that storage refuses, and tries again later", async () => {
-    const key = `test/${crypto.randomUUID()}`;
-    await db.insert(fileDeletions).values({ storageKey: key });
-    const failing: FileStorage = { ...storage, delete: async () => Promise.reject(new Error("storage is down")) };
+    // Due "now" by the test's own clock. Left to the database's default, the row could be
+    // due a fraction of a millisecond after a JavaScript Date taken next (which drops the
+    // microseconds), and so not due yet.
     const now = new Date();
+    const key = `test/${crypto.randomUUID()}`;
+    await db.insert(fileDeletions).values({ storageKey: key, nextAttemptAt: now });
+    const failing: FileStorage = { ...storage, delete: async () => Promise.reject(new Error("storage is down")) };
 
     for (let i = 0; i < 10; i++) {
       const [row] = await db.select().from(fileDeletions).where(eq(fileDeletions.storageKey, key));
