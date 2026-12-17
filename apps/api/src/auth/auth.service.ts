@@ -37,6 +37,9 @@ export interface PublicUser {
   displayName: string | null;
   status: User["status"];
   createdAt: Date;
+  // Signs in with an email and a secret of its own (else Google only). Decides what confirms
+  // deleting the account (ADR-051). Not named after the secret: responses never mention it.
+  emailSignIn: boolean;
 }
 
 export function toPublicUser(user: User): PublicUser {
@@ -46,6 +49,7 @@ export function toPublicUser(user: User): PublicUser {
     displayName: user.displayName,
     status: user.status,
     createdAt: user.createdAt,
+    emailSignIn: user.passwordHash !== null,
   };
 }
 

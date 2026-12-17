@@ -3,7 +3,8 @@ import type { Config } from "../../config.js";
 import type { Database } from "../../db/client.js";
 import type { RateLimiter } from "../../infra/rateLimiter.js";
 import { authRateLimitRules, DEFAULT_AUTH_RATE_LIMITS, type AuthRateLimits } from "../../auth/rateLimitPolicy.js";
-import { emailBody, linkTokenBody, loginBody, registerBody, resetPasswordBody } from "../../auth/auth.schemas.js";
+import { deleteAccountBody, emailBody, linkTokenBody, loginBody, registerBody, resetPasswordBody } from "../../auth/auth.schemas.js";
+import { deleteAccount } from "../../auth/deleteAccount.js";
 import {
   getCurrentUser,
   loginUser,
@@ -254,6 +255,24 @@ export function authRouter({
     clearRefreshCookie(res, auth);
     res.status(200).json({ success: true, data: { revokedSessions } });
   });
+
+  // Deletes the signed-in account (ADR-051). The strict session check, as for logout-all,
+  // and the per-IP sign-in budget: a password is checked here, so it can't be guessed
+  // faster than at sign-in.
+  router.delete(
+    "/me",
+    requireAuth({ auth, db }, { checkSession: true }),
+    validate({ body: deleteAccountBody }),
+    rateLimit(rateLimiter, [limits.loginPerIp]),
+    async (req, res) => {
+      const { body } = res.locals.validated as Validated<{ body: typeof deleteAccountBody }>;
+      const userId = getAuth(res).userId;
+      await deleteAccount(db, userId, body);
+      req.log.info({ userId }, "Account deleted");
+      clearRefreshCookie(res, auth);
+      res.status(204).end();
+    },
+  );
 
   return router;
 }
