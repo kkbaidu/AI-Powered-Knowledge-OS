@@ -41,7 +41,8 @@ describe("documents", () => {
   });
 
   it("explains every failure, with something to do", () => {
-    expect(failureText("no_text")).toMatch(/Scanned PDFs/);
+    expect(failureText("no_text")).toMatch(/scanned pages/);
+    expect(failureText("too_many_scanned_pages")).toMatch(/100 scanned pages/);
     expect(failureText(null)).toMatch(/add it again/);
   });
 });

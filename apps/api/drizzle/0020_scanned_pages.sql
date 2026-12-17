@@ -1,0 +1,1 @@
+ALTER TYPE "public"."document_failure_reason" ADD VALUE 'too_many_scanned_pages' BEFORE 'processing_error';
