@@ -8,7 +8,7 @@ import { claimDueConnection } from "./connectors/driveConnections.js";
 import { syncConnection } from "./connectors/driveSync.js";
 import { createGoogleDrive } from "./connectors/googleDrive.js";
 import { createSecretBox } from "./infra/secretBox.js";
-import { createSmtpMailer } from "./email/mailer.js";
+import { createMailer } from "./email/mailer.js";
 import { deliverDue } from "./email/outbox.js";
 import { createAgentQueue } from "./infra/agentQueue.js";
 import { createDocumentQueue } from "./infra/documentQueue.js";
@@ -79,7 +79,7 @@ const sweepTimer = setInterval(() => void sweep(), SWEEP_EVERY_MS);
 
 // Email (ADR-036): sends what the outbox has due. One round at a time: a slow mail server
 // delays the next round rather than starting a second one beside it.
-const mailer = createSmtpMailer(config.email);
+const mailer = createMailer(config.email);
 let delivering: Promise<void> | null = null;
 const deliverEmail = () => {
   delivering ??= withSpan("email.deliver", {}, async () => {

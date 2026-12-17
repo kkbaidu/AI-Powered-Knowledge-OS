@@ -6,16 +6,19 @@ All five features of the first release are built and merged. This list is what s
 - **Owner:** needs your accounts or a decision.
 - **Code:** a change in this repository.
 
-Today:
-- **Blocker:** two items, both about email.
-- **Ready:** built and tested; it only needs doing on the day.
+Today, nothing in the code blocks a launch. What's left is setup that needs your accounts, and a few decisions.
 
-## 1. Blockers
+## 1. Email (Amazon SES)
 
-| | Item | Who | Why it blocks |
+The code is done (ADR-047): the worker sends through SES's API with its own role, and production refuses to start without real email settings. What's left:
+
+| | Item | Who | Notes |
 |---|---|---|---|
-| ☐ | **Choose the email provider.** Amazon SES fits the AWS setup, but needs domain verification and leaving its sandbox. Resend is quicker to start. | Owner | Sign-up by password sends a confirmation email (ADR-038), and invitations and password resets are emails too. |
-| ☐ | **Pass SMTP settings to the AWS stack.** Pass `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` and `MAIL_FROM` to the worker, like the Google secrets (ADR-045). Make the API refuse to start in production without them, as it does without `APP_URL`. | Code | Today production would send through `localhost:1025` from `no-reply@atlas.localhost`. Every confirmation email would fail, and nobody could finish signing up except with Google. |
+| ☐ | Choose the sending domain and set `mailDomain` and `mailFrom` in `infra/cdk.json` | Owner | A domain you can add DNS records to, e.g. `no-reply@yourdomain.com`. Synth stops until they're set. |
+| ☐ | Re-run `deploy/set-execution-policy.sh` as an administrator | Owner | Adds SES to what a deploy may create (ADR-032). |
+| ☐ | `cdk deploy AtlasMail` once, and add its three DKIM CNAMEs at your DNS provider. SPF and DMARC records are good practice too | Owner | SES verifies the domain within about an hour of the records resolving. The identity is kept even if stacks are deleted. |
+| ☐ | Request SES production access in the SES console | Owner | Until then SES only sends to verified addresses, 200 a day. AWS usually answers within a day. Ask early. |
+| ☐ | Handle bounces and complaints | Code, later | Not needed for a few pilots. SES suspends accounts with high bounce rates, so do it before wider use. |
 
 ## 2. Google (sign-in and Drive)
 

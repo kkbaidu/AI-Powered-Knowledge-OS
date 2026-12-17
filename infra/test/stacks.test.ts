@@ -3,6 +3,7 @@ import { Match, Template } from "aws-cdk-lib/assertions";
 import { describe, expect, it } from "vitest";
 import { AppStack } from "../lib/app-stack.js";
 import { DataStack } from "../lib/data-stack.js";
+import { MailStack } from "../lib/mail-stack.js";
 
 // The properties that keep data private. A refactor that loses one fails here, before
 // anything reaches AWS.
@@ -15,6 +16,7 @@ const appStack = new AppStack(app, "App", {
   imageRepository: "ghcr.io/example",
   imageTag: "sha-1234567",
   geminiSecretName: "atlas/gemini-api-key",
+  mail: { domain: "example.com", from: "Atlas <no-reply@example.com>" },
 });
 const data = Template.fromStack(dataStack);
 const web = Template.fromStack(appStack);
@@ -148,6 +150,7 @@ describe("app stack", () => {
         imageRepository: "ghcr.io/example",
         imageTag: "sha-1234567",
         geminiSecretName: "atlas/gemini-api-key",
+        mail: { domain: "example.com", from: "Atlas <no-reply@example.com>" },
         google: { oauthSecretName: "atlas/google-oauth", connectorKeySecretName: "atlas/connector-secret-key" },
       }),
     );
@@ -156,6 +159,29 @@ describe("app stack", () => {
     expect(byName.Worker).toEqual(expect.arrayContaining(google));
     expect(byName.Release).not.toContain("GOOGLE_CLIENT_ID");
     expect(byName.Web).toEqual([]);
+  });
+
+  it("sends email through SES: every container knows how, only the worker may, and only as the domain", () => {
+    web.hasResourceProperties("AWS::ECS::TaskDefinition", {
+      ContainerDefinitions: [
+        Match.objectLike({
+          Name: "Worker",
+          Environment: Match.arrayWith([
+            { Name: "MAIL_TRANSPORT", Value: "ses" },
+            { Name: "MAIL_FROM", Value: "Atlas <no-reply@example.com>" },
+          ]),
+        }),
+      ],
+    });
+    const sending = Object.entries(web.findResources("AWS::IAM::Policy")).filter(([, p]) =>
+      JSON.stringify(p.Properties.PolicyDocument).includes("ses:SendEmail"),
+    );
+    expect(sending).toHaveLength(1);
+    expect(sending[0]![0]).toMatch(/^WorkerTask/);
+    const statement = (sending[0]![1].Properties.PolicyDocument.Statement as { Action: string; Resource: unknown }[]).find(
+      (st) => st.Action === "ses:SendEmail",
+    );
+    expect(JSON.stringify(statement!.Resource)).toContain(":identity/example.com");
   });
 
   it("runs the release task before the API and worker update", () => {
@@ -237,5 +263,17 @@ describe("monitoring", () => {
     expect(policies).toContain('"cloudwatch:namespace":"Atlas"');
     const json = JSON.stringify(web.findResources("AWS::ECS::TaskDefinition"));
     expect(json.match(/CLOUDWATCH_METRICS/g)).toHaveLength(1); // the worker's, nobody else's
+  });
+});
+
+describe("mail stack", () => {
+  const mail = Template.fromStack(new MailStack(new App(), "Mail", { env, domain: "example.com" }));
+
+  it("verifies the domain with DKIM, and keeps it if the stack is deleted", () => {
+    mail.hasResource("AWS::SES::EmailIdentity", {
+      Properties: { EmailIdentity: "example.com", DkimSigningAttributes: Match.absent() },
+      DeletionPolicy: "Retain",
+    });
+    expect(Object.keys(mail.findOutputs("*")).filter((k) => k.startsWith("DkimRecord"))).toHaveLength(3);
   });
 });

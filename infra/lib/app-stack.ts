@@ -33,6 +33,11 @@ export interface AppStackProps extends StackProps {
    * that seals Drive's tokens. Left out, Google is off: the button and Drive are hidden.
    */
   google?: { oauthSecretName: string; connectorKeySecretName: string };
+  /**
+   * Email through Amazon SES (ADR-047): the domain verified by the AtlasMail stack, and the
+   * From address on it, e.g. "Atlas <no-reply@example.com>".
+   */
+  mail: { domain: string; from: string };
 }
 
 // The running app: containers, the load balancer in front of them, and CloudFront in
@@ -81,6 +86,9 @@ export class AppStack extends Stack {
       // CloudFront, then the load balancer: the client's address is two entries from the
       // right of X-Forwarded-For. Whatever a client puts further left is ignored.
       TRUST_PROXY_HOPS: "2",
+      // Every API-image container checks these at start; only the worker sends.
+      MAIL_TRANSPORT: "ses",
+      MAIL_FROM: props.mail.from,
     };
     const secrets: Record<string, ecs.Secret> = {
       POSTGRES_USER: ecs.Secret.fromSecretsManager(dbSecret, "username"),
@@ -119,6 +127,14 @@ export class AppStack extends Stack {
 
     const apiTaskDef = apiTask("Api", 512, 1024, ["node", "--import", "./dist/telemetry/instrumentation.js", "dist/server.js"], 4000);
     const workerTaskDef = apiTask("Worker", 512, 1024, ["node", "--import", "./dist/telemetry/instrumentation.js", "dist/worker.js"]);
+
+    // Email: the worker may send through SES, and only as the verified domain.
+    workerTaskDef.taskRole.addToPrincipalPolicy(
+      new iam.PolicyStatement({
+        actions: ["ses:SendEmail"],
+        resources: [this.formatArn({ service: "ses", resource: "identity", resourceName: props.mail.domain })],
+      }),
+    );
 
     // Google: the API signs people in and connects Drive; the worker syncs Drive. The
     // release task needs neither, so it doesn't get them.

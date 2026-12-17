@@ -32,13 +32,15 @@ const envSchema = z.object({
   // protection while it has a job running (ADR-031). Unset locally.
   ECS_AGENT_URI: z.url().optional(),
   // Email (ADR-036): any SMTP server. Locally, Mailpit from docker-compose, which keeps
-  // every message in a web inbox at http://localhost:8025 and delivers none.
-  SMTP_HOST: z.string().default("localhost"),
+  // every message in a web inbox at http://localhost:8025 and delivers none. On AWS,
+  // Amazon SES through its API with the task's own role, so no SMTP password (ADR-047).
+  MAIL_TRANSPORT: z.enum(["smtp", "ses"]).default("smtp"),
+  SMTP_HOST: z.string().min(1).optional(), // localhost when unset, outside production
   SMTP_PORT: z.coerce.number().int().positive().default(1025),
   SMTP_SECURE: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
   SMTP_USER: z.string().min(1).optional(),
   SMTP_PASSWORD: z.string().min(1).optional(),
-  MAIL_FROM: z.string().min(3).default("Atlas <no-reply@atlas.localhost>"),
+  MAIL_FROM: z.string().min(3).optional(), // a placeholder when unset, outside production
   // Where the web app is, for links in emails. Required in production: a link to
   // localhost in a real person's inbox is a broken product.
   APP_URL: z.url().optional(),
@@ -104,6 +106,16 @@ const envSchema = z.object({
   }
   if (!e.GOOGLE_CLIENT_ID !== !e.GOOGLE_CLIENT_SECRET) {
     ctx.addIssue({ code: "custom", path: ["GOOGLE_CLIENT_SECRET"], message: "and GOOGLE_CLIENT_ID go together" });
+  }
+  // Production mails real people: no default may stand in for where mail goes or who it's from.
+  if (e.NODE_ENV === "production") {
+    if (e.MAIL_TRANSPORT === "smtp" && !e.SMTP_HOST) {
+      ctx.addIssue({ code: "custom", path: ["SMTP_HOST"], message: "is required in production, or MAIL_TRANSPORT=ses" });
+    }
+    if (!e.MAIL_FROM) ctx.addIssue({ code: "custom", path: ["MAIL_FROM"], message: "is required in production" });
+  }
+  if (e.MAIL_TRANSPORT === "ses" && !e.AWS_REGION) {
+    ctx.addIssue({ code: "custom", path: ["AWS_REGION"], message: "is required with MAIL_TRANSPORT=ses" });
   }
   if (!e.SMTP_USER !== !e.SMTP_PASSWORD) {
     ctx.addIssue({ code: "custom", path: ["SMTP_PASSWORD"], message: "and SMTP_USER go together" });
@@ -182,14 +194,15 @@ export function parseConfig(env: NodeJS.ProcessEnv) {
         : null,
 
     email: Object.freeze({
+      transport: e.MAIL_TRANSPORT === "ses" ? Object.freeze({ kind: "ses" as const, region: e.AWS_REGION! }) : Object.freeze({ kind: "smtp" as const }),
       smtp: Object.freeze({
-        host: e.SMTP_HOST,
+        host: e.SMTP_HOST ?? "localhost",
         port: e.SMTP_PORT,
         secure: e.SMTP_SECURE,
         user: e.SMTP_USER,
         password: e.SMTP_PASSWORD,
       }),
-      from: e.MAIL_FROM,
+      from: e.MAIL_FROM ?? "Atlas <no-reply@atlas.localhost>",
       // No trailing slash, so links can be built as `${appUrl}/...`.
       appUrl: (e.APP_URL ?? "http://localhost:3000").replace(/\/+$/, ""),
     }),
