@@ -6,6 +6,7 @@ import { relativeTime } from "@/lib/agentSteps";
 import { ACCEPT, failureText, fileKind, fileProblem, formatSize, inProgress, STATUS_LABEL } from "@/lib/documents";
 import type { DriveReturn } from "@/lib/drive";
 import type { AtlasDocument, Organization, OrgMember, Person, Workspace } from "@/lib/types";
+import { DatesPage } from "./Dates";
 import { DriveSection } from "./DriveSection";
 import {
   AlertIcon,
@@ -18,6 +19,7 @@ import {
   LockIcon,
   MenuIcon,
   NoteIcon,
+  CalendarIcon,
   PlusIcon,
   SlidersIcon,
   TrashIcon,
@@ -29,6 +31,7 @@ type Screen =
   | { kind: "none" }
   | { kind: "workspace"; workspaceId: string }
   | { kind: "settings"; workspaceId: string }
+  | { kind: "dates"; workspaceId: string; document: AtlasDocument } // dates read from one document (ADR-057)
   | { kind: "new" };
 
 // A file on its way up, or one that was refused before or during the upload.
@@ -46,7 +49,7 @@ const UPLOAD_TIMEOUT_MS = 5 * 60_000;
 // read the same state, as for agents.
 export function useDocuments(api: Api, org: Organization | null) {
   const [loaded, setLoaded] = useState(false);
-  const [allowed, setAllowed] = useState({ create: false, upload: false, remove: false, manage: false, integrations: false });
+  const [allowed, setAllowed] = useState({ create: false, upload: false, remove: false, manage: false, integrations: false, dates: false });
   const [driveBack, setDriveBack] = useState<DriveReturn | null>(null); // just back from Google
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [screen, setScreen] = useState<Screen>({ kind: "none" });
@@ -55,7 +58,7 @@ export function useDocuments(api: Api, org: Organization | null) {
   const [refresh, setRefresh] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const base = org ? `/organizations/${org.id}/workspaces` : null;
-  const workspaceId = screen.kind === "workspace" || screen.kind === "settings" ? screen.workspaceId : null;
+  const workspaceId = screen.kind === "workspace" || screen.kind === "settings" || screen.kind === "dates" ? screen.workspaceId : null;
   const docsPath = base && workspaceId && screen.kind === "workspace" ? `${base}/${workspaceId}/documents` : null;
 
   const load = useCallback(async () => {
@@ -70,6 +73,7 @@ export function useDocuments(api: Api, org: Organization | null) {
       remove: permissions.includes("document.delete"),
       manage: permissions.includes("workspace.manage"),
       integrations: permissions.includes("integration.manage"),
+      dates: permissions.includes("ai.chat"), // reading dates is a call to the model
     });
     setWorkspaces(list);
     const first = list.find((w) => !w.archivedAt) ?? list[0];
@@ -246,6 +250,8 @@ export function useDocuments(api: Api, org: Organization | null) {
       setDocuments(null);
       go({ kind: "workspace", workspaceId: id });
     },
+    openDates: (workspaceId: string, document: AtlasDocument) => go({ kind: "dates", workspaceId, document }),
+    datesPath: (workspaceId: string, documentId: string) => `${base}/${workspaceId}/documents/${documentId}/dates`,
     changeWorkspace,
     loadPeople,
     setMember,
@@ -368,6 +374,23 @@ export function DocumentsMain({ state, org, onOpenNav }: { state: DocumentsState
           <h1 className="title">{workspace.name} settings</h1>
         </header>
         <WorkspaceSettings key={workspace.id} state={state} org={org} workspace={workspace} />
+      </main>
+    );
+  }
+
+  if (workspace && screen.kind === "dates") {
+    return (
+      <main className="chat docs">
+        <header className="chat-bar">
+          <button type="button" className="icon-btn mobile" onClick={onOpenNav} aria-label="Show workspaces">
+            <MenuIcon />
+          </button>
+          <button type="button" className="icon-btn back" onClick={() => state.closeSettings(workspace.id)} aria-label={`Back to ${workspace.name}`}>
+            <BackIcon />
+          </button>
+          <h1 className="title">Dates in {screen.document.name}</h1>
+        </header>
+        <DatesPage key={screen.document.id} api={state.api} path={state.datesPath(workspace.id, screen.document.id)} document={screen.document} />
       </main>
     );
   }
@@ -543,7 +566,7 @@ function WorkspacePage({
         ) : (
           <ul className="doc-list" aria-label="Documents">
             {documents.map((d) => (
-              <DocumentRow key={d.id} doc={d} canDelete={canDelete} state={state} />
+              <DocumentRow key={d.id} doc={d} canDelete={canDelete} state={state} workspaceId={workspace.id} />
             ))}
           </ul>
         )}
@@ -558,7 +581,7 @@ function WorkspacePage({
   );
 }
 
-function DocumentRow({ doc, canDelete, state }: { doc: AtlasDocument; canDelete: boolean; state: DocumentsState }) {
+function DocumentRow({ doc, canDelete, state, workspaceId }: { doc: AtlasDocument; canDelete: boolean; state: DocumentsState; workspaceId: string }) {
   const icon =
     doc.status === "ready" ? <CheckIcon /> : doc.status === "failed" ? <AlertIcon /> : <WaitingIcon />;
   return (
@@ -580,6 +603,15 @@ function DocumentRow({ doc, canDelete, state }: { doc: AtlasDocument; canDelete:
         {STATUS_LABEL[doc.status]}
       </span>
       <span className="doc-actions">
+        {/* Kept in place when it doesn't apply, so the columns of buttons line up. */}
+        {state.allowed.dates &&
+          (doc.status === "ready" ? (
+            <button type="button" className="icon-btn" onClick={() => state.openDates(workspaceId, doc)} aria-label={`Find dates in ${doc.name}`} title="Find dates">
+              <CalendarIcon />
+            </button>
+          ) : (
+            <span className="icon-spacer" aria-hidden="true" />
+          ))}
         <button type="button" className="icon-btn" onClick={() => state.download(doc)} aria-label={`Download ${doc.name}`} title="Download">
           <DownloadIcon />
         </button>

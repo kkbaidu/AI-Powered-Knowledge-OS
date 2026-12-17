@@ -180,6 +180,7 @@ export function organizationsRouter(deps: OrganizationsRouterDeps): Router {
       documentQueue,
       appUrl,
       secureCookies: auth.secureCookies,
+      rateLimiter,
       ...(deps.drive ? { drive: deps.drive } : {}),
     }));
   router.use("/:organizationId/sources", requireMembership(db), sourcesRouter(db));

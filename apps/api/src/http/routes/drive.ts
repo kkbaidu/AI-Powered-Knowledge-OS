@@ -1,3 +1,4 @@
+import type { RateLimiter } from "../../infra/rateLimiter.js";
 import { Router, type CookieOptions, type Request, type Response } from "express";
 import { z } from "zod";
 import { recordAudit } from "../../audit/audit.js";
@@ -45,6 +46,7 @@ function folderError(err: unknown): unknown {
 
 // The Google Drive connector (ADR-043). `drive` is absent when it isn't configured.
 export interface DriveDeps extends DocumentDeps {
+  rateLimiter?: RateLimiter; // for reading dates (ADR-057)
   drive?: { google: GoogleDrive; secrets: SecretBox };
   appUrl: string;
   secureCookies: boolean;
