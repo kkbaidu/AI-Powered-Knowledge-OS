@@ -42,6 +42,8 @@ export function describeEvent(e: AuditEvent): Part[] {
       const { from, to } = fromTo(m.name);
       return [who, " renamed the organization from ", { name: from }, " to ", { name: to }];
     }
+    case "organization.ownership_transferred":
+      return [who, " made ", subject, " the owner"];
     case "invitation.created":
       return [who, " invited ", { name: str(m.email) }, ` as ${str(m.role)}`];
     case "invitation.revoked":

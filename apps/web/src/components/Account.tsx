@@ -86,7 +86,7 @@ function DeleteAccount({ api, me, onDeleted }: Props) {
       <h2 id="account-delete-h">Delete your account</h2>
       <p>
         Deletes your account, and your conversations and agent runs in every organization. Documents and agents you added stay
-        with their organization. It can&apos;t be undone. If you own an organization, delete it first on its Team page.
+        with their organization. It can&apos;t be undone. If you own an organization, hand it to someone else or delete it first, on its Team page.
       </p>
       {!open ? (
         <div>

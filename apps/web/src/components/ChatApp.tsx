@@ -815,7 +815,17 @@ export function ChatApp() {
       ) : view === "account" && me ? (
         <AccountMain api={api} me={me} onDeleted={() => void logout()} onOpenNav={() => setNavOpen(true)} />
       ) : view === "team" && org && me ? (
-        <TeamMain state={team} org={org} meId={me.id} onOpenNav={() => setNavOpen(true)} onDeleted={() => void enter()} />
+        <TeamMain
+          state={team}
+          org={org}
+          meId={me.id}
+          onOpenNav={() => setNavOpen(true)}
+          onDeleted={() => void enter()}
+          onRoleChanged={(role) => {
+            setOrg({ ...org, role });
+            setOrgs((list) => list.map((o) => (o.id === org.id ? { ...o, role } : o)));
+          }}
+        />
       ) : (
           <main className={empty ? "chat is-empty" : "chat"}>
             <header className="chat-bar">
