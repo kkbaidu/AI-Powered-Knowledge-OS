@@ -41,6 +41,9 @@ const envSchema = z.object({
   SMTP_USER: z.string().min(1).optional(),
   SMTP_PASSWORD: z.string().min(1).optional(),
   MAIL_FROM: z.string().min(3).optional(), // a placeholder when unset, outside production
+  // The SQS queue SES reports bounces and complaints to (ADR-054). Unset locally: Mailpit
+  // never bounces.
+  EMAIL_EVENTS_QUEUE_URL: z.preprocess((v) => (v === "" ? undefined : v), z.url().optional()),
   // Where the web app is, for links in emails. Required in production: a link to
   // localhost in a real person's inbox is a broken product.
   APP_URL: z.url().optional(),
@@ -113,6 +116,9 @@ const envSchema = z.object({
       ctx.addIssue({ code: "custom", path: ["SMTP_HOST"], message: "is required in production, or MAIL_TRANSPORT=ses" });
     }
     if (!e.MAIL_FROM) ctx.addIssue({ code: "custom", path: ["MAIL_FROM"], message: "is required in production" });
+  }
+  if (e.EMAIL_EVENTS_QUEUE_URL && !e.AWS_REGION) {
+    ctx.addIssue({ code: "custom", path: ["AWS_REGION"], message: "is required with EMAIL_EVENTS_QUEUE_URL" });
   }
   if (e.MAIL_TRANSPORT === "ses" && !e.AWS_REGION) {
     ctx.addIssue({ code: "custom", path: ["AWS_REGION"], message: "is required with MAIL_TRANSPORT=ses" });
@@ -203,6 +209,7 @@ export function parseConfig(env: NodeJS.ProcessEnv) {
         password: e.SMTP_PASSWORD,
       }),
       from: e.MAIL_FROM ?? "Atlas <no-reply@atlas.localhost>",
+      events: e.EMAIL_EVENTS_QUEUE_URL ? Object.freeze({ queueUrl: e.EMAIL_EVENTS_QUEUE_URL, region: e.AWS_REGION! }) : null,
       // No trailing slash, so links can be built as `${appUrl}/...`.
       appUrl: (e.APP_URL ?? "http://localhost:3000").replace(/\/+$/, ""),
     }),

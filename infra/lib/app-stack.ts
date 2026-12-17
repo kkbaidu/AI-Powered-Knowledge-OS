@@ -1,4 +1,4 @@
-import { CfnOutput, Duration, Stack, type StackProps } from "aws-cdk-lib";
+import { ArnFormat, CfnOutput, Duration, Stack, type StackProps } from "aws-cdk-lib";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
@@ -14,6 +14,7 @@ import * as triggers from "aws-cdk-lib/triggers";
 import type { Construct } from "constructs";
 import type { DataStack } from "./data-stack.js";
 import { Monitoring } from "./monitoring.js";
+import { EMAIL_EVENTS_QUEUE } from "./mail-stack.js";
 import { RUN_RELEASE_TASK } from "./release-task.js";
 
 /** Where the worker publishes its queue backlog (apps/api/src/infra/queueMetrics.ts). */
@@ -89,6 +90,8 @@ export class AppStack extends Stack {
       // Every API-image container checks these at start; only the worker sends.
       MAIL_TRANSPORT: "ses",
       MAIL_FROM: props.mail.from,
+      // Bounces and complaints, from the queue the mail stack keeps (ADR-054).
+      EMAIL_EVENTS_QUEUE_URL: `https://sqs.${this.region}.${this.urlSuffix}/${this.account}/${EMAIL_EVENTS_QUEUE}`,
     };
     const secrets: Record<string, ecs.Secret> = {
       POSTGRES_USER: ecs.Secret.fromSecretsManager(dbSecret, "username"),
@@ -133,6 +136,13 @@ export class AppStack extends Stack {
       new iam.PolicyStatement({
         actions: ["ses:SendEmail"],
         resources: [this.formatArn({ service: "ses", resource: "identity", resourceName: props.mail.domain })],
+      }),
+    );
+    // And reads what SES reports back: receive and delete on that one queue, nothing more.
+    workerTaskDef.taskRole.addToPrincipalPolicy(
+      new iam.PolicyStatement({
+        actions: ["sqs:ReceiveMessage", "sqs:DeleteMessage"],
+        resources: [this.formatArn({ service: "sqs", resource: EMAIL_EVENTS_QUEUE, arnFormat: ArnFormat.NO_RESOURCE_NAME })],
       }),
     );
 

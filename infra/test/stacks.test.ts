@@ -184,6 +184,29 @@ describe("app stack", () => {
     expect(JSON.stringify(statement!.Resource)).toContain(":identity/example.com");
   });
 
+  it("lets only the worker read bounces and complaints, from the one queue", () => {
+    web.hasResourceProperties("AWS::ECS::TaskDefinition", {
+      ContainerDefinitions: [
+        Match.objectLike({
+          Name: "Worker",
+          Environment: Match.arrayWith([
+            Match.objectLike({ Name: "EMAIL_EVENTS_QUEUE_URL", Value: Match.objectLike({ "Fn::Join": Match.anyValue() }) }),
+          ]),
+        }),
+      ],
+    });
+    const reading = Object.entries(web.findResources("AWS::IAM::Policy")).filter(([, p]) =>
+      JSON.stringify(p.Properties.PolicyDocument).includes("sqs:"),
+    );
+    expect(reading).toHaveLength(1);
+    expect(reading[0]![0]).toMatch(/^WorkerTask/);
+    const statement = (reading[0]![1].Properties.PolicyDocument.Statement as { Action: string[]; Resource: unknown }[]).find((st) =>
+      JSON.stringify(st.Action).includes("sqs:"),
+    );
+    expect(statement!.Action).toEqual(["sqs:ReceiveMessage", "sqs:DeleteMessage"]);
+    expect(JSON.stringify(statement!.Resource)).toContain(":atlas-email-events");
+  });
+
   it("runs the release task before the API and worker update", () => {
     web.resourceCountIs("Custom::Trigger", 1);
   });
@@ -275,5 +298,30 @@ describe("mail stack", () => {
       DeletionPolicy: "Retain",
     });
     expect(Object.keys(mail.findOutputs("*")).filter((k) => k.startsWith("DkimRecord"))).toHaveLength(3);
+  });
+
+  it("reports bounces and complaints to the worker's queue, and suppresses them at SES too", () => {
+    mail.hasResourceProperties("AWS::SES::ConfigurationSet", {
+      Name: "atlas",
+      SuppressionOptions: { SuppressedReasons: ["BOUNCE", "COMPLAINT"] },
+    });
+    mail.hasResourceProperties("AWS::SES::EmailIdentity", { ConfigurationSetAttributes: { ConfigurationSetName: Match.anyValue() } });
+    mail.hasResourceProperties("AWS::SES::ConfigurationSetEventDestination", {
+      EventDestination: Match.objectLike({ MatchingEventTypes: ["bounce", "complaint"], Enabled: true }),
+    });
+    mail.hasResourceProperties("AWS::SNS::Subscription", { Protocol: "sqs", RawMessageDelivery: true });
+    mail.hasResourceProperties("AWS::SQS::Queue", {
+      QueueName: "atlas-email-events",
+      SqsManagedSseEnabled: true,
+      RedrivePolicy: Match.objectLike({ maxReceiveCount: 10 }),
+    });
+    // Only SES, from this account and this configuration set, may publish to the topic.
+    mail.hasResourceProperties("AWS::SNS::TopicPolicy", {
+      PolicyDocument: Match.objectLike({
+        Statement: Match.arrayWith([
+          Match.objectLike({ Principal: { Service: "ses.amazonaws.com" }, Condition: Match.objectLike({ StringEquals: Match.anyValue() }) }),
+        ]),
+      }),
+    });
   });
 });

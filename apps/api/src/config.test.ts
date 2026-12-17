@@ -185,8 +185,19 @@ describe("parseConfig: queue metrics", () => {
       smtp: { host: "localhost", port: 1025, secure: false, user: undefined, password: undefined },
       from: "Atlas <no-reply@atlas.localhost>",
       appUrl: "http://localhost:3000",
+      events: null,
     });
     expect(parseConfig({ ...validEnv, APP_URL: "https://atlas.example.com/" }).email.appUrl).toBe("https://atlas.example.com");
+  });
+
+  it("reads bounces from a queue only when one is set, and needs the region for it", () => {
+    const queueUrl = "https://sqs.eu-north-1.amazonaws.com/000000000000/atlas-email-events";
+    expect(parseConfig({ ...validEnv, EMAIL_EVENTS_QUEUE_URL: "" }).email.events).toBeNull();
+    expect(() => parseConfig({ ...validEnv, EMAIL_EVENTS_QUEUE_URL: queueUrl })).toThrow(/AWS_REGION/);
+    expect(parseConfig({ ...validEnv, EMAIL_EVENTS_QUEUE_URL: queueUrl, AWS_REGION: "eu-north-1" }).email.events).toEqual({
+      queueUrl,
+      region: "eu-north-1",
+    });
   });
 
   it("requires APP_URL in production, and an SMTP user and password together", () => {

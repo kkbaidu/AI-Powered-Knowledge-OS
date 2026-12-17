@@ -29,11 +29,11 @@ describe("email outbox", () => {
     const id = await queue("ada@example.com");
     const { mailer, sent } = createMemoryMailer();
 
-    expect(await deliverDue(db, mailer, soon())).toEqual({ sent: 1, retrying: 0, failed: 0 });
+    expect(await deliverDue(db, mailer, soon())).toEqual({ sent: 1, retrying: 0, failed: 0, suppressed: 0 });
     expect(sent).toEqual([{ to: "ada@example.com", subject: "Hello", text: "secret link", html: "<p>secret link</p>" }]);
     expect(await rowOf(id)).toMatchObject({ status: "sent", attempts: 1, textBody: null, htmlBody: null, sentAt: expect.any(Date) });
 
-    expect(await deliverDue(db, mailer, soon())).toEqual({ sent: 0, retrying: 0, failed: 0 });
+    expect(await deliverDue(db, mailer, soon())).toEqual({ sent: 0, retrying: 0, failed: 0, suppressed: 0 });
     expect(sent).toHaveLength(1);
   });
 
@@ -43,13 +43,13 @@ describe("email outbox", () => {
     const now = soon();
 
     failNext();
-    expect(await deliverDue(db, mailer, now)).toEqual({ sent: 0, retrying: 1, failed: 0 });
+    expect(await deliverDue(db, mailer, now)).toEqual({ sent: 0, retrying: 1, failed: 0, suppressed: 0 });
     const waiting = await rowOf(id);
     expect(waiting).toMatchObject({ status: "pending", attempts: 1, lastError: "Connection refused", textBody: "secret link" });
     expect(waiting.nextAttemptAt.getTime()).toBe(now.getTime() + retryDelayMs(1));
 
     // Not due yet: nothing happens.
-    expect(await deliverDue(db, mailer, now)).toEqual({ sent: 0, retrying: 0, failed: 0 });
+    expect(await deliverDue(db, mailer, now)).toEqual({ sent: 0, retrying: 0, failed: 0, suppressed: 0 });
     expect(await deliverDue(db, mailer, new Date(now.getTime() + retryDelayMs(1)))).toMatchObject({ sent: 1 });
     expect(sent).toHaveLength(1);
   });
