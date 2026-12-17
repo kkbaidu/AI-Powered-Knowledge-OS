@@ -953,3 +953,7 @@ select.field { appearance: none; padding-right: 2.2rem; cursor: pointer;
 .account-page .delete-form label { font-weight: 400; }
 .account-page .btn { width: auto; height: 2.5rem; margin-top: 0; }
 .account-page .btn-quiet { height: 2rem; }
+
+/* An invitation whose email can't arrive (ADR-054): said in the row, where the address is. */
+.ws-member .undeliverable { display: flex; gap: 0.35rem; align-items: flex-start; margin-top: 0.2rem; color: var(--danger); }
+.ws-member .undeliverable svg { flex: none; margin-top: 0.15rem; }

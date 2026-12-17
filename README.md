@@ -234,6 +234,7 @@ Decisions and the reasoning behind them:
 - [ADR-051 Deleting your own account](docs/adr/051-delete-your-account.md)
 - [ADR-052 Handing an organization to someone else](docs/adr/052-transfer-ownership.md)
 - [ADR-053 Downloading a copy of your data](docs/adr/053-export-your-data.md)
+- [ADR-054 Bounces and complaints](docs/adr/054-email-bounces-and-complaints.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

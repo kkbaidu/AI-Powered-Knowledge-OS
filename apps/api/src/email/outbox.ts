@@ -2,6 +2,7 @@ import { and, eq, inArray, lte, or, sql } from "drizzle-orm";
 import type { Database, DbExecutor } from "../db/client.js";
 import { emailOutbox, type OutboxEmail } from "../db/schema/index.js";
 import type { Mailer } from "./mailer.js";
+import { suppressedAmong } from "./suppressions.js";
 
 // The transactional outbox (ADR-036). queueEmail writes the email in the caller's
 // transaction; deliverDue, run by the worker every few seconds, sends what is due.
@@ -81,11 +82,24 @@ export interface DeliveryResult {
   sent: number;
   retrying: number;
   failed: number;
+  // Not sent: the address bounced for good or complained before (ADR-054).
+  suppressed: number;
 }
 
 export async function deliverDue(db: Database, mailer: Mailer, now = new Date()): Promise<DeliveryResult> {
-  const result: DeliveryResult = { sent: 0, retrying: 0, failed: 0 };
-  for (const email of await claimDue(db, now)) {
+  const result: DeliveryResult = { sent: 0, retrying: 0, failed: 0, suppressed: 0 };
+  const due = await claimDue(db, now);
+  const suppressed = await suppressedAmong(db, due.map((e) => e.toAddress));
+  for (const email of due) {
+    // Mailing an address that bounced or complained again is what gets an SES account
+    // suspended. Recorded as failed, with the reason, and never handed to the mail service.
+    const reason = suppressed.get(email.toAddress.toLowerCase());
+    if (reason) {
+      const lastError = reason === "complaint" ? "Not sent: the recipient marked earlier email as spam" : "Not sent: this address bounced";
+      await db.update(emailOutbox).set({ status: "failed", lastError, ...clearedBody }).where(eq(emailOutbox.id, email.id));
+      result.suppressed++;
+      continue;
+    }
     try {
       await mailer.send({ to: email.toAddress, subject: email.subject, text: email.textBody ?? "", html: email.htmlBody ?? "" });
       await db

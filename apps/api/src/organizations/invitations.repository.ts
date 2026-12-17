@@ -1,6 +1,6 @@
 import { and, asc, eq, gt, sql } from "drizzle-orm";
 import type { DbExecutor } from "../db/client.js";
-import { organizationInvitations, organizationMembers, roles, users } from "../db/schema/index.js";
+import { emailSuppressions, organizationInvitations, organizationMembers, roles, users } from "../db/schema/index.js";
 
 export type Invitation = typeof organizationInvitations.$inferSelect;
 export type NewInvitation = Pick<
@@ -34,9 +34,13 @@ export function listPendingInvitations(executor: DbExecutor, organizationId: str
       role: roles.name,
       invitedBy: organizationInvitations.invitedBy,
       expiresAt: organizationInvitations.expiresAt,
+      // "bounce" or "complaint" when Atlas won't mail this address (ADR-054), else null: the
+      // inviter can see the invitation never arrived, and check the address.
+      undeliverable: emailSuppressions.reason,
     })
     .from(organizationInvitations)
     .innerJoin(roles, eq(roles.id, organizationInvitations.roleId))
+    .leftJoin(emailSuppressions, eq(emailSuppressions.address, organizationInvitations.email))
     .where(
       and(
         eq(organizationInvitations.organizationId, organizationId),

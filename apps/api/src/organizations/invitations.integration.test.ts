@@ -73,7 +73,7 @@ describe("inviting", () => {
 
     const listed = await list(owner.token, orgId);
     expect(listed.body.data.invitations).toEqual([
-      { id, email: guest.email, role: "Member", invitedBy: owner.userId, expiresAt: expect.any(String) },
+      { id, email: guest.email, role: "Member", invitedBy: owner.userId, expiresAt: expect.any(String), undeliverable: null },
     ]);
   });
 

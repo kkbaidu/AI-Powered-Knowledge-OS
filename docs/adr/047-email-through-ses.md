@@ -40,7 +40,7 @@ Atlas sends three kinds of email through its outbox (ADR-036): invitations, emai
 5. Deploy as usual. The worker sends through SES from then on.
 
 ## Known limitations
-- **Bounces and complaints aren't handled.** SES can publish them to SNS, and the outbox could stop mailing an address that bounces. Pilot volume is tiny. SES will suspend an account whose bounce rate stays high, so this matters before wider use.
+- ~~**Bounces and complaints aren't handled.**~~ Handled since ADR-054: SES reports them through SNS and SQS, and the outbox stops mailing those addresses.
 - **Delivery isn't tracked past SES.** "Sent" means SES accepted it, not that it reached the inbox.
 
 ## Interview notes
