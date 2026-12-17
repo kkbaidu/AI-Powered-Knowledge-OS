@@ -114,6 +114,11 @@ Google sign-in and Drive stay off on AWS until `deploy/set-google-oauth.sh` has 
 Google client and made the connector key; then set `"google": true` in `infra/cdk.json` and
 deploy (ADR-045).
 
+`node deploy/launch-check.mjs <base>` walks the whole journey on a running stack: sign up,
+confirm the email in Mailpit, upload a note, ask about it, and check the answer cites it
+(ADR-046). It writes data and uses Gemini, so run it locally, in Compose or on staging, not
+against production.
+
 ## Scripts (run from the repo root with `pnpm --filter @atlas/api <script>`)
 
 | Script | What it does |
@@ -212,6 +217,7 @@ Decisions and the reasoning behind them:
 - [ADR-043 Google Drive folders, synced into a workspace](docs/adr/043-google-drive.md)
 - [ADR-044 CI pulls Docker Hub images through Google's mirror](docs/adr/044-docker-hub-mirror.md)
 - [ADR-045 Google sign-in and Drive on AWS](docs/adr/045-google-on-aws.md)
+- [ADR-046 A launch check, from sign-up to a cited answer](docs/adr/046-launch-check.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions
