@@ -164,6 +164,31 @@ describe("search", () => {
     }
   });
 
+  it("falls back to keywords that find a question typed as a sentence, most matching words first", async () => {
+    const { owner, orgId, open } = await setup();
+    const plan = "Pilot owner: Ama Owusu. The go / no-go review is on 27 March.";
+    const partial = "The pilot starts on 9 March.";
+    await addDocument(open, owner.userId, plan);
+    await addDocument(open, owner.userId, partial);
+    await addDocument(open, owner.userId, "Holiday requests go to your manager.");
+    const down = appWith({ embedder: { ...embedder, embedQuery: () => Promise.reject(new Error("gemini down")) } });
+
+    // Every word required, "who", "the" and "is" included, found nothing here before (ADR-056).
+    const res = await find(down, owner.token, orgId, { query: "Who is the pilot owner, and when is the no-go review?" });
+    expect(res.body.data.mode).toBe("keyword");
+    expect(texts(res).slice(0, 2)).toEqual([plan, partial]);
+  });
+
+  it("keeps a query written with search syntax strict", async () => {
+    const { owner, orgId, open } = await setup();
+    await addDocument(open, owner.userId, "Refunds of a vacation booking take a week.");
+    await addDocument(open, owner.userId, "Refund window: 30 days.");
+    const keywordsOnly = appWith({});
+
+    expect(texts(await find(keywordsOnly, owner.token, orgId, { query: "refunds -vacation" }))).toEqual([]);
+    expect(texts(await find(keywordsOnly, owner.token, orgId, { query: '"refund window"' }))).toEqual(["Refund window: 30 days."]);
+  });
+
   it("accepts any typed text, and refuses an empty or huge query", async () => {
     const { owner, orgId } = await setup();
     for (const query of ['"unclosed', "a & | ! :* ( )", "-", "'; drop table users; --"]) {
