@@ -29,6 +29,7 @@
   "dependencies": {
     "@aws-sdk/client-cloudwatch": "^3.1189.0",
     "@aws-sdk/client-s3": "^3.1185.0",
+    "@aws-sdk/client-sesv2": "^3.1191.0",
     "@node-rs/argon2": "^2.2.2",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/exporter-metrics-otlp-proto": "^0.302.0",

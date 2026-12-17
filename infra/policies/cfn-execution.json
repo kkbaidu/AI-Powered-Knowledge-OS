@@ -31,7 +31,8 @@
         "logs:*",
         "cloudwatch:*",
         "sns:*",
-        "lambda:*"
+        "lambda:*",
+        "ses:*"
       ],
       "Resource": "*"
     },

@@ -100,7 +100,7 @@ describe("parseConfig: auth", () => {
   it("only marks cookies Secure in production", () => {
     expect(parseConfig(validEnv).auth.secureCookies).toBe(false);
     expect(parseConfig({ ...validEnv, NODE_ENV: "test" }).auth.secureCookies).toBe(false);
-    expect(parseConfig({ ...validEnv, NODE_ENV: "production", APP_URL: "https://atlas.example.com" }).auth.secureCookies).toBe(true);
+    expect(parseConfig({ ...validEnv, NODE_ENV: "production", APP_URL: "https://atlas.example.com", SMTP_HOST: "mail", MAIL_FROM: "Atlas <a@example.com>" }).auth.secureCookies).toBe(true);
   });
 
   it("coerces TTL overrides to numbers", () => {
@@ -181,6 +181,7 @@ describe("parseConfig: queue metrics", () => {
 
   it("sends email through Mailpit on localhost unless told otherwise", () => {
     expect(parseConfig(validEnv).email).toEqual({
+      transport: { kind: "smtp" },
       smtp: { host: "localhost", port: 1025, secure: false, user: undefined, password: undefined },
       from: "Atlas <no-reply@atlas.localhost>",
       appUrl: "http://localhost:3000",
@@ -191,6 +192,27 @@ describe("parseConfig: queue metrics", () => {
   it("requires APP_URL in production, and an SMTP user and password together", () => {
     expect(() => parseConfig({ ...validEnv, NODE_ENV: "production" })).toThrow(/APP_URL/);
     expect(() => parseConfig({ ...validEnv, SMTP_USER: "atlas" })).toThrow(/SMTP_PASSWORD/);
+  });
+
+  it("won't send production mail through a default host or from a placeholder address", () => {
+    const prod = { ...validEnv, NODE_ENV: "production", APP_URL: "https://atlas.example.com" };
+    expect(() => parseConfig(prod)).toThrow(/SMTP_HOST/);
+    expect(() => parseConfig(prod)).toThrow(/MAIL_FROM/);
+    expect(parseConfig({ ...prod, SMTP_HOST: "mailpit", MAIL_FROM: "Atlas <no-reply@example.com>" }).email.smtp.host).toBe("mailpit");
+  });
+
+  it("sends through Amazon SES in its region when told to", () => {
+    expect(() => parseConfig({ ...validEnv, MAIL_TRANSPORT: "ses" })).toThrow(/AWS_REGION/);
+    const ses = parseConfig({
+      ...validEnv,
+      NODE_ENV: "production",
+      APP_URL: "https://atlas.example.com",
+      MAIL_TRANSPORT: "ses",
+      AWS_REGION: "eu-north-1",
+      MAIL_FROM: "Atlas <no-reply@example.com>",
+    });
+    expect(ses.email.transport).toEqual({ kind: "ses", region: "eu-north-1" });
+    expect(ses.email.from).toBe("Atlas <no-reply@example.com>");
   });
 
   it("turns Google sign-in on only with both its settings, and treats empty as unset", () => {
