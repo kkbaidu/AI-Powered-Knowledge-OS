@@ -2,6 +2,7 @@ import { and, asc, cosineDistance, desc, eq, gte, sql, type SQL } from "drizzle-
 import type { DbExecutor, Transaction } from "../db/client.js";
 import { documentChunks, documents, workspaces } from "../db/schema/index.js";
 import { visibleTo, type WorkspaceViewer } from "../workspaces/workspaces.repository.js";
+import { keywordTerms } from "./keywords.js";
 
 export const CANDIDATES = 40; // per method, before fusing
 
@@ -61,17 +62,37 @@ export async function searchByVector(
   return rows;
 }
 
-// Chunks containing the words, best first. websearch_to_tsquery accepts anything a person
-// types ("quoted phrases", -excluded, or) and never fails on odd input.
+// Chunks containing the words, best first (ADR-056). A plain question matches on any of its
+// meaningful words, the chunks with the most of them first; a query written with search
+// syntax ("quoted phrases", -excluded) goes to websearch_to_tsquery, which accepts
+// anything a person types and never fails on odd input.
 export function searchByKeywords(executor: DbExecutor, scope: SearchScope, text: string) {
-  const query = sql`websearch_to_tsquery('simple', ${text})`;
-  return executor
-    .select(columns)
-    .from(documentChunks)
-    .innerJoin(documents, eq(documents.id, documentChunks.documentId))
-    .innerJoin(workspaces, eq(workspaces.id, documentChunks.workspaceId))
-    .where(searchable(executor, scope, sql`${documentChunks.searchVector} @@ ${query}`))
-    .orderBy(desc(sql`ts_rank_cd(${documentChunks.searchVector}, ${query})`), asc(documentChunks.id))
+  const terms = keywordTerms(text);
+  const select = () =>
+    executor
+      .select(columns)
+      .from(documentChunks)
+      .innerJoin(documents, eq(documents.id, documentChunks.documentId))
+      .innerJoin(workspaces, eq(workspaces.id, documentChunks.workspaceId));
+
+  if (!terms) {
+    const query = sql`websearch_to_tsquery('simple', ${text})`;
+    return select()
+      .where(searchable(executor, scope, sql`${documentChunks.searchVector} @@ ${query}`))
+      .orderBy(desc(sql`ts_rank_cd(${documentChunks.searchVector}, ${query})`), asc(documentChunks.id))
+      .limit(CANDIDATES);
+  }
+  // plainto_tsquery reads each word the way the document's text was read, so "no-go" or
+  // "ERR_AUTH_401" match as they were indexed; || joins them as alternatives.
+  const each = terms.map((term) => sql`plainto_tsquery('simple', ${term})`);
+  const any = sql.join(each, sql` || `);
+  const matched = sql.join(
+    each.map((q) => sql`(${documentChunks.searchVector} @@ ${q})::int`),
+    sql` + `,
+  );
+  return select()
+    .where(searchable(executor, scope, sql`${documentChunks.searchVector} @@ (${any})`))
+    .orderBy(desc(matched), desc(sql`ts_rank_cd(${documentChunks.searchVector}, ${any})`), asc(documentChunks.id))
     .limit(CANDIDATES);
 }
 

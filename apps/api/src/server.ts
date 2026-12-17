@@ -6,6 +6,7 @@ import { createPostgresPool } from "./infra/postgres.js";
 import { createRedisClient } from "./infra/redis.js";
 import { createRedisRateLimiter } from "./infra/rateLimiter.js";
 import { createGeminiEmbeddings } from "./ai/gemini.js";
+import { hedgedQueries } from "./ai/hedge.js";
 import { createGeminiAgent } from "./ai/geminiAgent.js";
 import { createGeminiChat } from "./ai/geminiChat.js";
 import { createDocumentQueue } from "./infra/documentQueue.js";
@@ -21,10 +22,13 @@ async function main() {
   const redis = createRedisClient(config.redis);
   const documentQueue = createDocumentQueue(config.redis);
 
-  // A person is waiting: a short timeout and no retries. If Gemini is slow or down,
-  // search falls back to keywords instead of making them wait.
+  // A person is waiting: no retries, and a second request when the first is slow (ADR-056).
+  // A question normally embeds in under a second; the hedge covers Gemini's slow few, and the
+  // timeout bounds the wait. If both fail, search falls back to keywords.
   const embedder = config.gemini.apiKey
-    ? measuredEmbeddings(createGeminiEmbeddings({ apiKey: config.gemini.apiKey, timeoutMs: 5_000, retryDelaysMs: [] }))
+    ? measuredEmbeddings(
+        hedgedQueries(createGeminiEmbeddings({ apiKey: config.gemini.apiKey, timeoutMs: 8_000, retryDelaysMs: [] }), 1_500),
+      )
     : undefined;
   // Measured: a span and metrics per call (ADR-023); nothing when telemetry is off.
   const chatModel = config.gemini.apiKey ? measuredChatModel(createGeminiChat({ apiKey: config.gemini.apiKey })) : undefined;
