@@ -56,8 +56,8 @@ export default function Privacy() {
 
       <h2>Google Gemini</h2>
       <p>
-        Atlas uses Google&apos;s Gemini API to read and answer. Google receives the text of your documents to index them, images of
-        scanned pages to read them, and each question with the passages that may answer it. Atlas uses Gemini as a paid service,
+        Atlas uses Google&apos;s Gemini API to read and answer. Google receives the text of your documents to index them, scanned pages
+        and the images you add to read them, and each question with the passages that may answer it. Atlas uses Gemini as a paid service,
         under which Google doesn&apos;t use this content to improve its products. Google may process it outside the European
         Union.
       </p>

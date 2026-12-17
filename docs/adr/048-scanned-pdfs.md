@@ -49,7 +49,7 @@ Atlas read a PDF's text layer and nothing else. A scan is a picture of a page, w
 - **No highlight on scanned pages.** Marking the passage needs word positions on the image. Gemini returns text, not coordinates.
 - **The transcript can be wrong.** Handwriting, poor scans and stamps can be misread. The grounding check (ADR-041) checks an answer against the transcript, not against the image. The viewer shows the real page, so a person can compare.
 - **Cost.** Each scanned page is a Gemini request's worth of input and output, so a 100-page scan is 10 requests. It's still cheap at pilot volume, but it's the largest per-document cost Atlas has.
-- **Images other than PDFs** (a photo of a page, PNG or JPEG) aren't accepted uploads yet.
+- ~~**Images other than PDFs** (a photo of a page, PNG or JPEG) aren't accepted uploads yet.~~ Done in ADR-055.
 
 ## Interview notes
 - *Why not Tesseract, or AWS Textract?* Tesseract would run in the sandbox, which is appealing. But it is weak on poor scans and tables, and adds a native binary to the image. Textract is strong, but adds an AWS service and permissions, and doesn't run locally. Gemini is already a dependency, reads tables and messy scans well, and works the same locally and in production.

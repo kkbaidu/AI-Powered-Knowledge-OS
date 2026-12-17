@@ -2,15 +2,27 @@ import type { AtlasDocument, DocumentStatus } from "./types";
 
 // What the API accepts (apps/api/src/documents/fileTypes.ts, MAX_FILE_SIZE). Checked here
 // first so a wrong file fails at once, without sending 20 MB; the API checks again.
-export const FILE_TYPES = [".pdf", ".docx", ".txt", ".md"] as const;
+export const FILE_TYPES = [".pdf", ".docx", ".txt", ".md", ".png", ".jpg", ".jpeg", ".webp"] as const;
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
+// An image is sent to the model whole, so it has a lower limit (MAX_IMAGE_BYTES in the API).
+export const MAX_IMAGE_BYTES = 14 * 1024 * 1024;
+const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"];
+
+export const isImageType = (mimeType: string) => ["image/png", "image/jpeg", "image/webp"].includes(mimeType);
+export const isImageName = (name: string) => IMAGE_EXTENSIONS.includes(extensionOf(name));
+function extensionOf(name: string) {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(dot).toLowerCase() : "";
+}
 export const ACCEPT = FILE_TYPES.join(",");
 
 export function fileProblem(file: { name: string; size: number }): string | null {
-  const dot = file.name.lastIndexOf(".");
-  const ext = dot > 0 ? file.name.slice(dot).toLowerCase() : "";
-  if (!(FILE_TYPES as readonly string[]).includes(ext)) return "Only PDF, Word (.docx), text and Markdown files can be added.";
+  const ext = extensionOf(file.name);
+  if (!(FILE_TYPES as readonly string[]).includes(ext)) {
+    return "Only PDF, Word (.docx), text, Markdown and image (PNG, JPEG, WebP) files can be added.";
+  }
   if (file.size === 0) return "This file is empty.";
+  if (IMAGE_EXTENSIONS.includes(ext) && file.size > MAX_IMAGE_BYTES) return "Images can be up to 14 MB.";
   if (file.size > MAX_FILE_BYTES) return "Files can be up to 20 MB.";
   return null;
 }
@@ -28,6 +40,7 @@ export function fileKind(mimeType: string): string {
   if (mimeType.includes("wordprocessingml")) return "Word";
   if (mimeType === "text/markdown") return "Markdown";
   if (mimeType === "text/plain") return "Text";
+  if (isImageType(mimeType)) return "Image";
   return "File";
 }
 
@@ -47,7 +60,7 @@ export function failureText(reason: AtlasDocument["failureReason"]): string {
     case "unreadable_file":
       return "The file could not be opened. It may be damaged or password-protected.";
     case "no_text":
-      return "No text was found, not even on its scanned pages.";
+      return "Nothing could be read from it: no text, not even on scanned pages or in the image.";
     case "too_many_scanned_pages":
       return "It has more than 100 scanned pages to read. Split it into smaller files.";
     case "too_much_text":

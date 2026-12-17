@@ -131,8 +131,14 @@ export function useDocuments(api: Api, org: Organization | null) {
           headers: { "content-type": "application/octet-stream", "x-file-name": encodeURIComponent(file.name) },
         });
         if (!res.ok) {
-          const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-          failure = res.status === 413 ? "Files can be up to 20 MB." : (body?.error?.message ?? "The file could not be added.");
+          const body = (await res.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+          // An image over its own limit comes back as FILE_TOO_LARGE, with the limit in the message.
+          failure =
+            body?.error?.code === "FILE_TOO_LARGE"
+              ? (body.error.message ?? "Images can be up to 14 MB.")
+              : res.status === 413
+                ? "Files can be up to 20 MB."
+                : (body?.error?.message ?? "The file could not be added.");
         }
       } catch (err) {
         failure = err instanceof DOMException && err.name === "TimeoutError" ? "The upload took too long. Try again." : "Could not reach the server.";
@@ -487,7 +493,7 @@ function WorkspacePage({
             <span>
               <b className="on-mouse">Drop files here, or choose them</b>
               <b className="on-touch">Choose files to add</b>
-              <span>PDF, Word, text or Markdown, up to 20 MB each</span>
+              <span>PDF, Word, text or Markdown up to 20 MB, and images up to 14 MB</span>
             </span>
           </button>
         )}

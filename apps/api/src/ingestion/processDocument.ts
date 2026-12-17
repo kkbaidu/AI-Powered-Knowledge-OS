@@ -1,5 +1,6 @@
 import { buffer } from "node:stream/consumers";
 import type { EmbeddingProvider } from "../ai/embeddings.js";
+import type { ImageReader } from "../ai/geminiImages.js";
 import type { PageReader } from "../ai/geminiPages.js";
 import type { AgentQueue } from "../infra/agentQueue.js";
 import type { Database } from "../db/client.js";
@@ -8,6 +9,7 @@ import { logger } from "../logger.js";
 import { chunkBlocks } from "./chunk.js";
 import { UnprocessableFileError } from "./extract.js";
 import { failDocument, saveChunks, startAttempt } from "./ingestion.repository.js";
+import { isImage, readImage } from "./readImage.js";
 import { byPage, readScans } from "./readScans.js";
 import { runExtraction } from "./runExtraction.js";
 import { recordDocumentAttempt, withSpan } from "../telemetry/index.js";
@@ -22,13 +24,14 @@ export interface IngestionDeps {
   embedder: EmbeddingProvider;
   agentQueue?: AgentQueue; // for runs this document starts; without it, the sweep queues them
   pageReader?: PageReader; // reads scanned PDF pages; without it, only their text pages count
+  imageReader?: ImageReader; // reads images (ADR-055); without it, an image can't be processed
   extract?: typeof runExtraction; // tests replace it
 }
 
 // Turns an uploaded file into searchable chunks: text, split, embedded. Safe to run twice for the same document: queues
 // deliver at least once, never exactly once. Throws only when it should be tried again.
 export async function processDocument(
-  { db, storage, embedder, agentQueue, pageReader, extract = runExtraction }: IngestionDeps,
+  { db, storage, embedder, agentQueue, pageReader, imageReader, extract = runExtraction }: IngestionDeps,
   documentId: string,
 ): Promise<void> {
   const document = await startAttempt(db, documentId);
@@ -48,19 +51,30 @@ export async function processDocument(
   const took = () => (performance.now() - started) / 1000;
   try {
     // One span per stage, so a slow document shows which stage was slow.
-    const extraction = await withSpan("document.extract", { "atlas.document.type": document.mimeType }, async (span) => {
-      const content = await buffer(await storage.get(document.storageKey));
-      const found = await extract({ mimeType: document.mimeType, content });
-      span.setAttributes({ "atlas.document.size": content.length, "atlas.document.scanned_batches": found.scanned.length });
-      return found;
-    });
-    // Scanned pages are read outside the extraction process: it has no network or key, on purpose.
-    const scannedPages = extraction.scanned.reduce((n, b) => n + b.pages.length, 0);
-    const read =
-      pageReader && scannedPages > 0
-        ? await withSpan("document.read_scans", { "atlas.document.scanned_pages": scannedPages }, () => readScans(pageReader, extraction.scanned))
-        : [];
-    const blocks = byPage([...extraction.blocks, ...read]);
+    let blocks;
+    let scannedPages = 0;
+    if (isImage(document.mimeType)) {
+      // Nothing here decodes the image: its bytes go to the model as they are, so there is
+      // no image parser for a hostile file to attack, and no extraction process to run.
+      if (!imageReader) throw new UnprocessableFileError("unreadable_file");
+      blocks = await withSpan("document.read_image", { "atlas.document.type": document.mimeType }, async () =>
+        readImage(imageReader, await buffer(await storage.get(document.storageKey)), document.mimeType),
+      );
+    } else {
+      const extraction = await withSpan("document.extract", { "atlas.document.type": document.mimeType }, async (span) => {
+        const content = await buffer(await storage.get(document.storageKey));
+        const found = await extract({ mimeType: document.mimeType, content });
+        span.setAttributes({ "atlas.document.size": content.length, "atlas.document.scanned_batches": found.scanned.length });
+        return found;
+      });
+      // Scanned pages are read outside the extraction process: it has no network or key, on purpose.
+      scannedPages = extraction.scanned.reduce((n, b) => n + b.pages.length, 0);
+      const read =
+        pageReader && scannedPages > 0
+          ? await withSpan("document.read_scans", { "atlas.document.scanned_pages": scannedPages }, () => readScans(pageReader, extraction.scanned))
+          : [];
+      blocks = byPage([...extraction.blocks, ...read]);
+    }
     if (blocks.length === 0) throw new UnprocessableFileError("no_text");
     const chunks = chunkBlocks(blocks);
     // Before the transaction: never hold database locks while waiting on the network.

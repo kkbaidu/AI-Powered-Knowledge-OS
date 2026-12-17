@@ -4,6 +4,7 @@ import { sweepAgentRuns } from "./agents/runSweep.js";
 import { createGeminiEmbeddings } from "./ai/gemini.js";
 import { createGeminiAgent } from "./ai/geminiAgent.js";
 import { createGeminiPageReader } from "./ai/geminiPages.js";
+import { createGeminiImageReader } from "./ai/geminiImages.js";
 import { createDb } from "./db/client.js";
 import { claimDueConnection } from "./connectors/driveConnections.js";
 import { syncConnection } from "./connectors/driveSync.js";
@@ -49,7 +50,8 @@ const agentQueue = createAgentQueue(config.redis);
 const storage = createS3Storage(config.storage);
 const embedder = measuredEmbeddings(createGeminiEmbeddings({ apiKey: config.gemini.apiKey }));
 const pageReader = createGeminiPageReader({ apiKey: config.gemini.apiKey });
-const worker = createDocumentWorker(config.redis, { db, storage, embedder, agentQueue, pageReader });
+const imageReader = createGeminiImageReader({ apiKey: config.gemini.apiKey });
+const worker = createDocumentWorker(config.redis, { db, storage, embedder, agentQueue, pageReader, imageReader });
 // Runs that triggers start when a document is ready (ADR-020). Same tools as the API's runs.
 const agentWorker = createAgentWorker(config.redis, {
   db,
