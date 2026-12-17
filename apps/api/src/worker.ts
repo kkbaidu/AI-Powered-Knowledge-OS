@@ -17,6 +17,7 @@ import { createPostgresPool } from "./infra/postgres.js";
 import { createCloudWatchSink, publishQueueMetrics } from "./infra/queueMetrics.js";
 import { createS3Storage } from "./infra/storage.js";
 import { createTaskProtection, protectWhileBusy } from "./infra/taskProtection.js";
+import { deleteExpiredSessions } from "./auth/sessions.repository.js";
 import { removeDeletedFiles } from "./documents/fileDeletions.js";
 import { createDocumentWorker } from "./ingestion/documentWorker.js";
 import { sweepQueuedRuns, sweepUnfinished } from "./ingestion/sweep.js";
@@ -78,6 +79,9 @@ async function runSweep() {
     const files = await removeDeletedFiles(db, storage);
     if (files.removed + files.failed > 0) logger.info(files, "Removed deleted files from storage");
     if (files.stuck > 0) logger.error({ stuck: files.stuck }, "Deleted files that storage keeps refusing to remove");
+    // Sessions 30 days past their last use, with their device and IP (ADR-050).
+    const sessions = await deleteExpiredSessions(db);
+    if (sessions > 0) logger.info({ count: sessions }, "Deleted expired sessions");
   } catch (err) {
     logger.error({ err }, "Sweep failed; will try again");
   }
