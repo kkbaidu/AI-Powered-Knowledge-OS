@@ -1,4 +1,4 @@
-import { and, asc, cosineDistance, desc, eq, gte, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, cosineDistance, desc, eq, gte, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbExecutor, Transaction } from "../db/client.js";
 import { chunkRowVectors, documentChunks, documents, workspaces } from "../db/schema/index.js";
@@ -31,6 +31,7 @@ function searchable(executor: DbExecutor, { viewer, workspaceId }: SearchScope, 
   return and(
     visibleTo(executor, viewer),
     eq(documents.status, "ready"),
+    isNull(documentChunks.replacedAt), // passages of an earlier reading, kept for old answers (ADR-064)
     workspaceId ? eq(workspaces.id, workspaceId) : undefined,
     extra,
   );

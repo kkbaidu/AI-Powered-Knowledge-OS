@@ -60,8 +60,8 @@ fix was tried. With the 36 from before that makes 71 (60 documents):
   cached. No question's answer is in either.
 - Names inside longer questions are covered by tests with made-up vectors, not yet by the
   real embedding model.
-- Documents processed before this keep their old passages until they are deleted and uploaded
-  again.
+- Documents processed before this keep their old passages until someone has them read again
+  ([ADR-064](064-reading-documents-again.md)).
 - Tables in PDFs are still plain text, with no rows to tell apart.
 
 ## Interview notes

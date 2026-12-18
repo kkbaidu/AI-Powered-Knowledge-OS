@@ -61,6 +61,11 @@ describe("describeEvent", () => {
     );
   });
 
+  it("says what was read again, one document or a workspace's", () => {
+    expect(text(event("document.reprocessed", { name: "Pay.docx", workspace: "HR", count: 1 }))).toBe("[Ama] had [Pay.docx] read again");
+    expect(text(event("document.reprocessed", { workspace: "HR", count: 3 }))).toBe("[Ama] had 3 documents read again in [HR]");
+  });
+
   it("still shows an action it does not know", () => {
     expect(text(event("billing.changed"))).toBe("[Ama] billing.changed");
   });

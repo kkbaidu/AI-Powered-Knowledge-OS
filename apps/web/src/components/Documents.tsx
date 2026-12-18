@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { ApiError, type Api } from "@/lib/api";
 import { relativeTime } from "@/lib/agentSteps";
-import { ACCEPT, failureText, fileKind, fileProblem, formatSize, inProgress, STATUS_LABEL } from "@/lib/documents";
+import { ACCEPT, failureText, fileKind, fileProblem, formatSize, inProgress, STATUS_LABEL, toReadAgain } from "@/lib/documents";
 import type { DriveReturn } from "@/lib/drive";
 import type { AtlasDocument, Organization, OrgMember, Person, Workspace } from "@/lib/types";
 import { DatesPage } from "./Dates";
@@ -174,6 +174,18 @@ export function useDocuments(api: Api, org: Organization | null) {
     }
   }
 
+  // With no document: every one in the workspace that would come out better (ADR-064).
+  async function readAgain(doc?: AtlasDocument) {
+    if (!docsPath) return;
+    setNotice(null);
+    try {
+      await api.json(`${docsPath}${doc ? `/${doc.id}` : ""}/reprocess`, { method: "POST" });
+      setRefresh((n) => n + 1); // shows them on their way, and starts watching
+    } catch (err) {
+      fail(err);
+    }
+  }
+
   async function createWorkspace(name: string, visibility: Workspace["visibility"]): Promise<boolean> {
     if (!base) return false;
     setNotice(null);
@@ -270,6 +282,7 @@ export function useDocuments(api: Api, org: Organization | null) {
     upload,
     download,
     remove,
+    readAgain,
     createWorkspace,
     // Back to the first workspace, or the empty page when there is none.
     cancelNew: () => {
@@ -468,6 +481,7 @@ function WorkspacePage({
       }
     : {};
 
+  const improvable = canUpload && documents ? toReadAgain(documents) : 0;
   const who = workspace.visibility === "private" ? "Private: only members added to it" : `Everyone in ${org.name}`;
   const count = documents ? `${documents.length} ${documents.length === 1 ? "document" : "documents"}` : null;
 
@@ -563,6 +577,16 @@ function WorkspacePage({
           </ul>
         )}
 
+        {improvable > 0 && (
+          <div className="docs-update">
+            <p>
+              <b>{improvable === 1 ? "1 document can be read better now." : `${improvable} documents can be read better now.`}</b> Atlas has improved since it read{" "}
+              {improvable === 1 ? "it" : "them"}. {improvable === 1 ? "It stays" : "They stay"} searchable meanwhile.
+            </p>
+            <ReadAgainButton onClick={() => state.readAgain()} />
+          </div>
+        )}
+
         {documents === null ? null : documents.length === 0 ? (
           uploads.length === 0 && (
             <p className="docs-none">
@@ -572,7 +596,7 @@ function WorkspacePage({
         ) : (
           <ul className="doc-list" aria-label="Documents">
             {documents.map((d) => (
-              <DocumentRow key={d.id} doc={d} canDelete={canDelete} state={state} workspaceId={workspace.id} />
+              <DocumentRow key={d.id} doc={d} canDelete={canDelete} canRetry={canUpload} state={state} workspaceId={workspace.id} />
             ))}
           </ul>
         )}
@@ -587,11 +611,21 @@ function WorkspacePage({
   );
 }
 
-function DocumentRow({ doc, canDelete, state, workspaceId }: { doc: AtlasDocument; canDelete: boolean; state: DocumentsState; workspaceId: string }) {
-  const icon =
-    doc.status === "ready" ? <CheckIcon /> : doc.status === "failed" ? <AlertIcon /> : <WaitingIcon />;
+// Off while the request is out, so a second click doesn't ask twice.
+function ReadAgainButton({ onClick, label = "Read again", className = "btn btn-secondary" }: { onClick: () => Promise<void>; label?: string; className?: string }) {
+  const [busy, setBusy] = useState(false);
   return (
-    <li className={`doc-row is-${doc.status}`}>
+    <button type="button" className={className} disabled={busy} onClick={() => (setBusy(true), void onClick().finally(() => setBusy(false)))}>
+      {label}
+    </button>
+  );
+}
+
+function DocumentRow({ doc, canDelete, canRetry, state, workspaceId }: { doc: AtlasDocument; canDelete: boolean; canRetry: boolean; state: DocumentsState; workspaceId: string }) {
+  const icon =
+    doc.rereading ? <WaitingIcon /> : doc.status === "ready" ? <CheckIcon /> : doc.status === "failed" ? <AlertIcon /> : <WaitingIcon />;
+  return (
+    <li className={`doc-row is-${doc.rereading ? "processing" : doc.status}`}>
       <span className="doc-name">
         {doc.origin === "agent" ? <NoteIcon /> : <DocumentIcon size={16} />}
         <span>
@@ -601,12 +635,24 @@ function DocumentRow({ doc, canDelete, state, workspaceId }: { doc: AtlasDocumen
             {doc.origin === "google_drive" && <span className="run-auto">From Google Drive</span>}
             {fileKind(doc.mimeType)} · {formatSize(doc.sizeBytes)} · <time dateTime={doc.createdAt}>{relativeTime(doc.createdAt)}</time>
           </span>
-          {doc.status === "failed" && <span className="doc-why">{failureText(doc.failureReason)}</span>}
+          {doc.status === "failed" && (
+            <span className="doc-why">
+              {failureText(doc.failureReason)}
+              {/* The other reasons are about the file itself: trying again would end the same way. */}
+              {canRetry && doc.failureReason === "processing_error" && (
+                <>
+                  {" "}
+                  <ReadAgainButton className="text-link" label="Try again" onClick={() => state.readAgain(doc)} />
+                </>
+              )}
+            </span>
+          )}
+          {doc.rereadFailed && !doc.rereading && <span className="doc-facts">Reading it again didn’t work. Its earlier reading is still used.</span>}
         </span>
       </span>
       <span className="doc-status">
         {icon}
-        {STATUS_LABEL[doc.status]}
+        {doc.rereading ? "Reading again" : STATUS_LABEL[doc.status]}
       </span>
       <span className="doc-actions">
         {/* Kept in place when it doesn't apply, so the columns of buttons line up. */}

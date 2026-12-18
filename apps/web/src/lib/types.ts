@@ -117,6 +117,9 @@ export interface AtlasDocument {
   origin: "upload" | "agent" | "google_drive";
   uploadedBy: string | null;
   createdAt: string;
+  outdated: boolean; // Atlas reads this type of file better than when it read this one (ADR-064)
+  rereading: boolean; // and that is on its way; the document stays searchable meanwhile
+  rereadFailed: boolean;
 }
 
 // Agents (see apps/api/src/http/routes/agents.ts, ADR-017 and ADR-018).

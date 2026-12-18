@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { failureText, fileKind, fileProblem, formatSize, inProgress, isImageName, isImageType, MAX_FILE_BYTES, MAX_IMAGE_BYTES, openLabel } from "./documents";
+import { failureText, fileKind, fileProblem, formatSize, inProgress, isImageName, isImageType, MAX_FILE_BYTES, MAX_IMAGE_BYTES, openLabel, toReadAgain } from "./documents";
 
 describe("fileProblem", () => {
   it.each(["Policy.pdf", "notes.MD", "a.b.docx", "Pitch.pptx", "Prices.xlsx", "export.csv", "readme.txt", "board.png", "IMG_0042.JPG", "shot.jpeg", "chart.webp"])("accepts %s", (name) => {
@@ -56,15 +56,20 @@ describe("documents", () => {
   });
 
   it("knows which are still being worked on", () => {
-    expect(inProgress({ status: "uploaded" })).toBe(true);
-    expect(inProgress({ status: "processing" })).toBe(true);
-    expect(inProgress({ status: "ready" })).toBe(false);
-    expect(inProgress({ status: "failed" })).toBe(false);
+    expect(inProgress({ status: "uploaded", rereading: false })).toBe(true);
+    expect(inProgress({ status: "processing", rereading: false })).toBe(true);
+    expect(inProgress({ status: "ready", rereading: false })).toBe(false);
+    expect(inProgress({ status: "failed", rereading: false })).toBe(false);
+    expect(inProgress({ status: "ready", rereading: true })).toBe(true); // being read again
+  });
+
+  it("counts the documents worth reading again, not those already on their way", () => {
+    expect(toReadAgain([{ outdated: true, rereading: false }, { outdated: true, rereading: true }, { outdated: false, rereading: false }])).toBe(1);
   });
 
   it("explains every failure, with something to do", () => {
     expect(failureText("no_text")).toMatch(/scanned pages/);
     expect(failureText("too_many_scanned_pages")).toMatch(/100 scanned pages/);
-    expect(failureText(null)).toMatch(/add it again/);
+    expect(failureText(null)).toMatch(/may have passed/);
   });
 });

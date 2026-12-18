@@ -690,6 +690,14 @@ select.field { appearance: none; padding-right: 2.2rem; cursor: pointer;
   transition: opacity 160ms var(--ease-out); @starting-style { opacity: 0; }
 }
 
+/* An offer, not a warning: nothing is wrong with the documents. */
+.docs-update { display: flex; align-items: center; justify-content: space-between; gap: 1rem 1.25rem; padding: 0.8rem 0.9rem 0.8rem 1.1rem; border-radius: var(--r); background: var(--subtle); }
+.docs-update p { margin: 0; font-size: 0.87rem; line-height: 1.5; color: var(--ink-2); text-wrap: pretty; }
+.docs-update b { font-weight: 500; color: var(--ink); }
+.docs-update .btn { flex-shrink: 0; height: 2.1rem; padding: 0 0.85rem; font-size: 0.87rem; }
+@media (max-width: 34rem) { .docs-update { flex-direction: column; align-items: flex-start; } }
+.doc-why .text-link { font-size: inherit; }
+
 .doc-list { list-style: none; margin: 0; padding: 0; }
 .doc-list li + li { border-top: 1px solid var(--line); }
 .doc-list.uploads { margin-bottom: -0.5rem; }
