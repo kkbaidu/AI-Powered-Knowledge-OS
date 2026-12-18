@@ -71,6 +71,28 @@ describe("plain text", () => {
   });
 });
 
+describe("markdown tables", () => {
+  it("finds a table, with or without outer pipes, and the line above it", () => {
+    const table = { head: "| Topic | Limit |\n|:---|---:|", rows: ["| Passwords | 5 tries |", "| Guests | 2 |"] };
+    const text = [table.head, ...table.rows].join("\n");
+    expect(parseMarkdown(`# Limits\n${text}\n\nAfter`)).toEqual([
+      { text, section: "Limits", table },
+      { text: "After", section: "Limits" },
+    ]);
+    expect(parseMarkdown(`Per person:\n${text}`)).toEqual([{ text: "Per person:" }, { text, table }]);
+    expect(parseMarkdown("a | b\n--- | ---\n1 | 2")[0]!.table).toEqual({ head: "a | b\n--- | ---", rows: ["1 | 2"] });
+  });
+
+  it("leaves code, rules and headings without rows alone, and is quick on a hostile line", () => {
+    for (const text of ["```\na | b\n--- | ---\n1 | 2\n```", "a | b\nc | d", "Title\n-----\ntext", "| a |\n| --- |"]) {
+      expect(parseMarkdown(text).every((b) => !b.table)).toBe(true);
+    }
+    const started = performance.now();
+    parseMarkdown(`a | b\n|${"-".repeat(200_000)}x\n${"- ".repeat(100_000)}|x\nc`);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+});
+
 describe("docx", () => {
   it("reads headings, text split across runs, entities, tabs and line breaks", () => {
     const xml =
@@ -82,6 +104,47 @@ describe("docx", () => {
       { text: "R&D éé &unknown;", section: "R&D éé &unknown;" },
       { text: "Hello\tyou\nthere", section: "R&D éé &unknown;" },
     ]);
+  });
+
+  describe("tables", () => {
+    const cell = (text: string, props = "") => `<w:tc><w:tcPr>${props}</w:tcPr>${p(text)}</w:tc>`;
+    const row = (...cells: string[]) => `<w:tr>${cells.map((c) => (c.startsWith("<") ? c : cell(c))).join("")}</w:tr>`;
+    const table = (...rows: string[]) => `<w:tbl><w:tblPr/><w:tblGrid/>${rows.join("")}</w:tbl>`;
+    const texts = (xml: string) => parseWordXml(xml).map((b) => b.text);
+
+    it("keeps each row together, and an empty cell in its place", () => {
+      const xml = p("Limits", "Heading1") + table(row("Topic", "Limit", "Who"), row("Passwords", "5 tries", "IT"), row("Guests", "", "Reception")) + p("After");
+      expect(parseWordXml(xml)).toEqual([
+        {
+          text: "Topic | Limit | Who\nPasswords | 5 tries | IT\nGuests |  | Reception",
+          section: "Limits",
+          table: { head: "Topic | Limit | Who", rows: ["Passwords | 5 tries | IT", "Guests |  | Reception"] },
+        },
+        { text: "After", section: "Limits" },
+      ]);
+    });
+
+    it("puts merged cells under the right headings", () => {
+      const xml = table(
+        row("City", "Month", "Sales"),
+        row(cell("Accra", '<w:vMerge w:val="restart"/>'), "Jan", "1"),
+        row(cell("", "<w:vMerge/>"), "Feb", "2"),
+        row(cell("All cities", '<w:gridSpan w:val="2"/>'), "3"),
+      );
+      expect(texts(xml)).toEqual(["City | Month | Sales\nAccra | Jan | 1\nAccra | Feb | 2\nAll cities |  | 3"]);
+    });
+
+    it("joins a cell's paragraphs, and a table inside it, into that cell", () => {
+      const inner = table(row("a", "b"), row("c", "d"));
+      const xml = table(row("Item", "Note"), row("Tea", `<w:tc>${p("Hot")}${p("or | iced")}${inner}</w:tc>`), row("Milk", "Cold"));
+      expect(texts(xml)).toEqual(["Item | Note\nTea | Hot or / iced a b c d\nMilk | Cold"]);
+    });
+
+    it("reads a table used for layout as the paragraphs it holds", () => {
+      expect(texts(table(row("One box"), row("Another")))).toEqual(["One box", "Another"]);
+      const xml = table(row(`<w:tc>${p("Contact", "Heading2")}${p("Call us")}</w:tc>`, "Right side"), row("x", "y"));
+      expect(parseWordXml(xml)[1]).toEqual({ text: "Call us", section: "Contact" });
+    });
   });
 
   it("reads a real archive", async () => {

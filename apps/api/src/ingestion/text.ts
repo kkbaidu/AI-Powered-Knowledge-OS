@@ -6,6 +6,13 @@ export interface Block {
   section?: string; // "Authentication > OAuth"
   page?: number;
   rows?: PassageRows; // when it is part of a spreadsheet: the same rows, with exact values
+  table?: TextTable; // when it is a table in a document: the same text, in its parts
+}
+
+// Its headings as written (Markdown's have the line of dashes under them), and a line a row.
+export interface TextTable {
+  head: string;
+  rows: string[];
 }
 
 // Postgres text cannot hold NUL, and PDFs do produce it. Tabs and newlines are kept.
@@ -40,6 +47,11 @@ export function createOutline() {
       if (!text.trim()) return;
       flushHeading();
       blocks.push(path.length > 0 ? { text, section: section() } : { text });
+    },
+    table(table: TextTable) {
+      // No block for a heading straight above it: every part of the table carries its section.
+      pending = false;
+      blocks.push({ text: [table.head, ...table.rows].join("\n"), ...(path.length > 0 ? { section: section() } : {}), table });
     },
     finish(): Block[] {
       flushHeading();

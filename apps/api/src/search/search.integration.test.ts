@@ -6,7 +6,7 @@ import type { EmbeddingProvider } from "../ai/embeddings.js";
 import { createApp } from "../app.js";
 import { config } from "../config.js";
 import { createDb } from "../db/client.js";
-import { documents } from "../db/schema/index.js";
+import { chunkRowVectors, documents } from "../db/schema/index.js";
 import { seedPermissions } from "../db/seed-permissions.js";
 import { uploadDocument } from "../documents/documents.service.js";
 import { processDocument } from "../ingestion/processDocument.js";
@@ -42,9 +42,9 @@ const { orgOwnedByNewUser, addMember, cleanup } = tenantFixtures(db);
 const REFUNDS = "Refunds are approved by finance within five days.";
 const ERROR_CODE = "Error ERR_AUTH_401 means the access token expired.";
 
-async function addDocument(workspace: Awaited<ReturnType<typeof createWorkspace>>, ownerId: string, text: string) {
+async function addDocument(workspace: Awaited<ReturnType<typeof createWorkspace>>, ownerId: string, text: string, type = "txt") {
   const doc = await uploadDocument({ db, storage, documentQueue: noopDocumentQueue }, workspace, ownerId, {
-    name: `${crypto.randomUUID()}.txt`,
+    name: `${crypto.randomUUID()}.${type}`,
     content: Buffer.from(text),
   });
   await processDocument({ db, storage, embedder }, doc.id);
@@ -116,6 +116,48 @@ describe("search", () => {
     const res = await find(app, owner.token, orgId, { query: "refunds" });
 
     expect(res.body.data.results[0]).toMatchObject({ matchedBy: ["meaning", "keywords"] });
+  });
+
+  it("finds one row of a table among others, and returns its passage once", async () => {
+    const { owner, orgId, open, hidden, colleague } = await setup();
+    const table = "| Topic | Rule |\n| --- | --- |\n| Parking | Ask at the desk |\n| Refund | Within five days |\n| Vacation | 25 days |\n| Refund by card | Two weeks |";
+    for (const workspace of [open, hidden]) await addDocument(workspace, owner.userId, table, "md");
+
+    const res = await find(app, owner.token, orgId, { query: "how do I get my money back?", workspaceId: open.id });
+    expect(texts(res)).toEqual([table]); // two rows match, and it is still one passage
+    const rows = await db.select().from(chunkRowVectors).where(eq(chunkRowVectors.chunkId, res.body.data.results[0].chunkId));
+    expect(rows).toHaveLength(3); // the first row's vector is the passage's own
+
+    // A row is as private as the passage it leads to.
+    const other = await find(app, colleague.token, orgId, { query: "how do I get my money back?" });
+    expect(other.body.data.results.map((r: { workspace: { id: string } }) => r.workspace.id)).toEqual([open.id]);
+  });
+
+  it("finds a name in a long spreadsheet, where one passage's meaning covers many rows", async () => {
+    const { owner, orgId, open } = await setup();
+    // The question is about vacation, and so is a document; the sheet is about neither topic.
+    for (let i = 0; i < 9; i++) await addDocument(open, owner.userId, `Vacation rule ${i}: ask your manager which day suits.`);
+    const rows = Array.from({ length: 200 }, (_, i) => `Person ${i},${i === 150 ? "Adwoa" : "Someone"},Desk ${i},Remote on day ${i % 5}`);
+    await addDocument(open, owner.userId, ["Number,First name,Place,Days", ...rows].join("\n"), "csv");
+
+    const res = await find(app, owner.token, orgId, { query: "Which day is Adwoa's vacation?" });
+    const named = res.body.data.results.find((r: { text: string }) => r.text.includes("Adwoa"));
+    expect(named?.matchedBy).toContain("keywords");
+  });
+
+  it("beside meaning, counts only passages with every word, or a code from the question", async () => {
+    const { owner, orgId, open } = await setup();
+    await addDocument(open, owner.userId, ERROR_CODE);
+    await addDocument(open, owner.userId, "The app was closed all morning yesterday.");
+    for (const day of ["Monday", "Tuesday"]) await addDocument(open, owner.userId, `The app was closed all morning on ${day}.`);
+    const found = async (query: string) =>
+      Object.fromEntries((await find(app, owner.token, orgId, { query })).body.data.results.map((r: { text: string; matchedBy: string[] }) => [r.text, r.matchedBy]));
+
+    expect(await found("the app said ERR_AUTH_401 all morning, how do I fix it?")).toMatchObject({
+      [ERROR_CODE]: ["meaning", "keywords"],
+      "The app was closed all morning yesterday.": ["meaning"],
+    });
+    expect((await found("app closed yesterday"))["The app was closed all morning yesterday."]).toEqual(["meaning", "keywords"]);
   });
 
   it("never returns what the caller may not see", async () => {

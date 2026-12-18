@@ -1,11 +1,14 @@
 import type { PassageRows } from "../tables/rows.js";
-import type { Block } from "./text.js";
+import type { Block, TextTable } from "./text.js";
 
 export interface Chunk {
   content: string;
   section: string | null;
   page: number | null;
   rows?: PassageRows;
+  // For part of a table: each row under the table's headings. These are embedded in place of
+  // the content, so a question about one row finds it among the others (ADR-063).
+  rowTexts?: string[];
 }
 
 // In characters. About 500 tokens of English. Languages such as Chinese use roughly one
@@ -14,17 +17,42 @@ export const MAX_CHUNK = 2_000;
 // Repeated from the previous chunk, so a sentence on the boundary keeps its context.
 export const OVERLAP = 200;
 const SEPARATOR = "\n\n";
+// A table is cut between its rows, into passages that each repeat its headings. Enough rows
+// to compare or list, with room for a long one.
+const TABLE_PASSAGE = 1_500;
+const MAX_HEAD = 600; // longer, and repeating it would leave no room for rows
+// Each row costs a vector, so only this many per document get one. Past that, a vector for
+// each passage, as for any other text.
+export const MAX_ROW_VECTORS = 500;
 const MAX_PIECE = MAX_CHUNK - OVERLAP - SEPARATOR.length;
 
 // Fills each chunk with whole paragraphs. A chunk never spans two sections, because one
 // piece of text about two subjects matches neither of them well.
 export function chunkBlocks(blocks: Block[]): Chunk[] {
   const chunks: Chunk[] = [];
+  let rowVectors = 0;
+  let afterTable = false; // what follows a table is a passage of its own, without overlap
 
   for (const block of blocks) {
     const section = block.section ?? null;
+    const parts = block.table && tableParts(block.table);
+    if (parts) {
+      for (const rows of parts) {
+        const rowTexts = rows.map((row) => `${block.table!.head}\n${row}`);
+        rowVectors += rows.length;
+        chunks.push({
+          content: [block.table!.head, ...rows].join("\n"),
+          section,
+          page: block.page ?? null,
+          ...(rowVectors <= MAX_ROW_VECTORS ? { rowTexts } : {}),
+        });
+      }
+      afterTable = true;
+      continue;
+    }
     for (const [i, piece] of splitText(block.text).entries()) {
-      const last = chunks.at(-1);
+      const last = afterTable ? undefined : chunks.at(-1);
+      afterTable = false;
       const current = last?.section === section ? last : undefined;
       if (current && current.content.length + SEPARATOR.length + piece.length <= MAX_CHUNK) {
         current.content += SEPARATOR + piece;
@@ -41,6 +69,24 @@ export function chunkBlocks(blocks: Block[]): Chunk[] {
     }
   }
   return chunks;
+}
+
+// Rows in groups that fit a passage. Null when the headings, or one row, are too long for
+// that: then the table is read like any other text.
+function tableParts({ head, rows }: TextTable): string[][] | null {
+  const longest = Math.max(...rows.map((r) => r.length));
+  if (head.length > MAX_HEAD || head.length + longest >= MAX_CHUNK) return null;
+  const parts: string[][] = [];
+  let size = Infinity;
+  for (const row of rows) {
+    if (size + row.length > TABLE_PASSAGE) {
+      parts.push([]);
+      size = head.length;
+    }
+    parts.at(-1)!.push(row);
+    size += row.length + 1;
+  }
+  return parts;
 }
 
 // Cuts long text at the best place available: the end of a sentence, then a line, then a

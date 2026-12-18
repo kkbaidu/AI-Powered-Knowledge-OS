@@ -56,10 +56,15 @@ async function runSearch(
     ]),
   );
 
-  const hits = new Map<string, ChunkHit>([...byMeaning, ...byKeywords].map((hit) => [hit.id, hit]));
+  // Passages that share only some words with the question say little next to the ones nearest
+  // in meaning, and pushed right answers out of the list (ADR-063). So beside meaning, only
+  // exact matches count; without it, any match is better than none.
+  const byWords = question ? byKeywords.filter((h) => h.exact) : byKeywords;
+
+  const hits = new Map<string, ChunkHit>([...byMeaning, ...byWords].map((hit) => [hit.id, hit]));
   const meaningIds = new Set(byMeaning.map((h) => h.id));
-  const keywordIds = new Set(byKeywords.map((h) => h.id));
-  const scores = fuseRankings([byMeaning.map((h) => h.id), byKeywords.map((h) => h.id)]);
+  const keywordIds = new Set(byWords.map((h) => h.id));
+  const scores = fuseRankings([byMeaning.map((h) => h.id), byWords.map((h) => h.id)]);
 
   const results = [...scores].slice(0, limit).map(([id, score]) => {
     const hit = hits.get(id)!;

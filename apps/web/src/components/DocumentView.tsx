@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type Ref, type RefObject } from "react";
 import type { Api } from "@/lib/api";
 import { isImageType, isSheetType } from "@/lib/documents";
 import { markedItems, readingBlocks, type OpenedSource } from "@/lib/sourceView";
@@ -87,6 +87,7 @@ function ReadingView({ source, scrollToCited = true }: { source: OpenedSource; s
   // The first marked piece gets the scroll: a passage can start in the block before.
   const firstCited = useMemo(() => {
     for (const [b, block] of blocks.entries()) {
+      if (block.table?.rows.some((r) => r.cited)) return null; // the table takes the scroll
       const s = block.segments.findIndex((segment) => segment.cited);
       if (s >= 0) return `${b}:${s}`;
     }
@@ -98,6 +99,7 @@ function ReadingView({ source, scrollToCited = true }: { source: OpenedSource; s
       {blocks.map((block, b) => (
         <section key={block.id}>
           {block.heading && <h3>{block.heading.split(" > ").at(-1)}</h3>}
+          {block.table && <DocumentTable {...block.table} citedRef={citedRef} />}
           {block.segments.some((s) => s.text) && (
             <p>
               {block.segments.map((segment, i) => {
@@ -116,6 +118,38 @@ function ReadingView({ source, scrollToCited = true }: { source: OpenedSource; s
     </article>
   );
 }
+
+// A table in a document, the cited rows marked. In the source panel, where every row is the
+// passage, none are.
+export function DocumentTable({ columns, rows, citedRef }: { columns: string[]; rows: { cells: string[]; cited?: boolean }[]; citedRef?: RefObject<HTMLElement | null> }) {
+  const first = rows.find((r) => r.cited);
+  return (
+    <div className="text-table" role="region" aria-label="Table" tabIndex={0}>
+      <table>
+        <thead>
+          <tr>
+            {columns.map((c, i) => (
+              <th key={i} scope="col">
+                {plain(c)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, r) => (
+            <tr key={r} className={row.cited ? "cited" : undefined} ref={row === first ? (citedRef as Ref<HTMLTableRowElement>) : undefined}>
+              {columns.map((_, i) => (
+                <td key={i}>{plain(row.cells[i] ?? "")}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+// Markdown's marks for bold and code, which would only be noise in a table's cells.
+const plain = (cell: string) => cell.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1");
 
 /* ───────────── PDF: the real page, with the passage marked ───────────── */
 

@@ -20,6 +20,33 @@ export interface ReadingBlock {
   id: string;
   heading: string | null; // the section, when it changes from the block before
   segments: { text: string; cited: boolean }[];
+  table?: { columns: string[]; rows: { cells: string[]; cited: boolean }[] }; // in place of the segments
+}
+
+export interface TextTable {
+  columns: string[];
+  rows: { cells: string[] }[];
+}
+
+const isRule = (line: string) => line.includes("|") && /^[\s|:-]*-[\s|:-]*$/.test(line);
+const cellsOf = (line: string) =>
+  line
+    .trim()
+    .replace(/^\||(?<!\\)\|$/g, "")
+    .split(/(?<!\\)\|/)
+    .map((c) => c.trim().replaceAll("\\|", "|"));
+
+// A passage that is part of a document's table (the API's ingestion/chunk.ts): its headings,
+// Markdown's line of dashes, then a line for each row. Null for anything else. A Word table
+// has no line of dashes, so there every line must have a separator.
+export function parseTextTable(content: string): TextTable | null {
+  const lines = content.split("\n");
+  const ruled = lines.length > 2 && lines[0]!.includes("|") && isRule(lines[1]!);
+  if (!ruled && !(lines.length > 1 && lines.every((l) => l.includes(" | ")))) return null;
+  const columns = cellsOf(lines[0]!);
+  const rows = lines.slice(ruled ? 2 : 1).map((l) => ({ cells: cellsOf(l) }));
+  while (columns.length < Math.max(...rows.map((r) => r.cells.length))) columns.push("");
+  return { columns, rows };
 }
 
 const SEPARATOR = "\n\n";
@@ -35,12 +62,21 @@ export function readingBlocks(passages: Passage[], citedId: string): ReadingBloc
     const repeated = before && before.section === passage.section ? repeatedStart(before.content, passage.content) : 0;
     const heading = passage.section && passage.section !== before?.section ? passage.section : null;
     const cited = passage.id === citedId;
+    const table = parseTextTable(passage.content);
+    if (table) {
+      const rows = table.rows.map((r) => ({ ...r, cited }));
+      const above = blocks.at(-1)?.table;
+      // The next part of the same table repeats its headings: printed once.
+      if (above && before?.section === passage.section && before.content.split("\n", 1)[0] === passage.content.split("\n", 1)[0]) above.rows.push(...rows);
+      else blocks.push({ id: passage.id, heading, segments: [], table: { ...table, rows } });
+      return;
+    }
     const own = passage.content.slice(repeated);
     // A passage that is only its heading (a title slide) shows as the heading alone, unless
     // it's the cited one: then its words stay, so there's something to mark.
     const text = !cited && heading && own.trim() === heading.split(" > ").at(-1)?.trim() ? "" : withoutHeading(own, heading);
     const previous = blocks.at(-1);
-    if (cited && repeated > 0 && previous) {
+    if (cited && repeated > 0 && previous && !previous.table) {
       // The repeat, minus its separator, is the tail of the block before: mark it there.
       const tail = passage.content.slice(0, repeated - SEPARATOR.length);
       const last = previous.segments.pop()!;
