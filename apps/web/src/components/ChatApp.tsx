@@ -503,6 +503,7 @@ export function ChatApp() {
       section: source?.section ?? null,
       page: source?.page ?? null,
       text: source?.text ?? null,
+      calculation: source?.calculation ?? null,
     });
   }
 
@@ -919,7 +920,7 @@ export function ChatApp() {
                               (n) => showSaved(answer, n),
                               answer.id,
                             )}
-                            {answer.grounding?.verdict !== "not_found" && answer.citations.some((c) => isPartOfTable(c.source)) && (
+                            {answer.grounding?.verdict !== "not_found" && answer.citations.some((c) => isPartOfTable(c.source)) && !answer.citations.some((c) => c.source?.calculation) && (
                               <p className="table-note">From part of a long table. For a full list or a total, check the spreadsheet.</p>
                             )}
                             <div className="actions">

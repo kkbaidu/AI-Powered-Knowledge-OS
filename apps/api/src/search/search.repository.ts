@@ -1,4 +1,5 @@
-import { and, asc, cosineDistance, desc, eq, gte, sql, type SQL } from "drizzle-orm";
+import { and, asc, cosineDistance, desc, eq, gte, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { DbExecutor, Transaction } from "../db/client.js";
 import { documentChunks, documents, workspaces } from "../db/schema/index.js";
 import { visibleTo, type WorkspaceViewer } from "../workspaces/workspaces.repository.js";
@@ -117,4 +118,23 @@ export function readDocumentChunks(
     )
     .orderBy(asc(documentChunks.position))
     .limit(limit);
+}
+
+// Every passage of the tables that the given passages are part of, in order, with their
+// exact rows. Under the same rules as search, though the ids come from a search: what may
+// be seen is decided here, not by whoever calls.
+export async function tableRows(executor: DbExecutor, scope: SearchScope, chunkIds: string[]) {
+  const found = alias(documentChunks, "found");
+  const table = (chunk: typeof documentChunks | typeof found) => sql`${chunk.rows}->>'table'`;
+  const rows = await executor
+    .select({ id: documentChunks.id, documentId: documentChunks.documentId, documentName: documents.name, rows: documentChunks.rows, foundBy: sql<string>`min(array_position(${sql`array[${sql.join(chunkIds.map((id) => sql`${id}::uuid`), sql`, `)}]`}, ${found.id}))` })
+    .from(documentChunks)
+    .innerJoin(documents, eq(documents.id, documentChunks.documentId))
+    .innerJoin(workspaces, eq(workspaces.id, documentChunks.workspaceId))
+    .innerJoin(found, and(eq(found.documentId, documentChunks.documentId), inArray(found.id, chunkIds), sql`${table(found)} = ${table(documentChunks)}`))
+    .where(searchable(executor, scope, isNotNull(documentChunks.rows)))
+    .groupBy(documentChunks.id, documents.name)
+    .orderBy(asc(documentChunks.documentId), asc(documentChunks.position));
+  // The best-ranked passage that led to each table.
+  return rows.map((r) => ({ ...r, rows: r.rows!, foundBy: chunkIds[Number(r.foundBy) - 1]! }));
 }

@@ -16,6 +16,9 @@ export const PARTIAL_TABLE_RULE = `Where a source is from can say "rows 31–60 
   - Never add up, average or count more than ten rows yourself. Give such a figure only if a source states it.
   - If you found the table but these rules stop you, reply with one sentence instead of the "couldn't find" reply: name the document, say which rows you could see, cite them, and say the figure is best worked out in the spreadsheet itself.`;
 
+// A total the model finds in this source was made by code, from every row (ADR-062).
+export const CALCULATED_RULE = `A source from "worked out by Atlas from every row" covers the whole table, so the limits on tables above don't apply to it. When it answers the question, answer from it alone, with its figures exactly as written, and cite it. Say what its first line says was worked out, including every "where". If it left rows out, say so in a few words. If it worked out only part of what was asked, give that part and say what it doesn't cover, without saying the documents lack it. If it worked out something else, don't use it.`;
+
 export const SYSTEM_PROMPT = `You are Atlas, an assistant that answers questions about an organization's documents.
 
 Rules:
@@ -45,8 +48,9 @@ export function buildChatRequest(question: string, sources: SearchResult[], hist
 
   // Only with a table in hand, so no other question pays for the rule or is swayed by it.
   const table = sources.some(isTablePart);
+  const calculated = sources.some((s) => s.calculation);
   return {
-    system: table ? `${SYSTEM_PROMPT}\n- ${PARTIAL_TABLE_RULE}` : SYSTEM_PROMPT,
+    system: [SYSTEM_PROMPT, ...(table ? [PARTIAL_TABLE_RULE] : []), ...(calculated ? [CALCULATED_RULE] : [])].join("\n- "),
     thorough: table,
     messages: [
       ...history.slice(-HISTORY_MESSAGES).map((m) => ({

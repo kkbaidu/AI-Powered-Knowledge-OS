@@ -14,12 +14,25 @@ export interface Conversation {
   updatedAt: string;
 }
 
+// Something Atlas worked out from every row of a spreadsheet (the API's tables/query.ts).
+export interface Calculation {
+  what: string; // "Total of Monthly rent, for each Town"
+  where: string[]; // "Manager is Ama Owusu"
+  used: number; // rows that went into it, of all the table's rows
+  of: number;
+  leftOut: string[];
+  result: string[];
+  columns: string[];
+  rows: { number: number; cells: string[] }[]; // the rows behind it, the first 50 at most
+}
+
 export interface CitedSource {
   chunkId: string;
   text: string;
   section: string | null;
   page: number | null;
   document: { id: string; name: string };
+  calculation?: Calculation | null;
 }
 
 export interface Message {
@@ -107,7 +120,7 @@ export interface AtlasDocument {
 }
 
 // Agents (see apps/api/src/http/routes/agents.ts, ADR-017 and ADR-018).
-export type ToolName = "search_documents" | "read_document" | "save_note";
+export type ToolName = "search_documents" | "read_document" | "calculate_table" | "save_note";
 
 export interface Agent {
   id: string;

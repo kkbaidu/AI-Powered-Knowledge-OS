@@ -1,8 +1,11 @@
+import type { PassageRows } from "../tables/rows.js";
+
 // A paragraph (or a heading) and where it came from.
 export interface Block {
   text: string;
   section?: string; // "Authentication > OAuth"
   page?: number;
+  rows?: PassageRows; // when it is part of a spreadsheet: the same rows, with exact values
 }
 
 // Postgres text cannot hold NUL, and PDFs do produce it. Tabs and newlines are kept.

@@ -21,6 +21,7 @@ import {
   ReadIcon,
   SearchIcon,
   StopIcon,
+  TotalIcon,
   WaitingIcon,
 } from "./Icons";
 import type { ShownSource } from "./SourcePanel";
@@ -447,7 +448,7 @@ function AgentPage({ state, agent }: { state: AgentsState; agent: Agent }) {
             <ul className="tool-list">
               {agent.tools.map((t) => (
                 <li key={t}>
-                  {t === "save_note" ? <NoteIcon /> : t === "read_document" ? <ReadIcon /> : <SearchIcon />}
+                  {t === "save_note" ? <NoteIcon /> : t === "read_document" ? <ReadIcon /> : t === "calculate_table" ? <TotalIcon /> : <SearchIcon />}
                   {TOOL_INFO[t]?.label ?? t}
                 </li>
               ))}
@@ -689,7 +690,7 @@ function RunView({ state, shown, onShow }: { state: AgentsState; shown: Shown | 
 
 function Step({ line }: { line: StepLine }) {
   const icon =
-    line.icon === "search" ? <SearchIcon /> : line.icon === "read" ? <ReadIcon /> : line.icon === "note" ? <NoteIcon /> : <AlertIcon />;
+    line.icon === "search" ? <SearchIcon /> : line.icon === "read" ? <ReadIcon /> : line.icon === "calculate" ? <TotalIcon /> : line.icon === "note" ? <NoteIcon /> : <AlertIcon />;
   return (
     <li className={line.failed ? "step failed" : "step"}>
       {icon}
@@ -787,7 +788,7 @@ function AgentEditor({ state, agent }: { state: AgentsState; agent: Agent | null
     description: agent?.description ?? null,
     instructions: agent?.instructions ?? "",
     workspaceId: agent?.workspaceId ?? null,
-    tools: agent?.tools ?? ["search_documents", "read_document"],
+    tools: agent?.tools ?? ["search_documents", "read_document", "calculate_table"],
   });
   const [saving, setSaving] = useState(false);
   const set = <K extends keyof AgentDraft>(key: K, value: AgentDraft[K]) => setDraft((d) => ({ ...d, [key]: value }));

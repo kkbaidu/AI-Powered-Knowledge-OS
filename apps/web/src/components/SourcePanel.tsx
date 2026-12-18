@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { ApiError, type Api } from "@/lib/api";
 import { isSheetName, openLabel } from "@/lib/documents";
+import type { Calculation } from "@/lib/types";
 import type { OpenedSource } from "@/lib/sourceView";
+import { CalculationView } from "./CalculationView";
 import { DocumentView } from "./DocumentView";
 import { BackIcon, CloseIcon, DocumentIcon, DownloadIcon, ExpandIcon } from "./Icons";
 import { SheetPassage } from "./SheetView";
@@ -15,6 +17,7 @@ export interface ShownSource {
   document: { name: string } | null;
   section: string | null;
   page: number | null;
+  calculation?: Calculation | null; // worked out from a whole spreadsheet, not a passage (ADR-062)
   text: string | null; // only once the answer is saved; the stream sends where, not what
 }
 
@@ -118,7 +121,7 @@ export function SourcePanel({ source, api, orgId, onClose }: Props) {
               </span>
               <div>
                 <h2>{source.document.name}</h2>
-                {source.section && <p>{source.section}</p>}
+                {source.calculation ? <p>Worked out by Atlas</p> : source.section && <p>{source.section}</p>}
               </div>
             </div>
             {source.page && (
@@ -127,7 +130,9 @@ export function SourcePanel({ source, api, orgId, onClose }: Props) {
                 <dd>{source.page}</dd>
               </dl>
             )}
-            {source.text ? (
+            {source.calculation ? (
+              <CalculationView calculation={source.calculation} />
+            ) : source.text ? (
               <>
                 <p className="passage-label">Passage used in the answer</p>
                 {isSheetName(source.document.name) ? <SheetPassage text={source.text} /> : <blockquote className="passage">{source.text}</blockquote>}

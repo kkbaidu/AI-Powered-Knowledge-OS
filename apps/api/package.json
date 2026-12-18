@@ -20,6 +20,7 @@
     "db:studio": "drizzle-kit studio",
     "storage:init": "tsx --env-file-if-exists=../../.env src/infra/init-storage.ts",
     "db:seed": "tsx --env-file-if-exists=../../.env src/db/seed.ts",
+    "eval:tables": "tsx --env-file-if-exists=../../.env src/eval/tables.ts",
     "eval": "tsx --env-file-if-exists=../../.env src/eval/run.ts"
   },
   "keywords": [],

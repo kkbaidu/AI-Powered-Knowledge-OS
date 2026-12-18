@@ -61,4 +61,4 @@ The code is done (ADR-047): the worker sends through SES's API with its own role
 - Run the restore drill monthly (ADR-033).
 
 ## Known gaps pilots will notice
-SharePoint, billing, and SAML sign-in. All are outside the first release on purpose (`first-release.md`, "Not in this release"). Scanned PDFs, also on that list at first, are now read (ADR-048), and so are slide decks (ADR-060) and spreadsheets (ADR-061), though not totals over a long table.
+SharePoint, billing, and SAML sign-in. All are outside the first release on purpose (`first-release.md`, "Not in this release"). Scanned PDFs, also on that list at first, are now read (ADR-048), and so are slide decks (ADR-060) and spreadsheets (ADR-061), with totals worked out over every row (ADR-062).

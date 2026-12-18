@@ -13,6 +13,7 @@ export class ChatModelError extends Error {
 }
 
 const streamEvent = z.object({
+  error: z.object({ code: z.number().optional(), message: z.string().optional() }).optional(), // it gave up part way
   candidates: z
     .array(
       z.object({
@@ -88,6 +89,10 @@ export function createGeminiChat({
         } catch (err) {
           throw new ChatModelError("bad_response", String(err));
         }
+        if (event.error) {
+          const { code, message = "" } = event.error;
+          throw new ChatModelError(code === 429 || code === 503 ? "rate_limited" : "unavailable", `${code} ${message}`);
+        }
         if (event.promptFeedback?.blockReason) throw new ChatModelError("blocked", event.promptFeedback.blockReason);
         const text = (event.candidates?.[0]?.content?.parts ?? [])
           .filter((part) => !part.thought) // the model's private reasoning, not the answer
@@ -120,7 +125,8 @@ async function* serverSentEvents(body: ReadableStream<Uint8Array>): AsyncIterabl
   const decoder = new TextDecoder();
   let buffer = "";
   for await (const bytes of body) {
-    buffer += decoder.decode(bytes, { stream: true }).replace(/\r\n/g, "\n");
+    // On the whole buffer, not the new bytes: a \r\n can arrive half in one read, half in the next.
+    buffer = (buffer + decoder.decode(bytes, { stream: true })).replace(/\r\n/g, "\n");
     let end: number;
     while ((end = buffer.indexOf("\n\n")) >= 0) {
       const block = buffer.slice(0, end);
