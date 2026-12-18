@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ApiError, type Api } from "@/lib/api";
-import { isImageName } from "@/lib/documents";
+import { openLabel } from "@/lib/documents";
 import type { OpenedSource } from "@/lib/sourceView";
 import { DocumentView } from "./DocumentView";
 import { BackIcon, CloseIcon, DocumentIcon, DownloadIcon, ExpandIcon } from "./Icons";
@@ -137,7 +137,7 @@ export function SourcePanel({ source, api, orgId, onClose }: Props) {
             {source.chunkId && (
               <button type="button" className="btn btn-secondary open-doc" onClick={() => void openDocument()}>
                 <ExpandIcon />
-                {source.page ? `Open at page ${source.page}` : source.document && isImageName(source.document.name) ? "Open the image" : "Open in document"}
+                {openLabel(source)}
               </button>
             )}
           </>

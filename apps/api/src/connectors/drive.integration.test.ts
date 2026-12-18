@@ -13,6 +13,7 @@ import { createSecretBox } from "../infra/secretBox.js";
 import { testAuthConfig } from "../test/auth.js";
 import { noopDocumentQueue } from "../test/documentQueue.js";
 import { createFakeDrive } from "../test/drive.js";
+import { pptx } from "../test/files.js";
 import { assertDatabaseReady } from "../test/integration.js";
 import { noopRateLimiter } from "../test/rateLimiter.js";
 import { createMemoryStorage } from "../test/storage.js";
@@ -188,15 +189,17 @@ describe("syncing a folder", () => {
     s.fake.addFolder("hr", "HR", "policies");
     s.fake.putFile("refunds", "refunds.txt", "Refunds take five days.", "policies");
     s.fake.putFile("leave", "Leave policy", DOCX, "hr", "application/vnd.google-apps.document");
+    s.fake.putFile("deck", "Onboarding", pptx({ title: "Welcome" }), "hr", "application/vnd.google-apps.presentation");
     s.fake.putFile("logo", "logo.png", "png", "policies", "image/png");
     await connectToFolder(s);
 
     const result = await runSync(s);
 
-    expect(result).toMatchObject({ added: 2, skipped: 1, error: null });
+    expect(result).toMatchObject({ added: 3, skipped: 1, error: null });
     const docs = await docsIn(s.workspace.id);
     expect(docs.map((d) => [d.name, d.origin, d.uploadedBy])).toEqual([
       ["Leave policy.docx", "google_drive", s.owner.userId],
+      ["Onboarding.pptx", "google_drive", s.owner.userId],
       ["refunds.txt", "google_drive", s.owner.userId],
     ]);
     const { body } = await request(s.app).get(s.base).set(as(s.owner.token));
@@ -204,7 +207,7 @@ describe("syncing a folder", () => {
       status: "active",
       syncing: false,
       lastError: null,
-      files: { synced: 2, skipped: 1, skippedFiles: [{ name: "logo.png", reason: "unsupported_type" }] },
+      files: { synced: 3, skipped: 1, skippedFiles: [{ name: "logo.png", reason: "unsupported_type" }] },
     });
     expect(body.data.connection.lastSyncedAt).not.toBeNull();
   });

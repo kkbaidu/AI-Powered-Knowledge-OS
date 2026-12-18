@@ -34,6 +34,9 @@ describe("importAs", () => {
     expect(importAs(file({ name: "Handbook", mimeType: "application/vnd.google-apps.document", size: null }))).toEqual({
       name: "Handbook.docx",
     });
+    expect(importAs(file({ name: "Q3 review", mimeType: "application/vnd.google-apps.presentation", size: null }))).toEqual({
+      name: "Q3 review.pptx",
+    });
     expect(importAs(file({ name: "notes", mimeType: "text/markdown" }))).toEqual({ name: "notes.md" });
     expect(importAs(file({ name: "a/b\u0007c.pdf" }))).toEqual({ name: "a-b-c.pdf" });
     expect(importAs(file({ name: "Whiteboard", mimeType: "image/jpeg" }))).toEqual({ name: "Whiteboard.jpg" });

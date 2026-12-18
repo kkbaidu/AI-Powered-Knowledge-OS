@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { failureText, fileKind, fileProblem, formatSize, inProgress, isImageName, isImageType, MAX_FILE_BYTES, MAX_IMAGE_BYTES } from "./documents";
+import { failureText, fileKind, fileProblem, formatSize, inProgress, isImageName, isImageType, MAX_FILE_BYTES, MAX_IMAGE_BYTES, openLabel } from "./documents";
 
 describe("fileProblem", () => {
-  it.each(["Policy.pdf", "notes.MD", "a.b.docx", "readme.txt", "board.png", "IMG_0042.JPG", "shot.jpeg", "chart.webp"])("accepts %s", (name) => {
+  it.each(["Policy.pdf", "notes.MD", "a.b.docx", "Pitch.pptx", "readme.txt", "board.png", "IMG_0042.JPG", "shot.jpeg", "chart.webp"])("accepts %s", (name) => {
     expect(fileProblem({ name, size: 10 })).toBeNull();
   });
 
@@ -35,10 +35,19 @@ describe("documents", () => {
   it("names the kind of file from its type", () => {
     expect(fileKind("application/pdf")).toBe("PDF");
     expect(fileKind("application/vnd.openxmlformats-officedocument.wordprocessingml.document")).toBe("Word");
+    expect(fileKind("application/vnd.openxmlformats-officedocument.presentationml.presentation")).toBe("PowerPoint");
     expect(fileKind("text/markdown")).toBe("Markdown");
     expect(fileKind("image/jpeg")).toBe("Image");
     expect(isImageType("image/webp") && !isImageType("image/svg+xml")).toBe(true);
     expect(isImageName("Board.PNG") && !isImageName("png")).toBe(true);
+  });
+
+  it("says where a source opens", () => {
+    const at = (name: string, section: string | null, page: number | null = null) => openLabel({ document: { name }, section, page });
+    expect(at("a.pdf", null, 3)).toBe("Open at page 3");
+    expect(at("Plan.PPTX", "Slide 12: Costs > Speaker notes")).toBe("Open at slide 12");
+    expect(at("Guide.docx", "Slide 2: Safety")).toBe("Open in document");
+    expect(at("board.png", null)).toBe("Open the image");
   });
 
   it("knows which are still being worked on", () => {

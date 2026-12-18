@@ -21,7 +21,7 @@ The first release's promise (`docs/product/first-release.md`, feature 5): connec
   - a renamed file has its document renamed, with no download;
   - a removed file has its document removed;
   - a file Atlas can't use is left out and listed with the reason: the wrong type, over 20 MB, the same bytes as another document, or a failed download (tried again next time).
-- **Types.** PDF, Word, text and Markdown, as for uploads. Google Docs are exported as Word, which keeps their headings.
+- **Types.** PDF, Word, text and Markdown, as for uploads. Google Docs are exported as Word, which keeps their headings. Images (ADR-055) and slides (ADR-060) were added later.
 - **Synced documents are changed in Drive, not in Atlas.**
   - They say "From Google Drive" and have no delete button.
   - The API refuses to delete one (`409 DOCUMENT_SYNCED`), since the next sync would bring it back.
