@@ -1,4 +1,5 @@
-import { CALENDAR_SCOPE, CalendarAccessRevoked, CalendarError, type GoogleCalendar, type GoogleEvent } from "../connectors/googleCalendar.js";
+import { CALENDAR_SCOPE, CalendarError, type GoogleCalendar, type GoogleEvent } from "../connectors/googleCalendar.js";
+import { GoogleAccessRevoked } from "../connectors/googleOAuth.js";
 
 // An in-memory Google Calendar for tests: one account, the calendars Atlas made in it, and
 // the OAuth steps. Change `state` between calls to play revoked access or a disabled API.
@@ -10,7 +11,7 @@ export function createFakeCalendar() {
   let made = 0;
 
   const open = (token: string, calendarId: string) => {
-    if (token !== "access-token") throw new CalendarAccessRevoked("bad token");
+    if (token !== "access-token") throw new GoogleAccessRevoked("bad token");
     if (state.apiDisabled) throw new CalendarError("calendar_api_disabled", "403 accessNotConfigured");
     const calendar = calendars.get(calendarId);
     if (!calendar) throw new CalendarError("calendar_unavailable", "404");
@@ -24,7 +25,7 @@ export function createFakeCalendar() {
       return { refreshToken: `refresh-${state.email}`, email: state.email, scopes: state.scopes };
     },
     async accessToken(refreshToken) {
-      if (state.revoked || !refreshToken.startsWith("refresh-")) throw new CalendarAccessRevoked("revoked");
+      if (state.revoked || !refreshToken.startsWith("refresh-")) throw new GoogleAccessRevoked("revoked");
       return "access-token";
     },
     async revoke(refreshToken) {

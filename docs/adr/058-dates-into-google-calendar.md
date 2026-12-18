@@ -95,7 +95,7 @@ Google Calendar is the calendar most of Atlas's users have, and Atlas already ha
 - **Sending is synchronous.** A few hundred events take tens of seconds while the person waits. It's fine for timetables. A send cut off midway leaves part of the change made; the next send finishes it, because each send converges.
 - **Deleting an account didn't revoke the Calendar token at Google,** and disconnecting Calendar also ended Drive syncs on the same Google account. Both are fixed in ADR-059.
 - **Google sync is one way.** Edits made in Google to Atlas's events are overwritten by the next send, and aren't read back.
-- **Drive and Calendar each have their own OAuth code** (`googleDrive.ts`, `googleCalendar.ts`). They're near-duplicates; a shared Google OAuth helper is a worthwhile clean-up.
+- **Drive and Calendar each have their own OAuth code** (`googleDrive.ts`, `googleCalendar.ts`). They were near-duplicates; ADR-066 made them one.
 
 ## Interview notes
 - *Why not just write to the person's main calendar?* That needs a scope that can change any event they own, for a feature that only ever adds a timetable. With `calendar.app.created`, a bug in Atlas can at worst damage Atlas's own calendars. Least privilege isn't only about what Atlas does today. It limits what a bug, a stolen token or a future feature could do.
