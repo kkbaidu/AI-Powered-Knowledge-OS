@@ -2,14 +2,16 @@ import type { AtlasDocument, DocumentStatus } from "./types";
 
 // What the API accepts (apps/api/src/documents/fileTypes.ts, MAX_FILE_SIZE). Checked here
 // first so a wrong file fails at once, without sending 20 MB; the API checks again.
-export const FILE_TYPES = [".pdf", ".docx", ".pptx", ".txt", ".md", ".png", ".jpg", ".jpeg", ".webp"] as const;
+export const FILE_TYPES = [".pdf", ".docx", ".pptx", ".xlsx", ".csv", ".txt", ".md", ".png", ".jpg", ".jpeg", ".webp"] as const;
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 // An image is sent to the model whole, so it has a lower limit (MAX_IMAGE_BYTES in the API).
 export const MAX_IMAGE_BYTES = 14 * 1024 * 1024;
 const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".webp"];
 
 export const isImageType = (mimeType: string) => ["image/png", "image/jpeg", "image/webp"].includes(mimeType);
+export const isSheetType = (mimeType: string) => mimeType.includes("spreadsheetml") || mimeType === "text/csv";
 export const isImageName = (name: string) => IMAGE_EXTENSIONS.includes(extensionOf(name));
+export const isSheetName = (name: string) => [".xlsx", ".csv"].includes(extensionOf(name));
 function extensionOf(name: string) {
   const dot = name.lastIndexOf(".");
   return dot > 0 ? name.slice(dot).toLowerCase() : "";
@@ -19,7 +21,7 @@ export const ACCEPT = FILE_TYPES.join(",");
 export function fileProblem(file: { name: string; size: number }): string | null {
   const ext = extensionOf(file.name);
   if (!(FILE_TYPES as readonly string[]).includes(ext)) {
-    return "Only PDF, Word (.docx), PowerPoint (.pptx), text, Markdown and image (PNG, JPEG, WebP) files can be added.";
+    return "Only PDF, Word (.docx), PowerPoint (.pptx), Excel (.xlsx), CSV, text, Markdown and image (PNG, JPEG, WebP) files can be added.";
   }
   if (file.size === 0) return "This file is empty.";
   if (IMAGE_EXTENSIONS.includes(ext) && file.size > MAX_IMAGE_BYTES) return "Images can be up to 14 MB.";
@@ -39,6 +41,8 @@ export function fileKind(mimeType: string): string {
   if (mimeType === "application/pdf") return "PDF";
   if (mimeType.includes("wordprocessingml")) return "Word";
   if (mimeType.includes("presentationml")) return "PowerPoint";
+  if (mimeType.includes("spreadsheetml")) return "Excel";
+  if (mimeType === "text/csv") return "CSV";
   if (mimeType === "text/markdown") return "Markdown";
   if (mimeType === "text/plain") return "Text";
   if (isImageType(mimeType)) return "Image";
@@ -46,13 +50,16 @@ export function fileKind(mimeType: string): string {
 }
 
 // Where "open the source" leads. A slide is a section named "Slide 3: Pricing" (the API's
-// ingestion/pptx.ts), and only in a presentation: a Word heading can read like that too.
+// ingestion/pptx.ts), and rows one named "Prices, rows 31–60 of 412" (table.ts). Only in those
+// kinds of file: a Word heading can read like that too.
 export function openLabel(source: { document: { name: string } | null; section: string | null; page: number | null }): string {
   if (source.page) return `Open at page ${source.page}`;
   const name = source.document?.name ?? "";
   if (isImageName(name)) return "Open the image";
   const slide = extensionOf(name) === ".pptx" ? /^Slide (\d+)/.exec(source.section ?? "")?.[1] : undefined;
-  return slide ? `Open at slide ${slide}` : "Open in document";
+  if (slide) return `Open at slide ${slide}`;
+  const row = isSheetName(name) ? /\brows (\d+)–\d+ of \d+$/i.exec(source.section ?? "")?.[1] : undefined;
+  return row ? `Open at row ${row}` : "Open in document";
 }
 
 export const STATUS_LABEL: Record<DocumentStatus, string> = {

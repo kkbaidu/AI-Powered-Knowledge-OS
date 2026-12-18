@@ -307,6 +307,7 @@ button:disabled { cursor: default; opacity: 0.4; }
 }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem; margin: 0.6rem 0 0 -0.4rem; }
 .actions .icon-btn { width: 1.9rem; height: 1.9rem; }
+.table-note { margin: 0.75rem 0 0; font-size: 0.82rem; color: var(--muted); }
 .status { display: inline-flex; align-items: center; gap: 0.4rem; margin-left: 0.4rem; color: var(--muted); font-size: 0.82rem; }
 
 /* Grounding (ADR-041). A sentence its sources don't back keeps its ink but gets a dotted
@@ -411,6 +412,30 @@ button:disabled { cursor: default; opacity: 0.4; }
   box-decoration-break: clone; -webkit-box-decoration-break: clone; padding: 0.1em 0.15em; margin: 0 -0.15em;
   scroll-margin: 6rem;
 }
+
+/* Spreadsheet: its rows as a table, the cited ones marked. Headings and row numbers stay put. */
+.sheet-rows { border-collapse: separate; border-spacing: 0; font-size: 0.84rem; line-height: 1.5; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.sheet-rows th, .sheet-rows td { padding: 0.45rem 0.8rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); background: var(--bg); max-width: 22rem; overflow-wrap: break-word; }
+.sheet-rows thead th { position: sticky; top: 0; z-index: 1; font-weight: 600; color: var(--ink); vertical-align: bottom; }
+.sheet-rows .number { text-align: right; }
+.sheet-rows td.number, .sheet-rows td.short { white-space: nowrap; }
+.sheet-rows .row-number { position: sticky; left: 0; min-width: 3rem; text-align: right; font-weight: 400; color: var(--muted); border-right: 1px solid var(--line); }
+.sheet-rows thead .row-number { z-index: 2; }
+.sheet-rows tr.cited > * { background: var(--mark); color: var(--ink); }
+.sheet-view { min-height: 100%; width: max-content; min-width: 100%; padding: 1.5rem 0 4rem; background: var(--bg); }
+.sheet-view section + section { margin-top: 2.25rem; }
+.sheet-view h3, .sheet-view .sheet-intro, .sheet-view .sheet-text, .sheet-view .sheet-more { position: sticky; left: 1.5rem; width: fit-content; margin: 0 1.5rem; }
+.sheet-view h3 { margin-bottom: 0.6rem; font-size: 0.98rem; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
+.sheet-intro { white-space: pre-wrap; font-size: 0.84rem; line-height: 1.6; color: var(--muted); }
+.sheet-view .sheet-intro { margin-bottom: 0.75rem; max-width: 36rem; }
+.sheet-view .sheet-text { max-width: 40rem; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.88rem; line-height: 1.7; color: var(--ink-2); }
+.sheet-view .sheet-text.cited { background: var(--mark); color: var(--ink); border-radius: 3px; }
+.sheet-view .sheet-more { margin-block: 0 1.25rem; }
+.sheet-view section ~ .sheet-more { margin-block: 1.25rem 0; }
+.sheet-passage { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.sheet-passage .sheet-intro { padding: 0.7rem 0.8rem; border-bottom: 1px solid var(--line); }
+.sheet-passage .sheet-rows { width: 100%; }
+.sheet-passage tbody tr:last-child > * { border-bottom: none; }
 
 /* Image: the picture on the rail's grey like a PDF page, then Atlas's reading of it. */
 .image-source { display: grid; gap: 0; padding-top: 1.25rem; }

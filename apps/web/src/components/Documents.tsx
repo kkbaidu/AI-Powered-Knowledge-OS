@@ -522,7 +522,7 @@ function WorkspacePage({
             <span>
               <b className="on-mouse">Drop files here, or choose them</b>
               <b className="on-touch">Choose files to add</b>
-              <span>PDF, Word, PowerPoint, text or Markdown up to 20 MB, and images up to 14 MB</span>
+              <span>PDF, Word, PowerPoint, Excel, CSV, text or Markdown up to 20 MB, and images up to 14 MB</span>
             </span>
           </button>
         )}

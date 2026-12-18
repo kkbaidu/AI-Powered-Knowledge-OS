@@ -1,6 +1,5 @@
-import { posix } from "node:path";
 import { MAX_TEXT_LENGTH, UnprocessableFileError } from "./failure.js";
-import { decodeEntities, readParts } from "./ooxml.js";
+import { attribute, decodeEntities, readParts, relationships } from "./ooxml.js";
 import { cleanText, type Block } from "./text.js";
 
 // PowerPoint files, and Google Slides exported as one (ADR-060). Each slide is a section
@@ -55,22 +54,6 @@ function slidePaths(presentation: string, targets: Map<string, string>): (string
     return path;
   });
 }
-
-// A part's links to others: relationship id to the part's full name in the zip.
-function relationships(parts: Map<string, string>, part: string): Map<string, string> {
-  const folder = posix.dirname(part);
-  const xml = parts.get(`${folder}/_rels/${posix.basename(part)}.rels`) ?? "";
-  const links = new Map<string, string>();
-  for (const [, attributes] of xml.matchAll(/<Relationship\s([^<>]*)>/g)) {
-    const id = attribute(attributes!, "Id");
-    const target = attribute(attributes!, "Target");
-    if (id && target) links.set(id, target.startsWith("/") ? target.slice(1) : posix.join(folder, target));
-  }
-  return links;
-}
-
-const attribute = (attributes: string, name: string) =>
-  new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(attributes)?.[1];
 
 interface Shape {
   placeholder: string | null; // "title", "body", "sldNum"...; null for a free text box

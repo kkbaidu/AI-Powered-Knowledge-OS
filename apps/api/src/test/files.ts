@@ -43,6 +43,42 @@ export function pptx(...slides: TestSlide[]): Buffer {
   return Buffer.from(zipSync(files));
 }
 
+// A cell's value: text is stored in the shared list, as Excel does. { n, style } is a number
+// with the style of that index in xlsx()'s formats; { xml } is a raw <c> element.
+export type TestCell = string | number | null | { n: number; style: number } | { xml: string };
+export interface TestSheet {
+  name: string;
+  rows: (TestCell[] | null)[]; // null: an empty row, left out of the file as Excel does
+  state?: "hidden" | "veryHidden";
+  merges?: string[];
+}
+
+// A workbook as Excel lays one out. Files are numbered backwards, as in pptx().
+export function xlsx(sheets: TestSheet[], formats: (number | string)[] = [0], workbookPr = ""): Buffer {
+  const strings: string[] = [];
+  const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const cell = (value: TestCell, at: string) => {
+    if (value === null) return "";
+    if (typeof value === "string") return `<c r="${at}" t="s"><v>${strings.push(value) - 1}</v></c>`;
+    if (typeof value === "number") return `<c r="${at}"><v>${value}</v></c>`;
+    return "xml" in value ? value.xml : `<c r="${at}" s="${value.style}"><v>${value.n}</v></c>`;
+  };
+  const files: Record<string, Uint8Array> = {};
+  const add = (name: string, xml: string) => (files[name] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n${xml}`));
+  const fileNumber = (i: number) => sheets.length - i;
+  sheets.forEach((sheet, i) => {
+    const rows = sheet.rows.map((r, n) => (r ? `<row r="${n + 1}">${r.map((v, c) => cell(v, `${String.fromCharCode(65 + c)}${n + 1}`)).join("")}</row>` : "")).join("");
+    const merges = sheet.merges ? `<mergeCells>${sheet.merges.map((m) => `<mergeCell ref="${m}"/>`).join("")}</mergeCells>` : "";
+    add(`xl/worksheets/sheet${fileNumber(i)}.xml`, `<worksheet><sheetData>${rows}</sheetData>${merges}</worksheet>`);
+  });
+  add("xl/workbook.xml", `<workbook>${workbookPr}<sheets>${sheets.map((s, i) => `<sheet name="${escape(s.name)}" sheetId="${i + 1}"${s.state ? ` state="${s.state}"` : ""} r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`);
+  add("xl/_rels/workbook.xml.rels", `<Relationships>${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="worksheet" Target="worksheets/sheet${fileNumber(i)}.xml"/>`).join("")}</Relationships>`);
+  add("xl/sharedStrings.xml", `<sst>${strings.map((t) => `<si><t xml:space="preserve">${escape(t)}</t></si>`).join("")}</sst>`);
+  const custom = formats.map((f, i) => (typeof f === "string" ? `<numFmt numFmtId="${164 + i}" formatCode="${escape(f).replace(/"/g, "&quot;")}"/>` : "")).join("");
+  add("xl/styles.xml", `<styleSheet><numFmts>${custom}</numFmts><cellStyleXfs><xf numFmtId="9"/></cellStyleXfs><cellXfs>${formats.map((f, i) => `<xf numFmtId="${typeof f === "string" ? 164 + i : f}"/>`).join("")}</cellXfs></styleSheet>`);
+  return Buffer.from(zipSync(files));
+}
+
 // Stands for a scanned page in pdf(): one image covering the whole page, and no text.
 export const SCAN = "\u0000scan";
 

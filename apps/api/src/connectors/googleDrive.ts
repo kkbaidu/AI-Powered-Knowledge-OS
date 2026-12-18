@@ -17,17 +17,19 @@ export const FOLDER_TYPE = "application/vnd.google-apps.folder";
 export const GOOGLE_DOC_TYPE = "application/vnd.google-apps.document";
 export const GOOGLE_SLIDES_TYPE = "application/vnd.google-apps.presentation";
 export const PPTX_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+export const GOOGLE_SHEETS_TYPE = "application/vnd.google-apps.spreadsheet";
+export const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 export const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 // Google's own files have no bytes to download: they're exported as the Office format.
-const EXPORT_AS: Record<string, string> = { [GOOGLE_DOC_TYPE]: DOCX_TYPE, [GOOGLE_SLIDES_TYPE]: PPTX_TYPE };
+const EXPORT_AS: Record<string, string> = { [GOOGLE_DOC_TYPE]: DOCX_TYPE, [GOOGLE_SLIDES_TYPE]: PPTX_TYPE, [GOOGLE_SHEETS_TYPE]: XLSX_TYPE };
 
 export interface DriveFile {
   id: string;
   name: string;
   mimeType: string;
-  size: number | null; // null for Google Docs and Slides, which have no stored size
-  md5: string | null; // null for Google Docs and Slides
+  size: number | null; // null for Google Docs, Sheets and Slides, which have no stored size
+  md5: string | null; // null for Google Docs, Sheets and Slides
   modifiedTime: string;
 }
 
@@ -66,7 +68,7 @@ export async function driveFailure(res: Response, what: string): Promise<DriveEr
     if (reasons.includes("accessNotConfigured") || reasons.includes("SERVICE_DISABLED")) {
       return new DriveError("drive_api_disabled", `The Google Drive API is disabled (${what})`);
     }
-    // Google exports a Doc or Slides only up to 10 MB, which a deck full of pictures passes.
+    // Google exports its own files only up to 10 MB, which a deck full of pictures passes.
     if (reasons.includes("exportSizeLimitExceeded")) return new DriveError("file_too_large", "Too large for Google to export");
   }
   return new DriveError("drive_unavailable", `Drive answered ${res.status} for ${what}`);
@@ -88,7 +90,7 @@ export interface GoogleDrive {
   folder(token: string, folderId: string): Promise<DriveFolder>;
   // Shared drives the account belongs to: tops of the folder picker beside My Drive.
   sharedDrives(token: string): Promise<DriveFolder[]>;
-  // The file's bytes; a Google Doc exported as .docx, Slides as .pptx. Refuses past `maxBytes`.
+  // The file's bytes; a Google Doc exported as .docx, Slides as .pptx, Sheets as .xlsx. Refuses past `maxBytes`.
   download(token: string, file: DriveFile, maxBytes: number): Promise<Buffer>;
 }
 

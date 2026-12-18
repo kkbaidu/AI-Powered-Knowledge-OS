@@ -21,10 +21,12 @@ import {
   DriveError,
   FOLDER_TYPE,
   GOOGLE_DOC_TYPE,
+  GOOGLE_SHEETS_TYPE,
   GOOGLE_SLIDES_TYPE,
   PPTX_TYPE,
   type DriveFile,
   type GoogleDrive,
+  XLSX_TYPE,
 } from "./googleDrive.js";
 import { MAX_IMAGE_BYTES } from "../documents/fileTypes.js";
 
@@ -42,6 +44,9 @@ const IMPORTABLE: Record<string, string> = {
   "text/plain": ".txt",
   "text/markdown": ".md",
   "text/x-markdown": ".md",
+  [XLSX_TYPE]: ".xlsx",
+  [GOOGLE_SHEETS_TYPE]: ".xlsx", // exported as Excel: keeps every sheet, where CSV keeps one
+  "text/csv": ".csv",
   [PPTX_TYPE]: ".pptx",
   [GOOGLE_SLIDES_TYPE]: ".pptx", // exported as PowerPoint: keeps the slides and notes
   [GOOGLE_DOC_TYPE]: ".docx", // exported as Word: keeps the headings
@@ -65,7 +70,7 @@ export function importAs(file: DriveFile): { name: string } | { skip: Skip } {
   return { name: named.length > 255 ? `${named.slice(0, 255 - ext.length)}${ext}` : named };
 }
 
-// What says the content changed. Drive's MD5 for uploaded files; a Google Doc or Slides has none,
+// What says the content changed. Drive's MD5 for uploaded files; a Google Doc, Sheets or Slides has none,
 // so its modified time (which also moves on a rename, costing one extra download).
 export const contentKeyOf = (file: DriveFile) => file.md5 ?? `modified:${file.modifiedTime}`;
 
