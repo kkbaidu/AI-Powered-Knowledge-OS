@@ -82,7 +82,7 @@ export function createFakeDrive() {
     // A plain file (md5 from content) or a Google Doc (no md5; `mimeType` given).
     putFile(id: string, name: string, content: string | Buffer, parent: string, mimeType = "text/plain") {
       const body = typeof content === "string" ? Buffer.from(content) : content;
-      const isDoc = mimeType === "application/vnd.google-apps.document";
+      const isDoc = mimeType.startsWith("application/vnd.google-apps."); // exported, so no size or MD5
       files.set(id, {
         id,
         name,

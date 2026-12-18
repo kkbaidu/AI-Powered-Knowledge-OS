@@ -34,8 +34,11 @@ export function readingBlocks(passages: Passage[], citedId: string): ReadingBloc
     const before = passages[i - 1];
     const repeated = before && before.section === passage.section ? repeatedStart(before.content, passage.content) : 0;
     const heading = passage.section && passage.section !== before?.section ? passage.section : null;
-    const text = withoutHeading(passage.content.slice(repeated), heading);
     const cited = passage.id === citedId;
+    const own = passage.content.slice(repeated);
+    // A passage that is only its heading (a title slide) shows as the heading alone, unless
+    // it's the cited one: then its words stay, so there's something to mark.
+    const text = !cited && heading && own.trim() === heading.split(" > ").at(-1)?.trim() ? "" : withoutHeading(own, heading);
     const previous = blocks.at(-1);
     if (cited && repeated > 0 && previous) {
       // The repeat, minus its separator, is the tail of the block before: mark it there.

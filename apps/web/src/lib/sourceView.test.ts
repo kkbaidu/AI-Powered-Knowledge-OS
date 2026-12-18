@@ -40,6 +40,13 @@ describe("readingBlocks", () => {
     expect(readingBlocks([sentence], "none")[0]!.segments[0]!.text).toBe("Expenses are paid back monthly.");
   });
 
+  it("shows a passage that is only its title once, but keeps its words when it's the cited one", () => {
+    const title = passage("p0", "Slide 1: 2027 plan", "Slide 1: 2027 plan");
+    const segments = (cited: string) => readingBlocks([title], cited)[0]!.segments;
+    expect(segments("none")).toEqual([{ text: "", cited: false }]);
+    expect(segments("p0")).toEqual([{ text: "Slide 1: 2027 plan", cited: true }]);
+  });
+
   it("keeps text that only looks like an overlap, and never strips across sections", () => {
     const other = passage("p1", "Not the end.\n\nMore.");
     expect(readingBlocks([a, other], "none")[1]!.segments[0]!.text).toBe(other.content);

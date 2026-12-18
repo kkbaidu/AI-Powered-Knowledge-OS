@@ -1,21 +1,12 @@
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8 } from "fflate";
 import { PDFDocument } from "pdf-lib";
 import { extractText, getDocumentProxy, inspectPages } from "unpdf";
-import type { documentFailureReason } from "../db/schema/index.js";
+import { MAX_TEXT_LENGTH, UnprocessableFileError } from "./failure.js";
+import { decodeEntities, readParts } from "./ooxml.js";
+import { parsePptx } from "./pptx.js";
 import { cleanText, createOutline, type Block } from "./text.js";
 
-export type FailureReason = (typeof documentFailureReason.enumValues)[number];
-
-// The file itself is the problem, so trying again cannot help.
-export class UnprocessableFileError extends Error {
-  constructor(readonly reason: FailureReason, options?: ErrorOptions) {
-    super(`Cannot process file: ${reason}`, options);
-    this.name = "UnprocessableFileError";
-  }
-}
-
-const MAX_TEXT_LENGTH = 5_000_000; // characters; about 2,500 pages
-const MAX_XML_BYTES = 50 * 1024 * 1024;
+export { UnprocessableFileError, type FailureReason } from "./failure.js";
 
 // PDF pages that hold no text of their own, like a scan: the worker has them read from the
 // page image (readScans.ts). `pdf` holds exactly those pages, in the order of `pages`.
@@ -65,6 +56,8 @@ async function parse(mimeType: string, content: Uint8Array): Promise<Block[]> {
   switch (mimeType) {
     case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
       return parseDocx(content);
+    case "application/vnd.openxmlformats-officedocument.presentationml.presentation":
+      return parsePptx(content);
     case "text/markdown":
       return parseMarkdown(strFromU8(content));
     case "text/plain":
@@ -151,36 +144,13 @@ export function parseMarkdown(text: string): Block[] {
   return outline.finish();
 }
 
-// A .docx is a zip, and the text is in one XML file inside it.
 function parseDocx(content: Uint8Array): Block[] {
-  let tooBig = false;
-  // fflate writes into a buffer of the size the zip declares, so checking that size really
-  // does limit memory: a zip bomb that lies about it is cut off, not expanded.
-  const files = unzipSync(content, {
-    filter: (file) => {
-      if (file.name !== "word/document.xml") return false;
-      tooBig = file.originalSize > MAX_XML_BYTES;
-      return !tooBig;
-    },
-  });
-  if (tooBig) throw new UnprocessableFileError("too_much_text");
-  const xml = files["word/document.xml"];
+  const xml = readParts(content, (name) => name === "word/document.xml").get("word/document.xml");
   if (!xml) throw new UnprocessableFileError("unreadable_file"); // some other kind of zip
-  return parseWordXml(strFromU8(xml));
+  return parseWordXml(xml);
 }
 
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
-
-function decodeEntities(text: string): string {
-  return text.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|(\w{2,4}));/gi, (match, hex, dec, name) => {
-    if (name) return ENTITIES[name as string] ?? match;
-    const code = hex ? parseInt(hex as string, 16) : Number(dec);
-    return code <= 0x10ffff ? String.fromCodePoint(code) : "";
-  });
-}
-
-// Reads only the tags that matter: paragraphs, their heading style, and text. There is no
-// general XML parser, so there are no external entities to attack.
+// Reads only the tags that matter: paragraphs, their heading style, and text.
 export function parseWordXml(xml: string): Block[] {
   const outline = createOutline();
   const tags = /<w:pStyle w:val="([^"<]*)"|<w:t(?: [^<>]*)?>([^<]*)<|<w:(tab|br|cr)(?: [^<>]*)?\/>|<\/w:(p|tabs)>/g;

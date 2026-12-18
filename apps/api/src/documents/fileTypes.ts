@@ -19,6 +19,10 @@ const FILE_TYPES: Record<string, { mimeType: string; matches: (content: Buffer) 
     mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     matches: startsWith("PK\x03\x04"), // a .docx is a zip archive
   },
+  ".pptx": {
+    mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    matches: startsWith("PK\x03\x04"), // a zip too
+  },
   ".txt": { mimeType: "text/plain", matches: isText },
   ".md": { mimeType: "text/markdown", matches: isText },
   // Images (ADR-055): read by Gemini, so only types it takes and browsers can show.

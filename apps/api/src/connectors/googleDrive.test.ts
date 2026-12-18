@@ -38,3 +38,27 @@ describe("Drive errors", () => {
     expect(await codeOf(folderWith(answer(500, {})))).toBe("drive_unavailable");
   });
 });
+
+describe("downloading", () => {
+  const file = (mimeType: string) => ({ id: "f1", name: "Deck", mimeType, size: null, md5: null, modifiedTime: "2026-12-18T10:00:00Z" });
+  const download = (fetch: typeof globalThis.fetch, mimeType: string) =>
+    createGoogleDrive({ clientId: "id", clientSecret: "secret", fetch }).download("token", file(mimeType), 100);
+
+  it("exports Google Slides as PowerPoint, and downloads other files as they are", async () => {
+    const urls: URL[] = [];
+    const fetch: typeof globalThis.fetch = async (url) => {
+      urls.push(new URL(url as string));
+      return new Response("bytes");
+    };
+    expect((await download(fetch, "application/vnd.google-apps.presentation")).toString()).toBe("bytes");
+    await download(fetch, "application/pdf");
+    expect(urls[0]!.pathname).toMatch(/\/f1\/export$/);
+    expect(urls[0]!.searchParams.get("mimeType")).toBe("application/vnd.openxmlformats-officedocument.presentationml.presentation");
+    expect(urls[1]!.pathname).toMatch(/\/f1$/);
+  });
+
+  it("says a deck too large for Google to export is too large, not broken", async () => {
+    const tooLarge = { error: { code: 403, errors: [{ reason: "exportSizeLimitExceeded" }] } };
+    expect(await codeOf(download(answer(403, tooLarge), "application/vnd.google-apps.presentation"))).toBe("file_too_large");
+  });
+});

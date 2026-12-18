@@ -95,7 +95,7 @@ export const documentChunks = pgTable(
     position: integer("position").notNull(), // 0, 1, 2... within the document
     content: text("content").notNull(),
     section: text("section"), // "Authentication > OAuth"; null when there are no headings
-    page: integer("page"), // where the chunk starts; only PDFs have pages
+    page: integer("page"), // where the chunk starts; only PDFs have pages (a slide is a section)
     // The chunk's meaning as a point in space: similar text, nearby points.
     embedding: vector("embedding", { dimensions: EMBEDDING_DIMENSIONS }).notNull(),
     // The words of the heading path and the text, kept up to date by Postgres itself.
