@@ -176,3 +176,31 @@ export interface AuditEvent {
 export type ChainCheck =
   | { valid: true; events: number }
   | { valid: false; events: number; brokenAt: number; reason: "edited" | "missing" | "relinked" };
+
+// Dates read from a document (see apps/api/src/http/routes/dates.ts, ADR-057).
+export interface DateExtraction {
+  id: string;
+  status: "queued" | "reading" | "ready" | "failed";
+  failureReason: "too_long" | "processing_error" | null;
+  timeZone: string;
+  termStart: string | null;
+  termEnd: string | null;
+  dropped: number;
+  updatedAt: string;
+}
+
+export interface ProposedEvent {
+  id: string;
+  title: string;
+  date: string | null;
+  weekday: number | null; // 1 Monday … 7 Sunday
+  repeatsWeekly: boolean;
+  endDate: string | null;
+  startTime: string | null; // HH:MM
+  endTime: string | null;
+  location: string | null;
+  chunkId: string | null;
+  quote: string;
+  confidence: "high" | "medium" | "low";
+  status: "proposed" | "approved" | "dismissed";
+}

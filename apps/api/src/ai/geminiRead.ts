@@ -2,8 +2,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import { API_URL, GEMINI_CHAT_MODEL } from "./geminiChat.js";
 
-// One request to Gemini that reads a file and answers in JSON of a given shape: shared by the
-// scanned-page reader (ADR-048) and the image reader (ADR-055). Retries rate limits and
+// One request to Gemini that reads a file or text and answers in JSON of a given shape: shared
+// by the scanned-page reader (ADR-048), the image reader (ADR-055) and the date reader (ADR-057). Retries rate limits and
 // server errors twice, refuses anything cut short, blocked or not JSON.
 
 // Not shown to users, and it contains none of their text.
@@ -22,7 +22,7 @@ export interface ReadOptions {
 }
 
 export interface ReadRequest {
-  file: { mimeType: string; data: Uint8Array };
+  file?: { mimeType: string; data: Uint8Array }; // none: the prompt carries the text
   prompt: string;
   responseSchema: object;
   maxOutputTokens: number;
@@ -50,7 +50,9 @@ export function createGeminiRead({ apiKey, baseUrl = API_URL, timeoutMs = 120_00
         {
           role: "user",
           parts: [
-            { inlineData: { mimeType: request.file.mimeType, data: Buffer.from(request.file.data).toString("base64") } },
+            ...(request.file
+              ? [{ inlineData: { mimeType: request.file.mimeType, data: Buffer.from(request.file.data).toString("base64") } }]
+              : []),
             { text: request.prompt },
           ],
         },

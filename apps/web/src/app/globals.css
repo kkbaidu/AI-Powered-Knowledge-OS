@@ -672,6 +672,57 @@ select.field { appearance: none; padding-right: 2.2rem; cursor: pointer;
   .doc-actions .danger:not(:disabled):hover { color: var(--danger); background: var(--danger-bg); }
 }
 
+/* ---------- Dates from a document (ADR-057) ---------- */
+.dates-page .fine { margin: 0; font-size: 0.82rem; color: var(--muted); text-wrap: pretty; }
+.dates-intro { display: grid; justify-items: start; gap: 0.75rem; padding-top: 0.5rem; }
+.dates-intro > svg { color: var(--muted); }
+.dates-intro h2 { margin: 0; font-size: 1.15rem; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
+.dates-intro p { margin: 0; color: var(--ink-2); max-width: 62ch; text-wrap: pretty; }
+.dates-intro .btn { margin-top: 0.4rem; }
+.dates-failed { display: grid; justify-items: start; gap: 0.75rem; }
+.dates-summary { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.dates-summary p { margin: 0; color: var(--ink-2); font-size: 0.92rem; text-wrap: pretty; }
+.dates-summary .text-link { flex-shrink: 0; font-size: 0.87rem; }
+
+.dates-term {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 12rem)); gap: 0.6rem 1rem;
+  margin: 0; padding: 0.9rem 1rem 1rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--rail);
+}
+.dates-term legend { padding: 0 0.35rem; margin-left: -0.35rem; font-size: 0.85rem; font-weight: 600; color: var(--ink); }
+.dates-term label, .date-form label { display: grid; gap: 0.35rem; font-size: 0.8rem; font-weight: 500; color: var(--ink-2); }
+.dates-term .field, .date-form .field { height: 2.3rem; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.dates-term .fine { grid-column: 1 / -1; }
+
+.dates-all { display: inline-flex; align-items: center; gap: 0.6rem; font-size: 0.85rem; color: var(--ink-2); margin-bottom: -0.6rem; }
+.dates-page input[type="checkbox"] { width: 1rem; height: 1rem; margin: 0; accent-color: var(--primary); }
+.dates-heading { margin: 0 0 0.25rem; font-size: 0.8rem; font-weight: 600; color: var(--muted); }
+.dates-list { list-style: none; margin: 0; padding: 0; }
+.dates-list li + li { border-top: 1px solid var(--line); }
+.date-row { display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; gap: 0.85rem; align-items: start; padding: 0.8rem 0; }
+.date-row > input { margin-top: 0.2rem; }
+.date-row > .icon-btn { margin-top: -0.3rem; }
+.date-main { display: grid; gap: 0.2rem; min-width: 0; }
+.date-main b { font-weight: 500; font-size: 0.93rem; color: var(--ink); }
+.date-when { font-size: 0.85rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.date-row:not(.is-ticked) .date-main b { color: var(--ink-2); }
+.date-flag { justify-self: start; margin-top: 0.15rem; padding: 0.05rem 0.45rem; border-radius: 999px; font-size: 0.75rem; font-weight: 500; background: var(--mark); color: var(--ink); }
+.date-flag.is-low { background: var(--danger-bg); color: var(--danger); }
+.date-quote {
+  margin-top: 0.2rem; font-size: 0.8rem; line-height: 1.45; color: var(--muted);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.date-row.is-editing { display: block; }
+.date-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; padding: 0.35rem 0 0.2rem; }
+.date-form .wide { grid-column: 1 / -1; }
+.date-form-actions { display: flex; gap: 0.4rem; }
+.dates-export { display: grid; justify-items: start; gap: 0.5rem; padding-top: 0.25rem; }
+.dates-reading { margin: 0; }
+
+@media (max-width: 560px) {
+  .dates-term, .date-form { grid-template-columns: minmax(0, 1fr); }
+  .dates-summary { flex-direction: column; gap: 0.4rem; }
+}
+
 /* ---------- Narrow screens ---------- */
 .scrim { display: none; }
 
@@ -759,6 +810,8 @@ select.field { appearance: none; padding-right: 2.2rem; cursor: pointer;
 /* minmax(0, 1fr): a long name in the people list must not widen the page. */
 .ws-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; padding-top: 1.4rem; border-top: 1px solid var(--line); }
 .docs-page > .ws-section:first-of-type, .docs-page > .notice + .ws-section { border-top: none; padding-top: 0; }
+/* A page's notice lines up with the page, not with a chat answer's indent (.thread .notice). */
+.docs-page > .notice { margin: 0 auto; }
 .ws-section h2 { margin: 0; font-size: 0.93rem; font-weight: 500; color: var(--ink); }
 .ws-section > p { margin: -0.4rem 0 0; font-size: 0.87rem; line-height: 1.5; color: var(--muted); text-wrap: pretty; }
 .ws-section > p.ws-none { margin: 0; }

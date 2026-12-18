@@ -290,3 +290,11 @@ export const FlagIcon = ({ size = 15 }: { size?: number }) => (
     <path d="M5 4h12l-2.5 4.5L17 13H5" />
   </Icon>
 );
+
+// A calendar page: dates read from a document (ADR-057).
+export const CalendarIcon = (p: { size?: number }) => (
+  <Icon {...p}>
+    <rect x="4" y="5.5" width="16" height="14.5" rx="2" />
+    <path d="M8 3.5v4M16 3.5v4M4 10h16M8.5 14h2M13.5 14h2M8.5 17h2" />
+  </Icon>
+);

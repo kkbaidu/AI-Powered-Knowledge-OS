@@ -5,6 +5,8 @@ import { createGeminiEmbeddings } from "./ai/gemini.js";
 import { createGeminiAgent } from "./ai/geminiAgent.js";
 import { createGeminiPageReader } from "./ai/geminiPages.js";
 import { createGeminiImageReader } from "./ai/geminiImages.js";
+import { createGeminiDateReader } from "./ai/geminiDates.js";
+import { runDueExtraction } from "./dates/runDateExtraction.js";
 import { createDb } from "./db/client.js";
 import { claimDueConnection } from "./connectors/driveConnections.js";
 import { syncConnection } from "./connectors/driveSync.js";
@@ -36,6 +38,8 @@ const EMAIL_EVERY_MS = 5_000;
 const EMAIL_EVENTS_EVERY_MS = 15_000;
 // How soon Sync now starts, at most. Each tick asks for one due folder by an index.
 const DRIVE_EVERY_MS = 10_000;
+// How often to look for dates to read (ADR-057): a person is waiting on the page.
+const DATES_EVERY_MS = 3_000;
 
 // The second process, next to the API (server.ts). Same code base, scaled on its own.
 if (!config.gemini.apiKey) {
@@ -155,17 +159,38 @@ const syncDrive = () => {
   });
 };
 const driveTimer = setInterval(syncDrive, DRIVE_EVERY_MS);
+
+// Dates read from documents (ADR-057): one reading at a time per worker, back to back while
+// there are more; other workers take other readings.
+const dateReader = createGeminiDateReader({ apiKey: config.gemini.apiKey });
+let readingDates: Promise<void> | null = null;
+const readDates = () => {
+  readingDates ??= withSpan("dates.read", {}, async () => {
+    try {
+      while (!stopping && (await runDueExtraction({ db, reader: dateReader })));
+    } catch (err) {
+      logger.error({ err }, "Reading dates failed; will try again");
+    }
+  }).finally(() => {
+    readingDates = null;
+  });
+};
+const datesTimer = setInterval(readDates, DATES_EVERY_MS);
 void sweep();
 logger.info("Atlas worker started");
 
+let stopping = false;
 async function shutdown(signal: string): Promise<void> {
   logger.info(`Received ${signal}, finishing current documents...`);
   clearInterval(sweepTimer);
   clearInterval(emailTimer);
   clearInterval(eventsTimer);
   clearInterval(driveTimer);
+  clearInterval(datesTimer);
+  stopping = true;
   await delivering;
   await receiving;
+  await readingDates; // a reading cut off here is taken up again after its lease
   await syncing; // a sync stops between files at worst; the next one carries on // an email being handed to the mail server is finished, not cut off
   stopQueueMetrics();
   // Anything cut off here is picked up again by another worker.
