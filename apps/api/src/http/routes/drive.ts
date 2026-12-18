@@ -6,7 +6,6 @@ import { recordAudit } from "../../audit/audit.js";
 import { newAuthorizationRequest, type AuthorizationRequest } from "../../auth/google.js";
 import { readCookie } from "../../auth/cookies.js";
 import {
-  accountInUse,
   chooseFolder,
   connectionDocumentIds,
   connectorStillAllowed,
@@ -17,12 +16,12 @@ import {
   type DriveConnection,
 } from "../../connectors/driveConnections.js";
 import { REFRESH_TOKEN_CONTEXT } from "../../connectors/driveSync.js";
+import { revokeIfUnused } from "../../connectors/googleGrants.js";
 import { DRIVE_SCOPE, DriveAccessRevoked, DriveError, type GoogleDrive } from "../../connectors/googleDrive.js";
 import type { Database } from "../../db/client.js";
 import { driveConnections } from "../../db/schema/index.js";
 import { deleteDocument, type DocumentDeps } from "../../documents/documents.service.js";
 import type { SecretBox } from "../../infra/secretBox.js";
-import { logger } from "../../logger.js";
 import { AppError, BusinessRuleError, NotFoundError } from "../../types/errors.js";
 import { eq } from "drizzle-orm";
 import { getAuth } from "../middleware/requireAuth.js";
@@ -224,10 +223,10 @@ export function driveRouter(deps: DriveDeps): Router {
       });
     });
     // Tell Google too, so the token is dead and not only forgotten, unless the account
-    // still serves another workspace. Best effort: the connection is gone either way.
-    const refresh = deps.drive?.secrets.open(connection.refreshToken, REFRESH_TOKEN_CONTEXT);
-    if (refresh && !(await accountInUse(db, connection.googleEmail, null))) {
-      deps.drive!.google.revoke(refresh).catch((err: unknown) => logger.warn({ err }, "Could not revoke a Drive token"));
+    // still serves another connection. Best effort: the connection is gone either way.
+    if (deps.drive) {
+      const { google: drive, secrets } = deps.drive;
+      await revokeIfUnused(db, drive, connection.googleEmail, secrets.open(connection.refreshToken, REFRESH_TOKEN_CONTEXT));
     }
     res.status(204).end();
   });
@@ -270,10 +269,7 @@ export function driveCallbackRouter(deps: DriveDeps): Router {
       req.log.error({ err }, "Drive connect: code exchange failed");
       return back(res, workspaceId, "failed");
     }
-    // Revoked only if no connection uses the account: see accountInUse.
-    const discard = async () => {
-      if (!(await accountInUse(db, granted.email, null))) void drive.revoke(granted.refreshToken).catch(() => undefined);
-    };
+    const discard = () => revokeIfUnused(db, drive, granted.email, granted.refreshToken);
     if (!granted.scopes.includes(DRIVE_SCOPE)) {
       await discard();
       return back(res, workspaceId, "drive_not_granted");
@@ -310,9 +306,8 @@ export function driveCallbackRouter(deps: DriveDeps): Router {
     });
     // A token from another account that nothing else uses is no longer needed. The same
     // account's old token needs nothing: revoking it would end the new one too.
-    const old = previous ? secrets.open(previous.refreshToken, REFRESH_TOKEN_CONTEXT) : null;
-    if (old && previous!.googleEmail !== granted.email && !(await accountInUse(db, previous!.googleEmail, null))) {
-      void drive.revoke(old).catch(() => undefined);
+    if (previous && previous.googleEmail !== granted.email) {
+      await revokeIfUnused(db, drive, previous.googleEmail, secrets.open(previous.refreshToken, REFRESH_TOKEN_CONTEXT));
     }
     back(res, workspace.id);
   });

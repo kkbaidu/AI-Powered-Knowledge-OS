@@ -239,6 +239,7 @@ Decisions and the reasoning behind them:
 - [ADR-056 Search when Gemini is slow](docs/adr/056-search-when-gemini-is-slow.md)
 - [ADR-057 Dates from documents](docs/adr/057-dates-from-documents.md)
 - [ADR-058 Dates into Google Calendar](docs/adr/058-dates-into-google-calendar.md)
+- [ADR-059 Ending Google access](docs/adr/059-ending-google-access.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

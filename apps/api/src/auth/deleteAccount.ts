@@ -1,9 +1,18 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { recordAudit } from "../audit/audit.js";
 import type { Database } from "../db/client.js";
-import { emailOutbox, organizationMembers, organizations, roles, users } from "../db/schema/index.js";
+import { calendarConnections, driveConnections, emailOutbox, organizationMembers, organizations, roles, users } from "../db/schema/index.js";
 import { BusinessRuleError, NotFoundError } from "../types/errors.js";
 import { verifyPassword } from "./passwords.js";
+
+interface SealedGrant {
+  googleEmail: string;
+  refreshToken: string;
+}
+export interface RemovedGrants {
+  drive: SealedGrant[];
+  calendar: SealedGrant[];
+}
 
 export interface AccountProof {
   password?: string | undefined;
@@ -17,8 +26,12 @@ export interface AccountProof {
 // - their own account emails (password resets, confirmations) leave the outbox;
 // - the user row goes, and with it sessions, sign-in links, Google sign-in links,
 //   memberships, and through those their conversations and agent runs. Documents and agents
-//   they made stay with the organization, no longer naming them.
-export async function deleteAccount(db: Database, userId: string, proof: AccountProof): Promise<void> {
+//   they made stay with the organization, no longer naming them;
+// - their Google tokens leave the database (ADR-059). A Drive folder they connected keeps
+//   its documents and stops syncing until someone else connects it, as it already would:
+//   a sync runs only as a person who may still do it.
+// Returns the sealed tokens it removed, for the caller to revoke at Google.
+export async function deleteAccount(db: Database, userId: string, proof: AccountProof): Promise<RemovedGrants> {
   const [user] = await db.select().from(users).where(eq(users.id, userId));
   if (!user) throw new NotFoundError("Account not found", "USER_NOT_FOUND");
 
@@ -31,7 +44,7 @@ export async function deleteAccount(db: Database, userId: string, proof: Account
     throw new BusinessRuleError("Type your email address exactly as shown to delete your account.", "CONFIRMATION_MISMATCH");
   }
 
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     // Locked first: creating an organization needs a key-share lock on its owner's row, so
     // one created meanwhile either committed before this (and is found below) or waits and
     // then fails on the missing owner. No organization is ever left without one.
@@ -66,6 +79,20 @@ export async function deleteAccount(db: Database, userId: string, proof: Account
       metadata: { organizationsLeft: memberships.length },
     });
     await tx.delete(emailOutbox).where(and(isNull(emailOutbox.organizationId), eq(emailOutbox.toAddress, user.email)));
+
+    const calendar = await tx
+      .delete(calendarConnections)
+      .where(eq(calendarConnections.userId, userId))
+      .returning({ googleEmail: calendarConnections.googleEmail, refreshToken: calendarConnections.refreshToken });
+    const ofTheirs = eq(driveConnections.connectedBy, userId);
+    const drive = await tx
+      .select({ googleEmail: driveConnections.googleEmail, refreshToken: driveConnections.refreshToken })
+      .from(driveConnections)
+      .where(ofTheirs)
+      .for("update");
+    await tx.update(driveConnections).set({ refreshToken: "", status: "needs_reconnect", lastError: "connector_not_allowed" }).where(ofTheirs);
+
     await tx.delete(users).where(eq(users.id, userId));
+    return { drive, calendar };
   });
 }

@@ -5,10 +5,10 @@ import { newAuthorizationRequest, type AuthorizationRequest } from "../../auth/g
 import { readCookie } from "../../auth/cookies.js";
 import type { Config } from "../../config.js";
 import { CALENDAR_SCOPE, type GoogleCalendar } from "../../connectors/googleCalendar.js";
+import { revokeIfUnused } from "../../connectors/googleGrants.js";
 import { REFRESH_TOKEN_CONTEXT, type CalendarDeps } from "../../dates/googleSync.js";
 import type { Database } from "../../db/client.js";
 import { calendarConnections } from "../../db/schema/index.js";
-import { logger } from "../../logger.js";
 import { AppError } from "../../types/errors.js";
 import { getAuth, requireAuth } from "../middleware/requireAuth.js";
 import { validate, type Validated } from "../middleware/validate.js";
@@ -48,9 +48,6 @@ export function calendarRouter(deps: CalendarRouterDeps): Router {
     if (!deps.calendar) throw unavailable();
     return deps.calendar;
   };
-  const revokeQuietly = (refresh: string | null) => {
-    if (refresh && deps.calendar) deps.calendar.google.revoke(refresh).catch((err: unknown) => logger.warn({ err }, "Could not revoke a Calendar token"));
-  };
 
   router.get("/google-calendar", signedIn, async (_req, res) => {
     const [connection] = await db.select().from(calendarConnections).where(eq(calendarConnections.userId, getAuth(res).userId));
@@ -76,7 +73,10 @@ export function calendarRouter(deps: CalendarRouterDeps): Router {
   // The calendars Atlas made stay in Google: they're the person's now, to keep or delete.
   router.delete("/google-calendar", signedIn, async (_req, res) => {
     const [removed] = await db.delete(calendarConnections).where(eq(calendarConnections.userId, getAuth(res).userId)).returning();
-    if (removed) revokeQuietly(deps.calendar?.secrets.open(removed.refreshToken, REFRESH_TOKEN_CONTEXT) ?? null);
+    if (removed && deps.calendar) {
+      const { google: calendar, secrets } = deps.calendar;
+      await revokeIfUnused(db, calendar, removed.googleEmail, secrets.open(removed.refreshToken, REFRESH_TOKEN_CONTEXT));
+    }
     res.status(204).end();
   });
 
@@ -111,8 +111,9 @@ export function calendarRouter(deps: CalendarRouterDeps): Router {
       req.log.error({ err }, "Calendar connect: code exchange failed");
       return back("failed");
     }
+    const discard = () => revokeIfUnused(db, calendar, granted.email, granted.refreshToken);
     if (!granted.scopes.includes(CALENDAR_SCOPE)) {
-      revokeQuietly(granted.refreshToken);
+      await discard();
       return back("calendar_not_granted");
     }
 
@@ -126,12 +127,14 @@ export function calendarRouter(deps: CalendarRouterDeps): Router {
     } catch (err) {
       // The account was deleted in the ten minutes since: nothing to connect it to.
       req.log.warn({ err }, "Calendar connect: could not save the connection");
-      revokeQuietly(granted.refreshToken);
+      await discard();
       return back("failed");
     }
     // Another account's token is no longer needed. The same account's old token needs
     // nothing: revoking it would end the new grant too.
-    if (previous && previous.googleEmail !== granted.email) revokeQuietly(secrets.open(previous.refreshToken, REFRESH_TOKEN_CONTEXT));
+    if (previous && previous.googleEmail !== granted.email) {
+      await revokeIfUnused(db, calendar, previous.googleEmail, secrets.open(previous.refreshToken, REFRESH_TOKEN_CONTEXT));
+    }
     req.log.info({ userId: attempt.userId }, "Google Calendar connected");
     back();
   });
