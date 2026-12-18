@@ -15,6 +15,14 @@ export interface TextTable {
   rows: string[];
 }
 
+// One row of a table. An empty cell keeps its place: without it, the next value would read as
+// the answer to the wrong heading. A row with only its first cell keeps a separator, so the
+// table can still be shown as one.
+export function tableLine(cells: string[]): string {
+  const line = cells.join(" | ").replace(/[ |]+$/, "");
+  return line.includes(" | ") ? line : `${line} | `;
+}
+
 // Postgres text cannot hold NUL, and PDFs do produce it. Tabs and newlines are kept.
 export function cleanText(text: string): string {
   return text

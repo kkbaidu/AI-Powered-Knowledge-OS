@@ -1,12 +1,13 @@
 import { strFromU8 } from "fflate";
 import { PDFDocument } from "pdf-lib";
-import { extractText, getDocumentProxy, inspectPages } from "unpdf";
+import { getDocumentProxy, inspectPages } from "unpdf";
 import { MAX_TEXT_LENGTH, UnprocessableFileError } from "./failure.js";
 import { decodeEntities, readParts } from "./ooxml.js";
 import { parseCsv } from "./csv.js";
+import { readPage, type Carried } from "./pdfTables.js";
 import { parsePptx } from "./pptx.js";
 import { parseXlsx } from "./xlsx.js";
-import { cleanText, createOutline, type Block, type TextTable } from "./text.js";
+import { cleanText, createOutline, tableLine, type Block, type TextTable } from "./text.js";
 
 export { UnprocessableFileError, type FailureReason } from "./failure.js";
 
@@ -75,17 +76,21 @@ async function parse(mimeType: string, content: Uint8Array): Promise<Block[]> {
 
 async function parsePdf(content: Uint8Array): Promise<Extraction> {
   const doc = await getDocumentProxy(new Uint8Array(content));
-  const { text: pages } = await extractText(doc, { mergePages: false });
   const { pages: inspected } = await inspectPages(doc);
   const scans = inspected
     .map((p, i) => ({ ...p, page: i + 1 }))
     .filter((p) => p.textLength < MIN_PAGE_TEXT && p.imageCoverage >= MIN_IMAGE_COVERAGE)
     .map((p) => p.page);
   if (scans.length > MAX_SCANNED_PAGES) throw new UnprocessableFileError("too_many_scanned_pages");
+  const blocks: Block[] = [];
+  let before: Carried | null = null;
+  for (let page = 1; page <= doc.numPages; page++) {
+    const read: { blocks: Block[]; carried: Carried | null } = scans.includes(page) ? { blocks: [], carried: null } : await readPage(await doc.getPage(page), page, before);
+    blocks.push(...read.blocks);
+    before = read.carried;
+  }
   return {
-    blocks: pages
-      .map((text, i) => ({ text: cleanText(text).trim(), page: i + 1 }))
-      .filter((p) => p.text.length > 0 && !scans.includes(p.page)),
+    blocks,
     scanned: scans.length > 0 ? await splitPages(content, scans) : [],
   };
 }
@@ -241,9 +246,7 @@ export function parseWordXml(xml: string): Block[] {
 const isDataTable = ({ rows, paragraphs }: WordTable) =>
   rows.length > 1 && rows.some((r) => r.filter(Boolean).length > 1) && !paragraphs.some((p) => p.level > 0 && p.text);
 
-// A line for each row. An empty cell keeps its place: without it, the next value would read
-// as the answer to the wrong heading.
 const wordTable = (rows: string[][]): TextTable => {
-  const [head, ...rest] = rows.map((r) => r.join(" | ").replace(/[ |]+$/, ""));
+  const [head, ...rest] = rows.map(tableLine);
   return { head: head!, rows: rest };
 };
