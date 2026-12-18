@@ -38,6 +38,13 @@ describe("describing a run's steps", () => {
     ]);
   });
 
+  it("says what was worked out from a spreadsheet", () => {
+    const line = (over: Partial<AgentStep>) => describeStep(step({ tool: "calculate_table", result: { document: { name: "rents.csv" } }, ...over }));
+    expect(line({ args: { operation: "sum", column: "Rent" } })).toMatchObject({ icon: "calculate", text: "Added up “Rent” in rents.csv" });
+    expect(line({ args: { operation: "count" } }).text).toBe("Counted rows in rents.csv");
+    expect(line({ args: { operation: "sum", column: "Cost" }, error: "Can't work that out: no column Cost." })).toMatchObject({ icon: "error", text: "Tried to work something out" });
+  });
+
   it("says when nothing matched, and shows a tool's error as written", () => {
     expect(describeStep(step({ args: { query: "x" }, result: { results: [] } })).detail).toBe("Nothing matched");
     const failed = describeStep(step({ tool: "read_document", error: "Document not found." }));

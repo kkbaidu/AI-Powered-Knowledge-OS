@@ -1,12 +1,12 @@
 import { MAX_TEXT_LENGTH, UnprocessableFileError } from "./failure.js";
+import { typedColumns, type PassageRows, type RawCell } from "../tables/rows.js";
 import { cleanText, type Block } from "./text.js";
 
 // Turns the rows of a sheet into passages that make sense alone (ADR-061). A row means
 // nothing without its column headings, and search finds only some of a long table, so each
 // passage repeats the headings, numbers its rows, and says which rows it holds out of how
 // many: "Prices, rows 31–60 of 412".
-export interface Cell {
-  text: string;
+export interface Cell extends RawCell {
   typed: boolean; // a number, a date or a yes/no: a value, so not a heading
 }
 export interface Row {
@@ -30,8 +30,21 @@ export function tableBlocks(name: string | null, rows: Row[]): Block[] {
   // What stands above the table ("Price list 2027, in cedis") goes with every part of it.
   const intro = rows.slice(0, Math.max(first, 0)).map((r) => [...r.cells.values()].map((c) => tidy(c.text)).join(" ")).join("\n");
 
+  // A second table lower on the sheet: a gap, then headings, then values.
+  const startsTable = (i: number) => {
+    const [above, row, next] = [rows[i - 1], rows[i]!, rows[i + 1]];
+    return i > first + 1 && row.number > above!.number + 1 && row.cells.size >= 2 && looksLikeHeadings(row) && !!next && [...next.cells.values()].some((c) => c.typed);
+  };
+  const tableFrom = (start: number) => {
+    let end = start;
+    while (end < rows.length && !startsTable(end)) end++;
+    return rows.slice(start, end);
+  };
+
   const blocks: Block[] = [];
   let lines: string[] = [];
+  let held: Row[] = []; // the rows in `lines`
+  let exact = exactRows(name, headings, tableFrom(first + 1), columns);
   let size = 0;
   let total = 0;
   let from = rows[0]!.number; // the first passage covers the title and headings too
@@ -42,8 +55,9 @@ export function tableBlocks(name: string | null, rows: Row[]): Block[] {
     const text = [intro.slice(0, MAX_INTRO), top, ...lines].filter(Boolean).join("\n");
     total += text.length;
     if (total > MAX_TEXT_LENGTH) throw new UnprocessableFileError("too_much_text");
-    blocks.push({ text, section: `${name ? `${name}, rows` : "Rows"} ${from}–${to} of ${last}` });
+    blocks.push({ text, section: `${name ? `${name}, rows` : "Rows"} ${from}–${to} of ${last}`, rows: exact(held) });
     lines = [];
+    held = [];
     size = 0;
   };
 
@@ -51,12 +65,10 @@ export function tableBlocks(name: string | null, rows: Row[]): Block[] {
   let room = budget();
   for (let i = first + 1; i < rows.length; i++) {
     const row = rows[i]!;
-    // A second table lower on the sheet: a gap, then headings, then values.
-    const gap = i > first + 1 && row.number > rows[i - 1]!.number + 1;
-    const next = rows[i + 1];
-    if (gap && row.cells.size >= 2 && looksLikeHeadings(row) && next && [...next.cells.values()].some((c) => c.typed)) {
+    if (startsTable(i)) {
       flush();
       headings = row;
+      exact = exactRows(name, headings, tableFrom(i + 1), columns);
       from = row.number;
       room = budget();
       continue;
@@ -67,6 +79,7 @@ export function tableBlocks(name: string | null, rows: Row[]): Block[] {
       from = row.number;
     }
     lines.push(written);
+    held.push(row);
     size += written.length + 1;
     to = row.number;
     // Checked here too: one row of a very wide sheet can be long by itself.
@@ -80,6 +93,31 @@ export function tableBlocks(name: string | null, rows: Row[]): Block[] {
   flush();
   return blocks;
 }
+
+// The table's exact values, read a whole column at a time, then handed out by passage.
+function exactRows(name: string | null, headings: Row | null, below: Row[], columns: number[]): (held: Row[]) => PassageRows {
+  // Two columns with the same heading could not be told apart, so the second gets its letter.
+  const names: string[] = [];
+  for (const c of columns) {
+    const heading = tidy(headings?.cells.get(c)?.text ?? "") || columnLetters(c);
+    names.push(names.includes(heading) ? `${heading} (${columnLetters(c)})` : heading);
+  }
+  const typed = typedColumns(names, below.map((r) => columns.map((c) => cellOf(r, c))));
+  const values = new Map(below.map((r, i) => [r, typed.values[i]!]));
+  return (held) => ({
+    table: `${name ?? ""}!${headings?.number ?? below[0]?.number ?? 0}`,
+    sheet: name,
+    columns: typed.columns,
+    rows: held.map((r) => {
+      const again = columns.flatMap((c, i) => (r.cells.get(c)?.repeated ? [i] : []));
+      return { n: r.number, v: values.get(r)!, ...(again.length > 0 ? { again } : {}) };
+    }),
+  });
+}
+const cellOf = (row: Row, column: number): RawCell | undefined => {
+  const cell = row.cells.get(column);
+  return cell && { ...cell, text: tidy(cell.text) };
+};
 
 // Words, or the years and months that head a column of figures.
 const looksLikeHeadings = (row: Row) =>

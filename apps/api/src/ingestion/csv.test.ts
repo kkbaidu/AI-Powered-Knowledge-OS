@@ -5,7 +5,7 @@ const read = async (content: string | Buffer) => (await extractBlocks("text/csv"
 
 describe("csv", () => {
   it("reads quoted cells, with commas, quotes and line breaks in them", async () => {
-    expect(await read('\ufeffItem,Note,Cost\r\n"Beans, dark","Says ""fresh""\nand is",12.50\r\n')).toEqual({
+    expect(await read('\ufeffItem,Note,Cost\r\n"Beans, dark","Says ""fresh""\nand is",12.50\r\n')).toMatchObject({
       section: "Rows 1–2 of 2",
       text: 'Row | Item | Note | Cost\n2 | Beans, dark | Says "fresh" and is | 12.50',
     });

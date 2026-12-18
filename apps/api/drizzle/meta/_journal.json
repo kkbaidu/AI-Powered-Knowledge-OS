@@ -183,6 +183,13 @@
       "when": 1797554289467,
       "tag": "0025_google_calendar",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797603176696,
+      "tag": "0026_spreadsheet_rows",
+      "breakpoints": true
     }
   ]
 }

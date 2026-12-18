@@ -105,7 +105,12 @@ function readRows(xml: string, strings: string[], formats: NumberFormat[], budge
 function readCell(kind: string, value: string, strings: string[], format: NumberFormat | undefined): Cell {
   if (kind === "s") return { text: strings[Number(value)] ?? "", typed: false };
   if (kind === "b") return { text: value === "1" ? "TRUE" : "FALSE", typed: true };
-  if (kind === "n" && Number.isFinite(Number(value))) return { text: format ? format(Number(value)) : value, typed: true };
+  if (kind === "n" && Number.isFinite(Number(value))) {
+    const number = Number(value);
+    // A date is worked with as it is written, 2027-03-01, not as the number behind it.
+    const exact = format?.date ? {} : { value: number, ...(format?.code ? { code: format.code } : {}) };
+    return { text: format ? format(number) : value, typed: true, ...exact };
+  }
   if (kind === "d") return { text: value.replace(/T00:00.*$/, "").replace("T", " "), typed: true };
   return { text: decodeEntities(value), typed: false }; // inline text, a formula's text, an error
 }
@@ -125,7 +130,7 @@ function fillMerged(rows: Row[], merges: string[], budget: { cells: number }): v
       // Only rows that hold something: a title merged over blank rows isn't data.
       if (!row || row.cells.size === 0 || row.cells.has(columnIndex(letters))) continue;
       if (--budget.cells < 0) throw new UnprocessableFileError("too_much_text");
-      row.cells.set(columnIndex(letters), cell);
+      row.cells.set(columnIndex(letters), { ...cell, repeated: true });
     }
   }
 }

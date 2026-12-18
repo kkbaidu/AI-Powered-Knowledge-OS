@@ -1,5 +1,6 @@
 import type { EmbeddingProvider } from "../ai/embeddings.js";
 import { recordSearch, withSpan } from "../telemetry/index.js";
+import type { Calculation } from "../tables/query.js";
 import type { Database } from "../db/client.js";
 import { logger } from "../logger.js";
 import { fuseRankings } from "./fuse.js";
@@ -19,6 +20,7 @@ export interface SearchResult {
   workspace: { id: string; name: string };
   score: number;
   matchedBy: ("meaning" | "keywords")[]; // why it was found, for people and for evaluation
+  calculation?: Calculation; // set when Atlas worked it out over a whole spreadsheet (ADR-062)
 }
 
 // Hybrid search: by meaning (vectors) and by words (full text), fused by rank. Each covers

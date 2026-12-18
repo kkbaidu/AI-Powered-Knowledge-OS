@@ -3,6 +3,8 @@ import type { ToolDeclaration } from "../ai/agentModel.js";
 import { uploadDocument, type DocumentDeps } from "../documents/documents.service.js";
 import { readDocumentChunks, type SearchScope } from "../search/search.repository.js";
 import { search, type SearchDeps } from "../search/search.service.js";
+import { findTables, work } from "../tables/calculate.js";
+import { OPERATIONS, QueryError, tableQuery, TESTS } from "../tables/query.js";
 import { BusinessRuleError } from "../types/errors.js";
 import { findVisibleWorkspace } from "../workspaces/workspaces.repository.js";
 
@@ -100,6 +102,52 @@ const readDocument = tool({
   },
 });
 
+const calculateTable = tool({
+  declaration: {
+    name: "calculate_table",
+    description:
+      "Work out a total, average, count, highest, lowest or complete list over every row of a spreadsheet table. Use it instead of adding up or counting rows yourself. Takes the source number of any passage from that table, and column names exactly as that passage's headings show them.",
+    parameters: {
+      type: "object",
+      properties: {
+        source: { type: "integer", description: "The source number of a passage from the table." },
+        operation: { type: "string", enum: [...OPERATIONS] },
+        column: { type: "string", description: "The column of numbers (or dates, for highest and lowest). Not for count or list." },
+        filters: {
+          type: "array",
+          description: "Conditions a row must meet, all of them.",
+          items: {
+            type: "object",
+            properties: {
+              column: { type: "string" },
+              test: { type: "string", enum: [...TESTS] },
+              value: { type: "string", description: "Dates as 2027-03-31, numbers without units, percentages as 6%." },
+            },
+            required: ["column", "test"],
+          },
+        },
+        groupBy: { type: "string", description: "A column: one result for each of its values." },
+        limit: { type: "integer", description: "How many, for highest and lowest." },
+      },
+      required: ["source", "operation"],
+    },
+  },
+  args: tableQuery.extend({ source: z.number().int().min(1) }),
+  async run({ deps, scope, sources }, { source, ...query }) {
+    const passage = sources.chunkId(source);
+    // Looked up again with the runner's permissions, not trusted because it was seen before.
+    const [table] = passage ? await findTables(deps.db, scope, [passage]) : [];
+    if (!table) throw new ToolError("That source is not part of a spreadsheet table.");
+    try {
+      const { text, section, chunkId } = work(table, query);
+      return { source: sources.add(chunkId), document: table.document, section, text };
+    } catch (err) {
+      if (!(err instanceof QueryError)) throw err;
+      throw new ToolError(`Can't work that out: ${err.message}. The columns are: ${table.columns.map((c) => `${c.name} (${c.mixed ? "mixed units" : c.kind})`).join(", ")}.`);
+    }
+  },
+});
+
 // Where save_note may write: a workspace the runner can see, inside the agent's scope, not
 // archived, and only if the runner may add documents. Returns that workspace.
 async function noteWorkspace({ deps, scope }: ToolContext, workspaceId: string | undefined) {
@@ -172,7 +220,7 @@ const saveNote = tool({
   },
 });
 
-export const TOOLS = { search_documents: searchDocuments, read_document: readDocument, save_note: saveNote } as const;
+export const TOOLS = { search_documents: searchDocuments, read_document: readDocument, calculate_table: calculateTable, save_note: saveNote } as const;
 export type ToolName = keyof typeof TOOLS;
 export const TOOL_NAMES = Object.keys(TOOLS) as [ToolName, ...ToolName[]];
 

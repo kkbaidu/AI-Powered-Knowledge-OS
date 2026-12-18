@@ -1,5 +1,6 @@
 import { foreignKey, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import type { Grounding } from "../../chat/grounding.js";
+import type { Calculation } from "../../tables/query.js";
 import { documentChunks } from "./documents.js";
 import { organizationMembers, timestamps } from "./identity.js";
 import { workspaces } from "./workspaces.js";
@@ -76,4 +77,28 @@ export const citations = pgTable(
     chunkId: uuid("chunk_id").references(() => documentChunks.id, { onDelete: "set null" }),
   },
   (t) => [primaryKey({ columns: [t.messageId, t.number] }), index("citations_chunk_id_idx").on(t.chunkId)],
+);
+
+/* ───────────── calculations ───────────── */
+// A citation can point at something Atlas worked out from a spreadsheet instead of a
+// passage (ADR-062). It quotes rows, so unlike the citation it is deleted with them.
+export const calculations = pgTable(
+  "calculations",
+  {
+    messageId: uuid("message_id").notNull(),
+    number: integer("number").notNull(),
+    chunkId: uuid("chunk_id")
+      .notNull()
+      .references(() => documentChunks.id, { onDelete: "cascade" }),
+    calculation: jsonb("calculation").$type<Calculation>().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.messageId, t.number] }),
+    index("calculations_chunk_id_idx").on(t.chunkId),
+    foreignKey({
+      name: "calculations_citation_fk",
+      columns: [t.messageId, t.number],
+      foreignColumns: [citations.messageId, citations.number],
+    }).onDelete("cascade"),
+  ],
 );

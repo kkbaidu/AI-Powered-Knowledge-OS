@@ -38,7 +38,7 @@ Prices, rotas, stock and budgets live in spreadsheets, and Atlas couldn't read t
 - **The tests found these before they shipped:** a sheet whose name holds a `>` vanished without an error, and Node decodes Windows-1252 as Latin-1, which loses the euro sign.
 
 ## Known limitations
-- **Totals and counts over a long table aren't answered,** and "highest" only when search returns every row. The reply usually names the spreadsheet, but can be only "not found". A tool that runs these over the stored rows is the next step if teams ask for them.
+- **Totals and counts over a long table aren't answered,** and "highest" only when search returns every row. The reply usually names the spreadsheet, but can be only "not found". A tool that runs these over the stored rows is the next step if teams ask for them. *Since done: [ADR-062](062-spreadsheet-totals.md).*
 - **Lists can miss rows** that search didn't return, or, rarely, that the model skipped. That is why the note appears.
 - **Formulas are read as their last saved result.** A file written by a program that never calculated them has none.
 - **Charts, comments and images in a sheet aren't read.** Neither is a chart on its own sheet.

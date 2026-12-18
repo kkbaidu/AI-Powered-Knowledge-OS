@@ -105,7 +105,7 @@ export function chatRouter(deps: ChatRouterDeps): Router {
               number: c.number,
               // null when the source was deleted or is no longer visible to this person
               source: c.chunkId
-                ? { chunkId: c.chunkId, text: c.text, section: c.section, page: c.page, document: { id: c.documentId, name: c.documentName } }
+                ? { chunkId: c.chunkId, text: c.text, section: c.section, page: c.page, document: { id: c.documentId, name: c.documentName }, calculation: c.calculation }
                 : null,
             })),
         })),
