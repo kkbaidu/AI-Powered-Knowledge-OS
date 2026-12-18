@@ -4,6 +4,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   text,
@@ -14,6 +15,7 @@ import {
   vector,
 } from "drizzle-orm/pg-core";
 import { EMBEDDING_DIMENSIONS } from "../../ai/embeddings.js";
+import type { PassageRows } from "../../tables/rows.js";
 import { timestamps, users } from "./identity.js";
 import { workspaces } from "./workspaces.js";
 
@@ -96,6 +98,8 @@ export const documentChunks = pgTable(
     content: text("content").notNull(),
     section: text("section"), // "Authentication > OAuth"; null when there are no headings
     page: integer("page"), // where the chunk starts; only PDFs have pages (a slide, or a range of rows, is a section)
+    // Spreadsheets only: the same rows with their exact values, for totals (ADR-062).
+    rows: jsonb("rows").$type<PassageRows>(),
     // The chunk's meaning as a point in space: similar text, nearby points.
     embedding: vector("embedding", { dimensions: EMBEDDING_DIMENSIONS }).notNull(),
     // The words of the heading path and the text, kept up to date by Postgres itself.

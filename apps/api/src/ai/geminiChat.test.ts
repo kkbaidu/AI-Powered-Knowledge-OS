@@ -1,6 +1,6 @@
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { describe, it, expect, afterEach } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatEvent } from "./chat.js";
 import { createGeminiChat } from "./geminiChat.js";
 
@@ -39,7 +39,36 @@ async function collect(stream: AsyncIterable<ChatEvent>) {
 }
 const request = { system: "Be brief.", messages: [{ role: "user" as const, text: "Hi" }] };
 
+// Passes the bytes on in two reads, cut at the given place.
+const cutAt = (at: number) =>
+  new TransformStream<Uint8Array, Uint8Array>({
+    transform(bytes, out) {
+      out.enqueue(bytes.subarray(0, at));
+      out.enqueue(bytes.subarray(at));
+    },
+  });
+
 describe("Gemini chat", () => {
+  it("says the AI is busy when Gemini gives up part way for load", async () => {
+    const { chat } = await fakeGemini(sse(part("Refunds ta"), { error: { code: 503, message: "high demand", status: "UNAVAILABLE" } }));
+    await expect(collect(chat.stream(request, new AbortController().signal))).rejects.toMatchObject({ reason: "rate_limited" });
+  });
+
+  it("reads the stream whole wherever the network happens to cut it", async () => {
+    // Between the \r and the \n of a line ending, too: that once lost the last event, and
+    // a finished answer was reported as one the AI could not finish.
+    const bytes = Buffer.from([part("Hé"), last("llo")].map((e) => `data: ${JSON.stringify(e)}\r\n\r\n`).join(""));
+    const chat = createGeminiChat({ apiKey: "test-key" });
+    const broken: number[] = [];
+    for (let at = 1; at < bytes.length; at++) {
+      vi.stubGlobal("fetch", async () => new Response(new Blob([bytes]).stream().pipeThrough(cutAt(at))));
+      const text = await collect(chat.stream(request, new AbortController().signal)).then((all) => all.map((e) => (e.type === "text" ? e.text : "")).join(""), String);
+      if (text !== "Héllo") broken.push(at);
+    }
+    vi.unstubAllGlobals();
+    expect(broken).toEqual([]);
+  });
+
   it("sends the request in Google's format with the key in a header, and streams the text", async () => {
     const { received, chat } = await fakeGemini(
       sse(part("thinking...", true), part("Hel"), part("lo"), {

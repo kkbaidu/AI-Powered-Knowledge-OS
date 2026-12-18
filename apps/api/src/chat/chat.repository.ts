@@ -1,6 +1,8 @@
 import { and, asc, desc, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
 import type { Database, DbExecutor } from "../db/client.js";
+import type { Calculation } from "../tables/query.js";
 import {
+  calculations,
   citations,
   conversations,
   documentChunks,
@@ -94,12 +96,14 @@ export async function recentHistory(executor: DbExecutor, conversationId: string
 export async function saveAnswer(
   db: Database,
   values: typeof messages.$inferInsert,
-  cited: { number: number; chunkId: string }[],
+  cited: { number: number; chunkId: string; calculation?: Calculation }[],
 ): Promise<Message> {
   return db.transaction(async (tx) => {
     const message = await insertMessage(tx, values);
     if (cited.length > 0) {
-      await tx.insert(citations).values(cited.map((c) => ({ ...c, messageId: message.id })));
+      await tx.insert(citations).values(cited.map(({ number, chunkId }) => ({ number, chunkId, messageId: message.id })));
+      const worked = cited.flatMap(({ calculation, ...c }) => (calculation ? [{ ...c, calculation, messageId: message.id }] : []));
+      if (worked.length > 0) await tx.insert(calculations).values(worked);
     }
     return message;
   });
@@ -130,11 +134,13 @@ export function citationsFor(executor: DbExecutor, viewer: WorkspaceViewer, mess
       page: sql<number | null>`${visible(sql`${documentChunks.page}`)}`,
       documentId: sql<string | null>`${visible(sql`${documents.id}`)}`,
       documentName: sql<string | null>`${visible(sql`${documents.name}`)}`,
+      calculation: sql<Calculation | null>`${visible(sql`${calculations.calculation}`)}`,
     })
     .from(citations)
     .leftJoin(documentChunks, eq(documentChunks.id, citations.chunkId))
     .leftJoin(documents, eq(documents.id, documentChunks.documentId))
     .leftJoin(workspaces, and(eq(workspaces.id, documentChunks.workspaceId), visibleTo(executor, viewer)))
+    .leftJoin(calculations, and(eq(calculations.messageId, citations.messageId), eq(calculations.number, citations.number)))
     .where(inArray(citations.messageId, messageIds))
     .orderBy(asc(citations.messageId), asc(citations.number));
 }

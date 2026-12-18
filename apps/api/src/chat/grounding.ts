@@ -76,6 +76,8 @@ Judge only against the cited passages, never against outside knowledge. A senten
 // Added when a cited passage is rows of a spreadsheet (ADR-061).
 const CHECK_TABLE_RULE = `A passage from "rows 31–60 of 412" holds only those rows of a table: a highest or lowest for the whole table is unsupported unless the cited passages hold all of its rows, and a total, count or average over more than ten rows is unsupported unless a passage states it. Saying which document has a table, or which of its rows were seen, is supported when the passage's "from" says so; advice to open the spreadsheet is no_claim.`;
 
+const CHECK_CALCULATED_RULE = `A passage from "worked out by Atlas from every row" was calculated by a program over the whole table, so its result is right for what its first line says. A sentence is unsupported if its figure differs, or if it leaves out or changes a condition after "where".`;
+
 // Gemini's response schema (an OpenAPI subset): one verdict per sentence number.
 const CHECK_SCHEMA = {
   type: "OBJECT",
@@ -104,8 +106,9 @@ export function buildCheckRequest(question: string, sentences: Sentence[], sourc
     (s, i) => `<sentence n="${i + 1}" cites="${s.cites.join(",")}">${s.text.replace(/<\/?sentence/gi, "< sentence")}</sentence>`,
   );
   const table = cited.some((n) => isTablePart(sources[n - 1]!));
+  const calculated = cited.some((n) => sources[n - 1]!.calculation);
   return {
-    system: table ? `${CHECK_PROMPT}\n\n${CHECK_TABLE_RULE}` : CHECK_PROMPT,
+    system: [CHECK_PROMPT, ...(table ? [CHECK_TABLE_RULE] : []), ...(calculated ? [CHECK_CALCULATED_RULE] : [])].join("\n\n"),
     thorough: table,
     messages: [{ role: "user", text: `Question: ${question}\n\nPassages:\n\n${passages.join("\n\n")}\n\nAnswer, by sentence:\n${numbered.join("\n")}` }],
     responseSchema: CHECK_SCHEMA,

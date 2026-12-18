@@ -129,6 +129,30 @@ describe("running an agent", () => {
     expect(res.body.data.citations[0].source.document.id).toBe(doc.id);
   });
 
+  it("works out a total over a whole table, and can correct a wrong column", async () => {
+    const { owner, open, base } = await setup();
+    const doc = await uploadDocument({ db, storage, documentQueue: noopDocumentQueue }, open, owner.userId, {
+      name: "refunds.csv",
+      content: Buffer.from(`Refund,Amount\n${Array.from({ length: 300 }, (_, i) => `Refund number ${i + 1},$${i + 1}`).join("\n")}`),
+    });
+    await processDocument({ db, storage, embedder }, doc.id);
+    const model = createFakeAgent([
+      callTool("search_documents", { query: "refund" }),
+      callTool("calculate_table", { source: 1, operation: "sum", column: "Cost" }),
+      callTool("calculate_table", { source: 1, operation: "sum", column: "Amount" }),
+      say("Refunds come to $45,150 [1]."),
+    ]);
+    const app = appWith(model);
+    const agentId = await createAgent(app, owner.token, base, { ...helper, tools: ["search_documents", "calculate_table"] });
+    const res = await run(app, owner.token, base, agentId, "What do refunds come to?");
+
+    expect(res.body.data.run.status).toBe("completed");
+    expect(res.body.data.steps[3].error).toBe("Can't work that out: no column Cost. The columns are: Refund (text), Amount (number).");
+    expect(shownToModel(model.requests)).toContain("Result: $45,150");
+    expect(res.body.data.steps[5].result).toMatchObject({ document: { id: doc.id }, section: "worked out by Atlas from every row" });
+    expect(res.body.data.steps[5].result.text).toBeUndefined(); // the trace keeps no document text
+  });
+
   it("reaches only what the person running it can see, whoever made the agent", async () => {
     const { owner, orgId, open, hidden, base } = await setup();
     await addDocument(open, owner.userId, "Refunds: the public policy.");

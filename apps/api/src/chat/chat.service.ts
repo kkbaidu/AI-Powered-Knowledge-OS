@@ -11,6 +11,7 @@ import {
   setTitleIfNew,
   type Conversation,
 } from "./chat.repository.js";
+import { calculate } from "../tables/calculate.js";
 import { buildChatRequest, citedNumbers, MAX_SOURCES, NO_SOURCES_ANSWER } from "./prompt.js";
 
 export interface ChatDeps extends SearchDeps {
@@ -40,10 +41,13 @@ export async function answerQuestion(
   // Searched with the person's permissions as they are now, so an answer can only draw on
   // what they could open themselves.
   const scope = { viewer, ...(conversation.workspaceId ? { workspaceId: conversation.workspaceId } : {}) };
-  const [{ results: sources }, searched] = await Promise.all([
+  const [{ results }, searched] = await Promise.all([
     search(deps, scope, { query: question, limit: MAX_SOURCES }),
     searchedWorkspaces(deps, viewer, conversation.workspaceId),
   ]);
+  // First, so it is the first thing the model reads about the table.
+  const worked = await calculate(deps, scope, question, results, history, signal);
+  const sources = worked.source ? [worked.source, ...results] : results;
   send("sources", sources.map(toSourceSummary));
 
   if (sources.length === 0) {
@@ -71,7 +75,10 @@ export async function answerQuestion(
   }
 
   const status = signal.aborted ? "interrupted" : failure ? "failed" : "complete";
-  const cited = citedNumbers(answer, sources.length).map((number) => ({ number, chunkId: sources[number - 1]!.chunkId }));
+  const cited = citedNumbers(answer, sources.length).map((number) => {
+    const { chunkId, calculation } = sources[number - 1]!;
+    return { number, chunkId, ...(calculation ? { calculation } : {}) };
+  });
   let grounding: Grounding | undefined;
   if (status === "complete") {
     const checked = await ground(chatModel, question, answer, sources, searched, send, signal);
@@ -80,6 +87,9 @@ export async function answerQuestion(
       // The check is part of what the answer cost.
       usage = { inputTokens: usage.inputTokens + checked.usage.inputTokens, outputTokens: usage.outputTokens + checked.usage.outputTokens };
     }
+  }
+  if (usage && worked.usage) {
+    usage = { inputTokens: usage.inputTokens + worked.usage.inputTokens, outputTokens: usage.outputTokens + worked.usage.outputTokens };
   }
   const message = await saveAnswer(
     db,

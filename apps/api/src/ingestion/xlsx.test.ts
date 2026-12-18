@@ -19,7 +19,7 @@ describe("xlsx", () => {
         ],
         [0, '"$"#,##0', 9, 14],
       ),
-    ).toEqual([
+    ).toMatchObject([
       { section: "Data, rows 1–3 of 3", text: "Row | Item | Price | Rise | From\n2 | Beans & oats | $1,200 | 6% | 2027-03-01\n3 | Milk |  | 2%" },
     ]);
   });
@@ -66,7 +66,7 @@ describe("xlsx", () => {
 
   it("gives a second table on the sheet its own headings", async () => {
     const blocks = await one([["Item", "Cost"], ["Tea", 3], null, ["Person", "Hours"], ["Ama", 40]]);
-    expect(blocks).toEqual([
+    expect(blocks).toMatchObject([
       { section: "Data, rows 1–2 of 5", text: "Row | Item | Cost\n2 | Tea | 3" },
       { section: "Data, rows 4–5 of 5", text: "Row | Person | Hours\n5 | Ama | 40" },
     ]);

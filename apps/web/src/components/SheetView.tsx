@@ -78,7 +78,7 @@ export function SheetPassage({ text }: { text: string }) {
   );
 }
 
-function SheetTable({ columns, rows, citedRef }: { columns: string[]; rows: (SheetRow & { cited?: boolean })[]; citedRef?: Ref<HTMLTableRowElement> }) {
+export function SheetTable({ columns, rows, citedRef }: { columns: string[]; rows: (SheetRow & { cited?: boolean })[]; citedRef?: Ref<HTMLTableRowElement> }) {
   const styles = useMemo(() => columnStyles({ columns, rows }), [columns, rows]);
   const firstCited = rows.find((r) => r.cited);
   return (

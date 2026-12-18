@@ -2,7 +2,7 @@ import type { AgentRun, AgentStep, RunStatus, ToolName } from "./types";
 
 // Turns a run's trace (ADR-017) into what a person reads: one line per tool call, in the
 // product's words, never the raw tool name or JSON.
-export type StepIcon = "search" | "read" | "note" | "error";
+export type StepIcon = "search" | "read" | "calculate" | "note" | "error";
 
 export interface StepLine {
   position: number;
@@ -59,6 +59,16 @@ export function describeStep(step: AgentStep): StepLine {
         icon: step.error ? "error" : "read",
         text: doc?.name ? `Read ${doc.name}` : "Tried to read a document",
         detail: base.detail ?? (result.nextPart != null ? `${count(parts, "part", "parts")}, more left` : count(parts, "part", "parts")),
+      };
+    }
+    case "calculate_table": {
+      const doc = result.document as { name?: string } | undefined;
+      const of = str(args.column);
+      const what = { sum: "Added up", average: "Averaged", count: "Counted", highest: "Found the highest", lowest: "Found the lowest", list: "Listed" }[str(args.operation) ?? ""];
+      return {
+        ...base,
+        icon: step.error ? "error" : "calculate",
+        text: step.error || !what ? "Tried to work something out" : `${what} ${of ? quote(of) : "rows"}${doc?.name ? ` in ${doc.name}` : ""}`,
       };
     }
     case "save_note": {
@@ -143,6 +153,10 @@ export const TOOL_INFO: Record<ToolName, { label: string; hint: string }> = {
   read_document: {
     label: "Read a document",
     hint: "Reads one document from start to end, for summaries.",
+  },
+  calculate_table: {
+    label: "Work out totals",
+    hint: "Adds up, counts and ranks every row of a spreadsheet.",
   },
   save_note: {
     label: "Save notes",

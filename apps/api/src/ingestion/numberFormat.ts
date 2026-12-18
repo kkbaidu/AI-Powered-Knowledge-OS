@@ -8,7 +8,7 @@ const BUILT_IN: Record<number, string> = {
   45: "mm:ss", 46: "[h]:mm:ss", 47: "mm:ss",
 };
 
-export type NumberFormat = (value: number) => string;
+export type NumberFormat = ((value: number) => string) & { date?: true; code?: string };
 
 const plain: NumberFormat = (value) => String(Number(value.toPrecision(15))); // 0.1 + 0.2 is 0.3
 
@@ -21,8 +21,9 @@ export function numberFormat(id: number, custom: string | undefined, date1904: b
 
   // Quoted words, escapes and [colours] aren't part of the pattern.
   const pattern = code.replace(/"[^"]*"|\\.|[_*]./g, "").replace(/\[(?!h+\]|m+\]|s+\])[^\]]*\]/gi, "");
-  if (/[ymdhs]/i.test(pattern) && !/[0#?]/.test(pattern.replace(/\.0+/g, ""))) return dateFormat(pattern, date1904);
-  return amountFormat(code) ?? plain;
+  if (/[ymdhs]/i.test(pattern) && !/[0#?]/.test(pattern.replace(/\.0+/g, ""))) return Object.assign(dateFormat(pattern, date1904), { date: true as const });
+  const amount = amountFormat(code);
+  return amount ? Object.assign(amount, { code }) : plain;
 }
 
 // Always written one way, whatever the sheet's style: 03/04/2027 means two different days.

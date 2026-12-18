@@ -259,6 +259,7 @@ Decisions and the reasoning behind them:
 - [ADR-059 Ending Google access](docs/adr/059-ending-google-access.md)
 - [ADR-060 Slides as sources](docs/adr/060-slides-as-sources.md)
 - [ADR-061 Spreadsheets as sources](docs/adr/061-spreadsheets-as-sources.md)
+- [ADR-062 Totals from a whole spreadsheet](docs/adr/062-spreadsheet-totals.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

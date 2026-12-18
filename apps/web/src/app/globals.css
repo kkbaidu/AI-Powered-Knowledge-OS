@@ -436,6 +436,14 @@ button:disabled { cursor: default; opacity: 0.4; }
 .sheet-passage .sheet-intro { padding: 0.7rem 0.8rem; border-bottom: 1px solid var(--line); }
 .sheet-passage .sheet-rows { width: 100%; }
 .sheet-passage tbody tr:last-child > * { border-bottom: none; }
+/* What Atlas worked out: the figure, then exactly which rows went into it. */
+.calc-what { margin: 1.5rem 0 0; font-size: 0.88rem; line-height: 1.5; color: var(--ink-2); overflow-wrap: anywhere; }
+.calc-result { margin: 0.35rem 0 0; font-size: 1.2rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1.35; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.calc-groups { margin: 0.6rem 0 0; padding: 0; list-style: none; font-size: 0.88rem; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.calc-groups li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
+.calc-groups li span { min-width: 0; overflow-wrap: anywhere; color: var(--ink-2); }
+.calc-groups li b { font-weight: 600; white-space: nowrap; }
+.calc-basis { margin: 0.9rem 0 0; font-size: 0.82rem; line-height: 1.55; color: var(--muted); }
 
 /* Image: the picture on the rail's grey like a PDF page, then Atlas's reading of it. */
 .image-source { display: grid; gap: 0; padding-top: 1.25rem; }

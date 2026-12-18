@@ -1,9 +1,11 @@
+import type { PassageRows } from "../tables/rows.js";
 import type { Block } from "./text.js";
 
 export interface Chunk {
   content: string;
   section: string | null;
   page: number | null;
+  rows?: PassageRows;
 }
 
 // In characters. About 500 tokens of English. Languages such as Chinese use roughly one
@@ -21,7 +23,7 @@ export function chunkBlocks(blocks: Block[]): Chunk[] {
 
   for (const block of blocks) {
     const section = block.section ?? null;
-    for (const piece of splitText(block.text)) {
+    for (const [i, piece] of splitText(block.text).entries()) {
       const last = chunks.at(-1);
       const current = last?.section === section ? last : undefined;
       if (current && current.content.length + SEPARATOR.length + piece.length <= MAX_CHUNK) {
@@ -33,6 +35,8 @@ export function chunkBlocks(blocks: Block[]): Chunk[] {
         content: overlap ? overlap + SEPARATOR + piece : piece,
         section,
         page: block.page ?? null,
+        // Once, if a very long row had to be cut: counted twice, it would be added twice.
+        ...(block.rows && i === 0 ? { rows: block.rows } : {}),
       });
     }
   }

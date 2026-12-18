@@ -4,11 +4,11 @@ import type { AddressInfo } from "node:net";
 import request from "supertest";
 import { asc, eq } from "drizzle-orm";
 import type { Redis } from "ioredis";
-import type { ChatModel } from "../ai/chat.js";
+import type { ChatEvent, ChatModel, ChatRequest } from "../ai/chat.js";
 import { createApp } from "../app.js";
 import { config } from "../config.js";
 import { createDb } from "../db/client.js";
-import { citations, documents, messages, workspaces } from "../db/schema/index.js";
+import { calculations, citations, documentChunks, documents, messages, workspaces } from "../db/schema/index.js";
 import { seedPermissions } from "../db/seed-permissions.js";
 import { deleteDocument, uploadDocument } from "../documents/documents.service.js";
 import { processDocument } from "../ingestion/processDocument.js";
@@ -22,6 +22,7 @@ import { noopRateLimiter } from "../test/rateLimiter.js";
 import { createMemoryStorage } from "../test/storage.js";
 import { tenantFixtures } from "../test/tenants.js";
 import { createWorkspace } from "../workspaces/workspaces.service.js";
+import { findTables } from "../tables/calculate.js";
 import { NO_SOURCES_ANSWER } from "./prompt.js";
 
 const pool = createPostgresPool(config.postgres);
@@ -347,5 +348,87 @@ describe("citations later", () => {
     expect(await sourceOf()).toBeNull();
     expect(await db.select().from(documents).where(eq(documents.id, doc.id))).toEqual([]);
     expect((await db.select().from(citations)).some((c) => c.chunkId === null)).toBe(true);
+  });
+});
+
+const form = { conditions: [], table: "T1", column: null, filters: [], groupBy: null, limit: null };
+// Plans a calculation when asked to fill in the form, and answers from it otherwise.
+function createPlanner(plan: object | string, answer = ["The total is $45,150 [1]."]) {
+  const chat = createFakeChat(answer);
+  return {
+    ...chat,
+    async *stream(request: ChatRequest, signal: AbortSignal): AsyncIterable<ChatEvent> {
+      if (!request.system.startsWith("You decide whether")) return yield* chat.stream(request, signal);
+      chat.requests.push(request);
+      yield { type: "text", text: typeof plan === "string" ? plan : JSON.stringify(plan) };
+      yield { type: "usage", inputTokens: 1000, outputTokens: 5 };
+    },
+  };
+}
+
+describe("a question about a whole spreadsheet", () => {
+  const rows = Array.from({ length: 300 }, (_, i) => `Refund number ${i + 1},${i % 2 ? "Accra" : "Tema"},$${i + 1}.00`);
+  async function withSheet() {
+    const found = await setup();
+    const doc = await uploadDocument({ db, storage, documentQueue: noopDocumentQueue }, found.hidden, found.owner.userId, {
+      name: "refunds.csv",
+      content: Buffer.from(`Refund,Town,Amount\n${rows.join("\n")}`),
+    });
+    await processDocument({ db, storage, embedder }, doc.id);
+    return { ...found, doc };
+  }
+
+  it("works it out from every row, cites it and keeps how it was done", async () => {
+    const { owner, base, doc } = await withSheet();
+    const model = createPlanner({ ...form, operation: "sum", column: "Amount" });
+    const app = appWith(model);
+    const id = await startConversation(app, owner.token, base);
+    const { events: stream } = await ask(app, owner.token, `${base}/${id}`, "What do refunds come to?");
+
+    const [plan, asked, check] = model.requests;
+    expect(plan!.messages.at(-1)!.text).toContain('- "Town" (text): only "Tema", "Accra"');
+    expect(plan!.messages.at(-1)!.text).toContain("300 rows");
+    expect(asked!.messages.at(-1)!.text).toContain("Result: $45,150");
+    expect(check!.messages.at(-1)!.text).toContain("Result: $45,150");
+    expect(stream[0]!.data[0]).toMatchObject({ number: 1, section: "worked out by Atlas from every row", document: { id: doc.id } });
+
+    const { body } = await request(app).get(`${base}/${id}`).set(as(owner.token));
+    const [citation] = body.data.messages[1].citations;
+    expect(citation.source).toMatchObject({ document: { id: doc.id }, calculation: { what: "Total of Amount", result: ["$45,150"], used: 300, of: 300, leftOut: [] } });
+    const [saved] = await db.select().from(messages).where(eq(messages.id, stream.at(-1)!.data.messageId));
+    expect(saved!.inputTokens).toBe(1150); // the answer, its plan and its check
+
+    // Deleting the document deletes the rows quoted from it.
+    await deleteDocument({ db, storage }, doc.workspaceId, doc.id, null);
+    expect(await db.select().from(calculations).where(eq(calculations.messageId, saved!.id))).toHaveLength(0);
+  });
+
+  it("still answers when the plan makes no sense or can't be run", async () => {
+    const { owner, base } = await withSheet();
+    for (const plan of [
+      "not json",
+      { ...form, operation: "none" },
+      { ...form, operation: "sum", table: "T9", column: "Amount" },
+      { ...form, operation: "sum", column: "Town" },
+      { ...form, operation: "sum", column: "Amount", conditions: ["in Tema"] }, // without its filter
+      { ...form, operation: "drop table" },
+    ]) {
+      const model = createPlanner(plan, ["I can see some refunds [1]."]);
+      const app = appWith(model);
+      const id = await startConversation(app, owner.token, base);
+      const { events: stream } = await ask(app, owner.token, `${base}/${id}`, "What do refunds come to?");
+      expect(stream.at(-1)).toMatchObject({ event: "done", data: { status: "complete" } });
+      expect(stream[0]!.data[0].section).toMatch(/^Rows \d+–\d+ of 301$/);
+    }
+  });
+
+  it("reads only tables the person can see", async () => {
+    const { owner, orgId, doc } = await withSheet();
+    const colleague = await addMember(orgId, "Member");
+    const [chunk] = await db.select().from(documentChunks).where(eq(documentChunks.documentId, doc.id)).limit(1);
+    const as = (userId: string) => ({ viewer: { organizationId: orgId, userId, permissions: new Set<string>() } }) as never;
+    expect(await findTables(db, as(colleague.userId), [chunk!.id])).toEqual([]);
+    const [table] = await findTables(db, as(owner.userId), [chunk!.id]);
+    expect(table!.rows.map((r) => r.n)).toEqual(Array.from({ length: 300 }, (_, i) => i + 2));
   });
 });

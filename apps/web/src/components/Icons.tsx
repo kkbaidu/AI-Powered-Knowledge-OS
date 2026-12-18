@@ -133,6 +133,12 @@ export const ReadIcon = () => (
   </Icon>
 );
 
+export const TotalIcon = () => (
+  <Icon size={15}>
+    <path d="M17.5 8V4.5h-11l6.5 7.5-6.5 7.5h11V16" />
+  </Icon>
+);
+
 export const NoteIcon = () => (
   <Icon size={15}>
     <path d="M14 3.5H6.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V9z" />
