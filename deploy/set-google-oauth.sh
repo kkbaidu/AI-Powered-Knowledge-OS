@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Stores what Google sign-in and the Drive connector need in AWS Secrets Manager (ADR-045):
+# Stores what Google sign-in and the Drive and Calendar connectors need in AWS Secrets Manager (ADR-045):
 #   atlas/google-oauth          {"clientId", "clientSecret"} of the Google OAuth client
-#   atlas/connector-secret-key  32 random bytes, base64, that seal Drive's refresh tokens
+#   atlas/connector-secret-key  32 random bytes, base64, that seal their refresh tokens
 #
 #   deploy/set-google-oauth.sh
 #
 # The client secret is read without echo. Neither it nor the connector key is ever printed,
 # logged or written to disk. The connector key is made once and never replaced: a new key
-# couldn't open the tokens already stored, and every Drive folder would need connecting again.
+# couldn't open the tokens already stored, and every Drive folder and Calendar would need
+# connecting again.
 set -euo pipefail
 export AWS_PROFILE="${AWS_PROFILE:-atlas}" AWS_REGION="${AWS_REGION:-eu-north-1}"
 OAUTH=atlas/google-oauth
@@ -52,7 +53,9 @@ Next:
   1. In Google Cloud, add these authorized redirect URIs to the OAuth client:
        $URL/api/v1/auth/google/callback
        $URL/api/v1/connectors/google-drive/callback
-     Enable the Google Drive API, and add the drive.readonly scope to the consent screen.
+       $URL/api/v1/connectors/google-calendar/callback
+     In the same project, enable the Google Drive API and the Google Calendar API, and add
+     the drive.readonly and calendar.app.created scopes to the consent screen.
   2. Set "google": true in infra/cdk.json, commit it, and deploy. The API and worker
      read the secrets when they start.
 NEXT
