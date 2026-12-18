@@ -41,7 +41,7 @@ Most of an account already went with its `users` row:
 ## Known limitations
 - **Google-only accounts confirm with the typed email,** which proves intent, not identity. A fresh Google sign-in (OIDC `max_age=0`) before deleting would be stronger.
 - ~~**No ownership transfer.**~~ Added in ADR-052.
-- **Drive connections the person made stay with their workspace,** stopped until someone reconnects or disconnects them (ADR-043). The Google grant isn't revoked by the account deletion. Disconnecting revokes it.
+- **Drive connections the person made stay with their workspace,** stopped until someone reconnects or disconnects them (ADR-043). Since ADR-059, the deletion also empties their token and revokes the Google grant, unless another connection uses the account.
 - **Backups** hold the account for up to 30 days, as the privacy notice says.
 
 ## Interview notes

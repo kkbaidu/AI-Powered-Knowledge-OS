@@ -98,7 +98,8 @@ export default function Privacy() {
         <li>
           You can delete your account under Your account, in the menu, or from the first screen if you&apos;re in no
           organization. It takes your conversations and agent runs with it. Documents and agents you added stay with their
-          organization, no longer naming you. If you own an organization, hand it to someone else or delete it first.
+          organization, no longer naming you. Atlas deletes the Google tokens you connected, and asks Google to end its access
+          unless someone else connected the same Google account. If you own an organization, hand it to someone else or delete it first.
         </li>
       </ul>
 

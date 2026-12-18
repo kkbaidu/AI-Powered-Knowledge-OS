@@ -168,15 +168,3 @@ export async function connectorStillAllowed(executor: DbExecutor, connection: Dr
   const viewer = { organizationId: connection.organizationId, userId: connection.connectedBy, permissions: new Set(membership.permissions) };
   return findVisibleWorkspace(executor, viewer, connection.workspaceId);
 }
-
-
-// Google's revoke ends the whole grant between that account and this OAuth client, not one
-// token: every connection made with the same Google account stops. So a token is revoked
-// only when no other connection uses the account.
-export async function accountInUse(executor: DbExecutor, googleEmail: string, exceptId: string | null): Promise<boolean> {
-  const rows = await executor
-    .select({ id: driveConnections.id })
-    .from(driveConnections)
-    .where(eq(driveConnections.googleEmail, googleEmail));
-  return rows.some((r) => r.id !== exceptId);
-}
