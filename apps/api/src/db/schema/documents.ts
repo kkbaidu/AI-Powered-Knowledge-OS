@@ -59,6 +59,13 @@ export const documents = pgTable(
     // Which model made its chunks' vectors. A question must be embedded by the same model,
     // so this says which documents to process again after a model change.
     embeddingModel: text("embedding_model"),
+    // Which version of the reading code made its passages (ingestion/readerVersion.ts).
+    readerVersion: integer("reader_version").notNull().default(1),
+    // Asked to be read again (ADR-064). It stays `ready`, found by its current passages,
+    // until the new ones replace them; a failure is noted here and changes nothing else.
+    reprocessRequestedAt: timestamp("reprocess_requested_at", { withTimezone: true }),
+    reprocessAttempts: integer("reprocess_attempts").notNull().default(0),
+    reprocessFailure: documentFailureReason("reprocess_failure"),
     // SET NULL: the document outlives the person who uploaded it
     uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
     origin: documentOrigin("origin").notNull().default("upload"),
@@ -71,6 +78,7 @@ export const documents = pgTable(
     index("documents_uploaded_by_idx").on(t.uploadedBy),
     // for the sweep that finds unfinished documents; finished ones are not in it
     index("documents_unfinished_idx").on(t.updatedAt).where(sql`${t.status} in ('uploaded', 'processing')`),
+    index("documents_reprocess_idx").on(t.updatedAt).where(sql`${t.reprocessRequestedAt} is not null`),
     // target for composite foreign keys (see roles_id_org_uq)
     unique("documents_id_workspace_org_uq").on(t.id, t.workspaceId, t.organizationId),
     foreignKey({
@@ -107,10 +115,14 @@ export const documentChunks = pgTable(
     searchVector: tsvector("search_vector")
       .notNull()
       .generatedAlwaysAs(sql`to_tsvector('simple', coalesce(section, '') || ' ' || content)`),
+    // Set when a new reading of the document took its place (ADR-064). Search no longer finds
+    // it; it stays for as long as an answer cites it, so the answer still shows its evidence.
+    replacedAt: timestamp("replaced_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex("document_chunks_document_position_uq").on(t.documentId, t.position),
+    uniqueIndex("document_chunks_document_position_uq").on(t.documentId, t.position).where(sql`${t.replacedAt} is null`),
+    index("document_chunks_replaced_idx").on(t.replacedAt).where(sql`${t.replacedAt} is not null`),
     index("document_chunks_workspace_id_idx").on(t.workspaceId),
     // Approximate nearest-neighbour search by cosine distance (see ADR-012).
     index("document_chunks_search_vector_idx").using("gin", t.searchVector),

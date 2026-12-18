@@ -10,6 +10,7 @@ import {
   type DocumentDeps,
 } from "../../documents/documents.service.js";
 import { isSyncedDocument } from "../../connectors/driveConnections.js";
+import { reprocessDocument, reprocessOutdated } from "../../documents/reprocess.js";
 import { parseFileName } from "../../documents/fileTypes.js";
 import type { RateLimiter } from "../../infra/rateLimiter.js";
 import { datesRouter } from "./dates.js";
@@ -76,6 +77,22 @@ export function documentsRouter(deps: DocumentDeps & { rateLimiter?: RateLimiter
       res.status(201).json({ success: true, data: { document: toPublicDocument(document) } });
     },
   );
+
+  // Reads stored files again with the current reading code (ADR-064). Needs the same
+  // permission as adding them, since it costs the same work.
+  router.post("/reprocess", requirePermission("document.create"), async (req, res) => {
+    refuseIfArchived(res);
+    const count = await reprocessOutdated(deps, getWorkspace(res), getAuth(res).userId);
+    req.log.info({ count }, "Documents to be read again");
+    res.status(202).json({ success: true, data: { count } });
+  });
+
+  router.post("/:documentId/reprocess", requirePermission("document.create"), async (req, res) => {
+    const id = documentId(req);
+    refuseIfArchived(res);
+    const document = await reprocessDocument(deps, getWorkspace(res), id, getAuth(res).userId);
+    res.status(202).json({ success: true, data: { document: toPublicDocument(document) } });
+  });
 
   router.get("/", async (_req, res) => {
     const documents = await listDocuments(db, getWorkspace(res).id);

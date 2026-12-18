@@ -8,7 +8,7 @@ import type { FileStorage } from "../infra/storage.js";
 import { logger } from "../logger.js";
 import { chunkBlocks } from "./chunk.js";
 import { UnprocessableFileError } from "./extract.js";
-import { failDocument, saveChunks, startAttempt } from "./ingestion.repository.js";
+import { failDocument, failRereading, replaceChunks, saveChunks, startAttempt, startRereading } from "./ingestion.repository.js";
 import { isImage, readImage } from "./readImage.js";
 import { byPage, readScans } from "./readScans.js";
 import { runExtraction } from "./runExtraction.js";
@@ -34,16 +34,21 @@ export async function processDocument(
   { db, storage, embedder, agentQueue, pageReader, imageReader, extract = runExtraction }: IngestionDeps,
   documentId: string,
 ): Promise<void> {
-  const document = await startAttempt(db, documentId);
+  // A new document, or one that is ready and was asked to be read again (ADR-064): the same
+  // work, ending in a different way.
+  const fresh = await startAttempt(db, documentId);
+  const document = fresh ?? (await startRereading(db, documentId));
   if (!document) return;
-  const attempt = document.processingAttempts;
+  const attempt = fresh ? document.processingAttempts : document.reprocessAttempts;
+  const fail = fresh ? failDocument : failRereading;
+  const save = fresh ? saveChunks : replaceChunks;
   const log = logger.child({ documentId, attempt });
 
   // Only possible if the last allowed attempt never reported back, so this file may be
   // what crashes the worker. Give up instead of crashing it forever.
   if (attempt > MAX_ATTEMPTS) {
     log.error("Document processing abandoned: earlier attempts never finished");
-    await failDocument(db, document, "processing_error");
+    await fail(db, document, "processing_error");
     return;
   }
 
@@ -90,7 +95,7 @@ export async function processDocument(
       const [embedding, ...rowEmbeddings] = vectors.slice(next, (next += rowTexts?.length ?? 1));
       return { ...chunk, embedding: embedding!, rowEmbeddings };
     });
-    const saved = await withSpan("document.store", {}, () => saveChunks(db, document, embedded, embedder.model));
+    const saved = await withSpan("document.store", {}, () => save(db, document, embedded, embedder.model));
     recordDocumentAttempt(took(), "ready", document.mimeType);
     log.info({ chunks: chunks.length, scannedPages, saved: saved !== null, agentRuns: saved?.queuedRuns.length ?? 0 }, "Document processed");
     // The runs are already saved; if Redis is down now, the sweep queues them later.
@@ -101,12 +106,12 @@ export async function processDocument(
     recordDocumentAttempt(took(), err instanceof UnprocessableFileError || attempt === MAX_ATTEMPTS ? "failed" : "retry", document.mimeType);
     if (err instanceof UnprocessableFileError) {
       log.warn({ err }, "Document cannot be processed");
-      await failDocument(db, document, err.reason);
+      await fail(db, document, err.reason);
       return;
     }
     if (attempt === MAX_ATTEMPTS) {
       log.error({ err }, "Document processing failed for good");
-      await failDocument(db, document, "processing_error");
+      await fail(db, document, "processing_error");
       return;
     }
     throw err;

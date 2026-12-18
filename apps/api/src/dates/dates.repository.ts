@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Database, DbExecutor } from "../db/client.js";
 import { dateExtractions, documentChunks, proposedEvents } from "../db/schema/index.js";
 import type { DateReading } from "./readDates.js";
@@ -81,7 +81,7 @@ export function documentPassages(executor: DbExecutor, documentId: string) {
   return executor
     .select({ chunkId: documentChunks.id, text: documentChunks.content })
     .from(documentChunks)
-    .where(eq(documentChunks.documentId, documentId))
+    .where(and(eq(documentChunks.documentId, documentId), isNull(documentChunks.replacedAt)))
     .orderBy(asc(documentChunks.position));
 }
 

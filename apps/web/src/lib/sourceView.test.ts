@@ -14,6 +14,12 @@ describe("readingBlocks", () => {
   const b = passage("p1", "Ends with the overlap.\n\nSecond paragraph.");
   const c = passage("p2", "Holidays are 25 days.", "Holidays");
 
+  it("marks every passage that holds the cited text, after the document was read again", () => {
+    const parts = [passage("p0", "Rules for all."), passage("p1", "Topic | Limit\nGuests | 2 a day"), passage("p2", "Parking.")];
+    const [text, table, after] = readingBlocks(parts, "p0", "p1");
+    expect([text!.segments[0]!.cited, table!.table!.rows[0]!.cited, after!.segments[0]!.cited]).toEqual([true, true, false]);
+  });
+
   it("prints each passage's repeated start once, and a heading where the section changes", () => {
     expect(readingBlocks([a, b, c], "none")).toEqual([
       { id: "p0", heading: "Refunds", segments: [{ text: a.content, cited: false }] },

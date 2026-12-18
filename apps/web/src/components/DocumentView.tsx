@@ -76,7 +76,7 @@ function ImageView({ api, file, source }: { api: Api; file: string; source: Open
 /* ───────────── DOCX, Markdown, text: the document's own words, in order ───────────── */
 
 function ReadingView({ source, scrollToCited = true }: { source: OpenedSource; scrollToCited?: boolean }) {
-  const blocks = useMemo(() => readingBlocks(source.passages, source.chunkId), [source]);
+  const blocks = useMemo(() => readingBlocks(source.passages, ...source.citedIds), [source]);
   const citedRef = useRef<HTMLElement | null>(null);
 
   // Straight to the passage, as if the document had been opened there.
@@ -87,7 +87,7 @@ function ReadingView({ source, scrollToCited = true }: { source: OpenedSource; s
   // The first marked piece gets the scroll: a passage can start in the block before.
   const firstCited = useMemo(() => {
     for (const [b, block] of blocks.entries()) {
-      if (block.table?.rows.some((r) => r.cited)) return null; // the table takes the scroll
+      if (block.table?.rows.some((r) => r.cited)) return `${b}:table`;
       const s = block.segments.findIndex((segment) => segment.cited);
       if (s >= 0) return `${b}:${s}`;
     }
@@ -99,7 +99,7 @@ function ReadingView({ source, scrollToCited = true }: { source: OpenedSource; s
       {blocks.map((block, b) => (
         <section key={block.id}>
           {block.heading && <h3>{block.heading.split(" > ").at(-1)}</h3>}
-          {block.table && <DocumentTable {...block.table} citedRef={citedRef} />}
+          {block.table && <DocumentTable {...block.table} citedRef={firstCited === `${b}:table` ? citedRef : undefined} />}
           {block.segments.some((s) => s.text) && (
             <p>
               {block.segments.map((segment, i) => {
