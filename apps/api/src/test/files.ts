@@ -1,4 +1,5 @@
 import { strToU8, zipSync } from "fflate";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 
 // Smallest useful real files, built here so no binary fixtures live in git.
 export const docx = (body: string) =>
@@ -108,4 +109,22 @@ export function pdf(...pages: string[]): Buffer {
   file += offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("");
   file += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
   return Buffer.from(file, "latin1");
+}
+
+export type Placed = [text: string, x: number, y: number];
+
+// A PDF with each text where it is put, drawn in the order given; a list for each page.
+export async function placedPdf(...pages: Placed[][]): Promise<Buffer> {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  for (const texts of pages) {
+    const page = doc.addPage([600, 800]);
+    for (const [text, x, y] of texts) page.drawText(text, { x, y, size: 10, font });
+  }
+  return Buffer.from(await doc.save());
+}
+
+// Rows of cells at the given columns, drawn cell by cell. A cell with line breaks is wrapped.
+export function placedTable(columns: number[], rows: string[][], top = 700, step = 24): Placed[] {
+  return rows.flatMap((row, r) => row.flatMap((cell, c) => (cell ? cell.split("\n").map((line, l): Placed => [line, columns[c]!, top - r * step - l * 12]) : [])));
 }

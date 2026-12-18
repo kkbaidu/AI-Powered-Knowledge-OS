@@ -6,6 +6,8 @@ const READER_VERSIONS: Record<string, number> = {
   // 2: tables read row by row (ADR-063)
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": 2,
   "text/markdown": 2,
+  // 2: the same for tables in PDFs (ADR-065)
+  "application/pdf": 2,
 };
 const FIRST = 1;
 
