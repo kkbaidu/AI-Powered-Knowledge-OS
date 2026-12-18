@@ -262,6 +262,7 @@ Decisions and the reasoning behind them:
 - [ADR-062 Totals from a whole spreadsheet](docs/adr/062-spreadsheet-totals.md)
 - [ADR-063 Finding one row of a table](docs/adr/063-finding-one-row-of-a-table.md)
 - [ADR-064 Reading documents again](docs/adr/064-reading-documents-again.md)
+- [ADR-065 Tables in PDFs](docs/adr/065-tables-in-pdfs.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

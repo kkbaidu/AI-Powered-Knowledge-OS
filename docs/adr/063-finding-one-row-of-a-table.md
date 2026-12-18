@@ -62,7 +62,8 @@ fix was tried. With the 36 from before that makes 71 (60 documents):
   real embedding model.
 - Documents processed before this keep their old passages until someone has them read again
   ([ADR-064](064-reading-documents-again.md)).
-- Tables in PDFs are still plain text, with no rows to tell apart.
+- Tables in PDFs were plain text, with no rows to tell apart. [ADR-065](065-tables-in-pdfs.md)
+  changed that for most of them.
 
 ## Interview notes
 

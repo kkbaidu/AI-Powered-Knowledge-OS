@@ -129,6 +129,8 @@ const CARRIED_PROBE = 24;
 // passage starts on this page, or, on the next page, where it carries on from the page
 // before. Empty when the passage isn't on this page.
 export function markedItems(items: string[], passage: string): Set<number> {
+  const table = parseTextTable(passage);
+  if (table) return markedRows(items, table);
   let page = "";
   const owner: number[] = [];
   items.forEach((item, i) => {
@@ -152,5 +154,35 @@ export function markedItems(items: string[], passage: string): Set<number> {
   }
   const to = Math.min(from + length, page.length);
   for (let k = from; k < to; k++) marked.add(owner[k]!);
+  return marked;
+}
+
+// A passage of a table repeats its headings, which may be pages away, so each row is looked
+// for by itself. The page draws a row as pieces of its text, not always in the order of its
+// cells: the pieces that follow one another and are all part of the row are the row.
+function markedRows(items: string[], table: TextTable): Set<number> {
+  const page = items.map(normalize);
+  const marked = new Set<number>();
+  let next = 0;
+  // Its first words first: the row above may end with the same cell as this one.
+  const mark = (cells: string[]) => {
+    const row = normalize(cells.join(""));
+    if (row && !markFrom(row, (piece) => row.startsWith(piece))) markFrom(row, (piece) => row.includes(piece));
+  };
+  const markFrom = (row: string, starts: (piece: string) => boolean): boolean => {
+    for (let start = next; start < page.length; start++) {
+      if (!page[start] || !starts(page[start]!)) continue;
+      let length = 0;
+      let end = start;
+      while (end < page.length && length < row.length && row.includes(page[end]!)) length += page[end++]!.length;
+      if (length < row.length * 0.9 || length > row.length) continue;
+      for (let i = start; i < end; i++) if (page[i]) marked.add(i);
+      next = end;
+      return true;
+    }
+    return false;
+  };
+  mark(table.columns);
+  for (const { cells } of table.rows) mark(cells);
   return marked;
 }

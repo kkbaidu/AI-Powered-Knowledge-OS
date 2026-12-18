@@ -103,6 +103,14 @@ describe("markedItems", () => {
     expect([...markedItems(items, cited)]).toEqual([0, 1]);
   });
 
+  it("marks a table's rows one by one, with headings that are repeated from another page", () => {
+    const part = "Topic | Limit | Why\nGuests | 2 a day | Fire rules\nPasswords | 5 tries | Safety";
+    // The second row's cells are wrapped, and drawn line by line.
+    const items = ["Codes", "3", "Fire rules", "Guests", " ", "2 a day", "Fire rules", "Pass", "5", "Safety", "words", "tries", "After the table"];
+    expect([...markedItems(items, part)]).toEqual([3, 5, 6, 7, 8, 9, 10, 11]);
+    expect(markedItems(["Nothing", "here"], part).size).toBe(0);
+  });
+
   it("marks nothing on a page without the passage", () => {
     expect(markedItems(["Holidays are 25 days a year, taken in agreement with your manager."], cited).size).toBe(0);
     expect(markedItems([], cited).size).toBe(0);
