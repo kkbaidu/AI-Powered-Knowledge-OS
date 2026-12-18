@@ -3,7 +3,9 @@ import { PDFDocument } from "pdf-lib";
 import { extractText, getDocumentProxy, inspectPages } from "unpdf";
 import { MAX_TEXT_LENGTH, UnprocessableFileError } from "./failure.js";
 import { decodeEntities, readParts } from "./ooxml.js";
+import { parseCsv } from "./csv.js";
 import { parsePptx } from "./pptx.js";
+import { parseXlsx } from "./xlsx.js";
 import { cleanText, createOutline, type Block } from "./text.js";
 
 export { UnprocessableFileError, type FailureReason } from "./failure.js";
@@ -58,6 +60,10 @@ async function parse(mimeType: string, content: Uint8Array): Promise<Block[]> {
       return parseDocx(content);
     case "application/vnd.openxmlformats-officedocument.presentationml.presentation":
       return parsePptx(content);
+    case "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
+      return parseXlsx(content);
+    case "text/csv":
+      return parseCsv(content);
     case "text/markdown":
       return parseMarkdown(strFromU8(content));
     case "text/plain":

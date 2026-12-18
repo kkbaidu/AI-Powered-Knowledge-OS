@@ -65,6 +65,12 @@ describe("Gemini chat", () => {
     ]);
   });
 
+  it("thinks a little, with room for it, when asked to be thorough", async () => {
+    const { chat, received } = await fakeGemini(sse(last("Hi")));
+    await collect(chat.stream({ ...request, thorough: true }, new AbortController().signal));
+    expect(received[0]!.body).toMatchObject({ generationConfig: { maxOutputTokens: 4096, thinkingConfig: { thinkingLevel: "LOW" } } });
+  });
+
   it("tries once more when Gemini is overloaded, before anything was streamed", async () => {
     let calls = 0;
     const { received, chat } = await fakeGemini((res) =>

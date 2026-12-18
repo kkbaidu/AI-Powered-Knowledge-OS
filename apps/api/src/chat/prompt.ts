@@ -7,6 +7,15 @@ const HISTORY_CHARS = 2_000; // per message
 
 export const NOT_FOUND_REPLY = "I couldn't find that in your documents.";
 
+// A long table is found a few rows at a time (ingestion/table.ts). Without this rule a model
+// adds up the rows it was given and calls the result the total. Even with every row, its sums
+// over a long table can't be relied on, so it only repeats ones the sheet has.
+export const PARTIAL_TABLE_RULE = `Where a source is from can say "rows 31–60 of 412": it holds only those rows of a table.
+  - When rows match a question, check every row of every source, and write one line for each match with its own citation.
+  - Unless you have all the table's rows, never say which is highest or lowest, or that a list is complete or something is missing.
+  - Never add up, average or count more than ten rows yourself. Give such a figure only if a source states it.
+  - If you found the table but these rules stop you, reply with one sentence instead of the "couldn't find" reply: name the document, say which rows you could see, cite them, and say the figure is best worked out in the spreadsheet itself.`;
+
 export const SYSTEM_PROMPT = `You are Atlas, an assistant that answers questions about an organization's documents.
 
 Rules:
@@ -30,13 +39,15 @@ export interface HistoryMessage {
 export function buildChatRequest(question: string, sources: SearchResult[], history: HistoryMessage[]): ChatRequest {
   const formatted = sources
     .map((s, i) => {
-      const where = [s.document.name, s.section, s.page ? `page ${s.page}` : null].filter(Boolean).join(" > ");
-      return `<source number="${i + 1}" from="${escapeAttribute(where)}">\n${s.text.replace(/<\/?source/gi, "< source")}\n</source>`;
+      return `<source number="${i + 1}" from="${whereFrom(s)}">\n${s.text.replace(/<\/?source/gi, "< source")}\n</source>`;
     })
     .join("\n\n");
 
+  // Only with a table in hand, so no other question pays for the rule or is swayed by it.
+  const table = sources.some(isTablePart);
   return {
-    system: SYSTEM_PROMPT,
+    system: table ? `${SYSTEM_PROMPT}\n- ${PARTIAL_TABLE_RULE}` : SYSTEM_PROMPT,
+    thorough: table,
     messages: [
       ...history.slice(-HISTORY_MESSAGES).map((m) => ({
         role: m.role === "assistant" ? ("model" as const) : ("user" as const),
@@ -46,6 +57,14 @@ export function buildChatRequest(question: string, sources: SearchResult[], hist
     ],
   };
 }
+
+// Rows of a spreadsheet. Asked which of 90 rows matched, the model found all six in one try of
+// four with minimal thinking, and in six of seven with a little more (ADR-061).
+export const isTablePart = (s: SearchResult) => /\brows \d+–\d+ of \d+$/i.test(s.section ?? "");
+
+// "handbook.pdf > Refunds > page 3", safe inside a quoted attribute.
+export const whereFrom = (s: SearchResult) =>
+  escapeAttribute([s.document.name, s.section, s.page ? `page ${s.page}` : null].filter(Boolean).join(" > "));
 
 const escapeAttribute = (text: string) => text.replace(/[&"<]/g, (c) => `&#${c.charCodeAt(0)};`);
 

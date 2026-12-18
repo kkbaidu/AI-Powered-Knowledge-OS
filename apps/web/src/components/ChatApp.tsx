@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ApiError, createApi } from "@/lib/api";
+import { isPartOfTable } from "@/lib/sheetView";
 import { readServerEvents } from "@/lib/serverEvents";
 import type { Conversation, InvitationPreview, Message, Organization, SourceSummary } from "@/lib/types";
 import { Answer, GroundingNote, NotFound } from "./Answer";
@@ -917,6 +918,9 @@ export function ChatApp() {
                                 })),
                               (n) => showSaved(answer, n),
                               answer.id,
+                            )}
+                            {answer.grounding?.verdict !== "not_found" && answer.citations.some((c) => isPartOfTable(c.source)) && (
+                              <p className="table-note">From part of a long table. For a full list or a total, check the spreadsheet.</p>
                             )}
                             <div className="actions">
                               {answer.content && answer.grounding?.verdict !== "not_found" && (

@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { ApiError, type Api } from "@/lib/api";
-import { openLabel } from "@/lib/documents";
+import { isSheetName, openLabel } from "@/lib/documents";
 import type { OpenedSource } from "@/lib/sourceView";
 import { DocumentView } from "./DocumentView";
 import { BackIcon, CloseIcon, DocumentIcon, DownloadIcon, ExpandIcon } from "./Icons";
+import { SheetPassage } from "./SheetView";
 
 export interface ShownSource {
   number: number;
@@ -129,7 +130,7 @@ export function SourcePanel({ source, api, orgId, onClose }: Props) {
             {source.text ? (
               <>
                 <p className="passage-label">Passage used in the answer</p>
-                <blockquote className="passage">{source.text}</blockquote>
+                {isSheetName(source.document.name) ? <SheetPassage text={source.text} /> : <blockquote className="passage">{source.text}</blockquote>}
               </>
             ) : (
               <p className="pending thinking">The passage appears here when the answer is finished.</p>

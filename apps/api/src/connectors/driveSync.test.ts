@@ -37,6 +37,10 @@ describe("importAs", () => {
     expect(importAs(file({ name: "Q3 review", mimeType: "application/vnd.google-apps.presentation", size: null }))).toEqual({
       name: "Q3 review.pptx",
     });
+    expect(importAs(file({ name: "Prices", mimeType: "application/vnd.google-apps.spreadsheet", size: null }))).toEqual({
+      name: "Prices.xlsx",
+    });
+    expect(importAs(file({ name: "export", mimeType: "text/csv" }))).toEqual({ name: "export.csv" });
     expect(importAs(file({ name: "notes", mimeType: "text/markdown" }))).toEqual({ name: "notes.md" });
     expect(importAs(file({ name: "a/b\u0007c.pdf" }))).toEqual({ name: "a-b-c.pdf" });
     expect(importAs(file({ name: "Whiteboard", mimeType: "image/jpeg" }))).toEqual({ name: "Whiteboard.jpg" });
@@ -46,7 +50,7 @@ describe("importAs", () => {
   it("leaves out what Atlas can't read, or what is too big", () => {
     expect(importAs(file({ mimeType: "image/gif" }))).toEqual({ skip: "unsupported_type" });
     expect(importAs(file({ name: "Board", mimeType: "image/jpeg", size: MAX_IMAGE_BYTES + 1 }))).toEqual({ skip: "too_large" });
-    expect(importAs(file({ mimeType: "application/vnd.google-apps.spreadsheet" }))).toEqual({ skip: "unsupported_type" });
+    expect(importAs(file({ mimeType: "application/vnd.google-apps.form" }))).toEqual({ skip: "unsupported_type" });
     expect(importAs(file({ size: MAX_FILE_BYTES + 1 }))).toEqual({ skip: "too_large" });
   });
 });

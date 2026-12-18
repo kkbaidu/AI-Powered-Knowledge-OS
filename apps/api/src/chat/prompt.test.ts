@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { SearchResult } from "../search/search.service.js";
-import { buildChatRequest, citedNumbers, SYSTEM_PROMPT } from "./prompt.js";
+import { buildChatRequest, citedNumbers, PARTIAL_TABLE_RULE, SYSTEM_PROMPT } from "./prompt.js";
 
 const source = (text: string, extra: Partial<SearchResult> = {}): SearchResult => ({
   chunkId: "c",
@@ -26,6 +26,13 @@ describe("buildChatRequest", () => {
           '<source number="2" from="handbook.pdf">\nTen.\n</source>\n\nQuestion: How long?',
       },
     ]);
+  });
+
+  it("asks for more care when a source is rows of a table", () => {
+    const ask = (section: string) => buildChatRequest("q", [source("Five days."), source("Row | A", { section })], []);
+    expect(ask("Rents, rows 24–44 of 92")).toMatchObject({ thorough: true, system: expect.stringContaining(PARTIAL_TABLE_RULE) });
+    expect(ask("Rows 1–9 of 9").thorough).toBe(true);
+    expect(ask("Rows of seats")).toMatchObject({ thorough: false, system: SYSTEM_PROMPT });
   });
 
   it("keeps a document from closing its source tag or faking an attribute", () => {

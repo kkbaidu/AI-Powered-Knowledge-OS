@@ -23,6 +23,12 @@ const FILE_TYPES: Record<string, { mimeType: string; matches: (content: Buffer) 
     mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
     matches: startsWith("PK\x03\x04"), // a zip too
   },
+  ".xlsx": {
+    mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    matches: startsWith("PK\x03\x04"),
+  },
+  // Excel often saves CSV in an older encoding, so only a NUL byte says it isn't text.
+  ".csv": { mimeType: "text/csv", matches: (content) => !content.includes(0) },
   ".txt": { mimeType: "text/plain", matches: isText },
   ".md": { mimeType: "text/markdown", matches: isText },
   // Images (ADR-055): read by Gemini, so only types it takes and browsers can show.

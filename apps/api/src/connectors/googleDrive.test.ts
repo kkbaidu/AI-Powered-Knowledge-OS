@@ -44,7 +44,7 @@ describe("downloading", () => {
   const download = (fetch: typeof globalThis.fetch, mimeType: string) =>
     createGoogleDrive({ clientId: "id", clientSecret: "secret", fetch }).download("token", file(mimeType), 100);
 
-  it("exports Google Slides as PowerPoint, and downloads other files as they are", async () => {
+  it("exports Google Slides and Sheets as Office files, and downloads other files as they are", async () => {
     const urls: URL[] = [];
     const fetch: typeof globalThis.fetch = async (url) => {
       urls.push(new URL(url as string));
@@ -52,9 +52,11 @@ describe("downloading", () => {
     };
     expect((await download(fetch, "application/vnd.google-apps.presentation")).toString()).toBe("bytes");
     await download(fetch, "application/pdf");
+    await download(fetch, "application/vnd.google-apps.spreadsheet");
     expect(urls[0]!.pathname).toMatch(/\/f1\/export$/);
     expect(urls[0]!.searchParams.get("mimeType")).toBe("application/vnd.openxmlformats-officedocument.presentationml.presentation");
     expect(urls[1]!.pathname).toMatch(/\/f1$/);
+    expect(urls[2]!.searchParams.get("mimeType")).toBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
   });
 
   it("says a deck too large for Google to export is too large, not broken", async () => {

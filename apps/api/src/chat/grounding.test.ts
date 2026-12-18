@@ -3,10 +3,10 @@ import type { SearchResult } from "../search/search.service.js";
 import { createFakeChat } from "../test/chatModel.js";
 import { buildCheckRequest, checkSentences, isRefusal, overall, sentencesOf } from "./grounding.js";
 
-const source = (text: string): SearchResult => ({
+const source = (text: string, section: string | null = null): SearchResult => ({
   chunkId: crypto.randomUUID(),
   text,
-  section: null,
+  section,
   page: null,
   document: { id: "d", name: "policy.pdf" },
   workspace: { id: "w", name: "Operations" },
@@ -46,11 +46,19 @@ describe("the check request", () => {
     const sources = [source("Refunds take five days."), source("Unrelated."), source("Finance approves refunds.")];
     const request = buildCheckRequest("refunds?", sentencesOf("Five days [1]. Finance approves [3]."), sources);
     const text = request.messages[0]!.text;
-    expect(text).toContain('<passage number="1">\nRefunds take five days.');
-    expect(text).toContain('<passage number="3">');
+    expect(text).toContain('<passage number="1" from="policy.pdf">\nRefunds take five days.');
+    expect(text).toContain('<passage number="3" from="policy.pdf">');
     expect(text).not.toContain("Unrelated");
     expect(text).toContain('<sentence n="2" cites="3">Finance approves [3].</sentence>');
     expect(request.responseSchema).toBeDefined();
+  });
+
+  it("says which rows of a table a passage holds, and checks those with more care", () => {
+    const sources = [source("Row | Item\n31 | Tea", "Prices, rows 31–60 of 412"), source("Five days.")];
+    const table = buildCheckRequest("q", sentencesOf("Tea [1]."), sources);
+    expect(table.messages[0]!.text).toContain('from="policy.pdf > Prices, rows 31–60 of 412"');
+    expect(table.thorough).toBe(true);
+    expect(buildCheckRequest("q", sentencesOf("Days [2]."), sources).thorough).toBe(false);
   });
 
   it("does not let a document or an answer close its tag early", () => {

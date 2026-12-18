@@ -30,7 +30,7 @@ interface Tool<Args extends z.ZodType> {
 }
 const tool = <Args extends z.ZodType>(t: Tool<Args>) => t;
 
-const TEXT_PER_RESULT = 1_200; // chars of each search result the model sees
+const TEXT_PER_RESULT = 1_600; // chars of each search result the model sees; a table's passage fits whole
 const SEARCH_RESULTS = 6;
 const READ_CHARS = 6_000; // per read_document call
 const READ_CHUNKS = 20;

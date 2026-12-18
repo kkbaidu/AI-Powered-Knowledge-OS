@@ -2,9 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Api } from "@/lib/api";
-import { isImageType } from "@/lib/documents";
+import { isImageType, isSheetType } from "@/lib/documents";
 import { markedItems, readingBlocks, type OpenedSource } from "@/lib/sourceView";
 import { ChevronLeftIcon, ChevronRightIcon } from "./Icons";
+import { SheetView } from "./SheetView";
 
 type PdfDocument = import("pdfjs-dist").PDFDocumentProxy;
 
@@ -28,6 +29,7 @@ export function DocumentView({ api, orgId, source }: { api: Api; orgId: string; 
     return <PdfView api={api} file={file} passage={cited.content} startPage={cited.page ?? 1} />;
   }
   if (isImageType(doc.mimeType)) return <ImageView api={api} file={file} source={source} />;
+  if (isSheetType(doc.mimeType)) return <SheetView source={source} />;
   return <ReadingView source={source} />;
 }
 
