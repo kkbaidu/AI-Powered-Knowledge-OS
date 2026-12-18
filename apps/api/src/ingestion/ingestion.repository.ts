@@ -1,11 +1,13 @@
+import { randomUUID } from "node:crypto";
 import { queueTriggeredRuns } from "../agents/triggers.repository.js";
 import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
 import type { Database, DbExecutor } from "../db/client.js";
 import type { Document } from "../documents/documents.repository.js";
-import { documentChunks, documents } from "../db/schema/index.js";
+import { chunkRowVectors, documentChunks, documents } from "../db/schema/index.js";
 import type { Chunk } from "./chunk.js";
 
-export type EmbeddedChunk = Chunk & { embedding: number[] };
+// A table's passage has a vector for each row: the first is its own, the rest beside it.
+export type EmbeddedChunk = Omit<Chunk, "rowTexts"> & { embedding: number[]; rowEmbeddings: number[][] };
 import type { FailureReason } from "./extract.js";
 
 const UNFINISHED = ["uploaded", "processing"] as const;
@@ -54,9 +56,13 @@ export function saveChunks(
     if (updated.length === 0) return null;
 
     const { id: documentId, workspaceId, organizationId } = document;
-    const rows = chunks.map((chunk, position) => ({ ...chunk, position, documentId, workspaceId, organizationId }));
+    const rows = chunks.map((chunk, position) => ({ ...chunk, rowEmbeddings: undefined, id: randomUUID(), position, documentId, workspaceId, organizationId }));
     for (let i = 0; i < rows.length; i += INSERT_BATCH) {
       await tx.insert(documentChunks).values(rows.slice(i, i + INSERT_BATCH));
+    }
+    const vectors = chunks.flatMap((chunk, i) => chunk.rowEmbeddings.map((embedding) => ({ chunkId: rows[i]!.id, embedding })));
+    for (let i = 0; i < vectors.length; i += INSERT_BATCH) {
+      await tx.insert(chunkRowVectors).values(vectors.slice(i, i + INSERT_BATCH));
     }
     // In the same transaction: see queueTriggeredRuns.
     return { queuedRuns: await queueTriggeredRuns(tx, document) };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { markedItems, readingBlocks, type Passage } from "./sourceView";
+import { markedItems, parseTextTable, readingBlocks, type Passage } from "./sourceView";
 
 const passage = (id: string, content: string, section: string | null = "Refunds"): Passage => ({
   id,
@@ -52,6 +52,35 @@ describe("readingBlocks", () => {
     expect(readingBlocks([a, other], "none")[1]!.segments[0]!.text).toBe(other.content);
     const nextSection = passage("p1", "Ends with the overlap.\n\nNew section.", "Holidays");
     expect(readingBlocks([a, nextSection], "none")[1]!.segments[0]!.text).toBe(nextSection.content);
+  });
+});
+
+describe("tables in documents", () => {
+  const head = "| Topic | Limit |\n| --- | --- |";
+
+  it("joins a table's parts under one set of headings, with only the cited part's rows marked", () => {
+    const parts = [passage("p0", "Limits are per person."), passage("p1", `${head}\n| Guests | 2 |`), passage("p2", `${head}\n| Passwords | 5 |\n| Codes | 3 |`), passage("p3", "After.")];
+    const blocks = readingBlocks(parts, "p2");
+    expect(blocks.map((b) => b.id)).toEqual(["p0", "p1", "p3"]);
+    expect(blocks[1]!.table).toEqual({
+      columns: ["Topic", "Limit"],
+      rows: [
+        { cells: ["Guests", "2"], cited: false },
+        { cells: ["Passwords", "5"], cited: true },
+        { cells: ["Codes", "3"], cited: true },
+      ],
+    });
+  });
+
+  it("starts a new table where the headings or the section change", () => {
+    const other = "| Name | Desk |\n| --- | --- |\n| Ama | 4 |";
+    expect(readingBlocks([passage("p0", `${head}\n| a | 1 |`), passage("p1", other), passage("p2", other, "Staff")], "none").map((b) => b.table!.rows.length)).toEqual([1, 1, 1]);
+  });
+
+  it("reads a Word table, empty cells and a written pipe, and nothing that isn't a table", () => {
+    expect(parseTextTable("Topic | Limit | Who\nGuests |  | Reception")).toEqual({ columns: ["Topic", "Limit", "Who"], rows: [{ cells: ["Guests", "", "Reception"] }] });
+    expect(parseTextTable(`${head}\n| a \\| b | 1 |`)!.rows[0]!.cells).toEqual(["a | b", "1"]);
+    for (const text of ["One | line", "First.\n\na | b", "a | b\nno separator here"]) expect(parseTextTable(text)).toBeNull();
   });
 });
 

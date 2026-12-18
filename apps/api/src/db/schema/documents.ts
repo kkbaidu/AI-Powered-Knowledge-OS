@@ -123,6 +123,25 @@ export const documentChunks = pgTable(
   ],
 );
 
+/* ───────────── chunk_row_vectors ───────────── */
+// A passage holding several rows of a table is about several subjects, and one vector for all
+// of them is near none. So each row has its own, leading to the same passage (ADR-063). The
+// first row's is the passage's own `embedding`; the others are here.
+export const chunkRowVectors = pgTable(
+  "chunk_row_vectors",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    chunkId: uuid("chunk_id")
+      .notNull()
+      .references(() => documentChunks.id, { onDelete: "cascade" }),
+    embedding: vector("embedding", { dimensions: EMBEDDING_DIMENSIONS }).notNull(),
+  },
+  (t) => [
+    index("chunk_row_vectors_chunk_id_idx").on(t.chunkId),
+    index("chunk_row_vectors_embedding_idx").using("hnsw", t.embedding.op("vector_cosine_ops")),
+  ],
+);
+
 /* ───────────── file_deletions ───────────── */
 // Files whose rows are gone, waiting to be removed from storage (ADR-049). Written in the
 // same transaction that deletes the rows, so a crash between the two can't leave a file

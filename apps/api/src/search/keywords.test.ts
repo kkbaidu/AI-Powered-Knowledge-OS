@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keywordTerms, MAX_TERMS } from "./keywords.js";
+import { isCode, keywordTerms, MAX_TERMS } from "./keywords.js";
 
 describe("keywordTerms", () => {
   it("keeps the words that say what is being looked for", () => {
@@ -10,6 +10,10 @@ describe("keywordTerms", () => {
   it("keeps codes and numbers whole, and each word once", () => {
     expect(keywordTerms("ERR_AUTH_401")).toEqual(["err_auth_401"]);
     expect(keywordTerms("Is v2.1 the same as V2.1?")).toEqual(["v2.1", "same"]);
+  });
+
+  it("looks for a name without its possessive", () => {
+    expect(keywordTerms("What is Kwabena's extension, or Ama’s?")).toEqual(["kwabena", "extension", "ama"]);
   });
 
   it("leaves a query with search syntax as it was written", () => {
@@ -24,5 +28,12 @@ describe("keywordTerms", () => {
     expect(keywordTerms("!!! ???")).toBeNull();
     const long = Array.from({ length: 30 }, (_, i) => `word${i}`).join(" ");
     expect(keywordTerms(long)).toHaveLength(MAX_TERMS);
+  });
+});
+
+describe("isCode", () => {
+  it("knows a code from a word or a plain number", () => {
+    for (const code of ["err_auth_401", "iam:passrole", "v2.1", "node.js", "inv-2041", "docs/adr/063"]) expect(isCode(code), code).toBe(true);
+    for (const word of ["password", "no-go", "5", "12:30", "e.g", "and/or", "q3"]) expect(isCode(word), word).toBe(false);
   });
 });

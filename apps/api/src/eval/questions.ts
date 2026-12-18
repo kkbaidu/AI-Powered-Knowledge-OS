@@ -16,7 +16,7 @@ export interface Label {
 export interface EvalQuestion {
   id: string;
   question: string;
-  kind: "meaning" | "keyword" | "unanswerable";
+  kind: "meaning" | "keyword" | "table" | "unanswerable";
   relevant: Label[];
 }
 
@@ -65,6 +65,42 @@ export const QUESTIONS: EvalQuestion[] = [
   q("code-slug", "ORGANIZATION_SLUG_TAKEN", "keyword", at("007-organizations.md", "organization_slug_taken")),
   q("code-model", "gemini-embedding-2", "keyword", at("012-embeddings.md", "gemini-embedding-2")),
   q("code-tsquery", "websearch_to_tsquery", "keyword", at("013-search.md", "websearch_to_tsquery")),
+  q("code-rollback", "UPDATE_ROLLBACK_FAILED", "keyword", at("032-least-privilege-deploys.md", "UPDATE_ROLLBACK_FAILED")),
+  q("code-jwt", "JWT_ACCESS_SECRET", "keyword", at("006-authentication.md", "JWT_ACCESS_SECRET")),
+  q("code-otel", "What is OTEL_EXPORTER_OTLP_ENDPOINT for?", "keyword", at("023-observability.md", "OTEL_EXPORTER_OTLP_ENDPOINT")),
+  q("code-drive", "DRIVE_API_DISABLED error", "keyword", at("043-google-drive.md", "DRIVE_API_DISABLED")),
+  q("code-email", "Why do I get EMAIL_ALREADY_REGISTERED?", "keyword", at("006-authentication.md", "EMAIL_ALREADY_REGISTERED")),
+  q("code-snapshot", "RemovalPolicy.SNAPSHOT", "keyword", at("033-backups-and-restore-drill.md", "RemovalPolicy.SNAPSHOT")),
+  q("code-mirrors", "registry-mirrors", "keyword", at("044-docker-hub-mirror.md", "registry-mirrors")),
+  q("code-google-lib", "Why is google-auth-library used?", "keyword", at("039-google-sign-in.md", "google-auth-library")),
+  q("code-role", "DeployRoleArn", "keyword", at("029-ci-deploy-oidc.md", "DeployRoleArn")),
+  q("code-alarm", "What does atlas-database-storage watch?", "keyword", at("030-alarms-and-autoscaling.md", "atlas-database-storage")),
+  // One row of a table (ADR-063), picked at random before any fix was tried.
+  q("worker-scaling", "Why isn't the background worker scaled automatically?", "table", at("030-alarms-and-autoscaling.md", "says little about the queue")),
+  q("proxy-limit", "Why did a 12 MB upload hang in the browser?", "table", at("022-web-documents.md", "stops at 10 MB by default")),
+  q("ip-spoof", "Can someone fake their IP address to get around rate limits?", "table", at("006-authentication.md", "proxy hop count")),
+  q("telemetry-first", "Why does telemetry have to load before the rest of the app?", "table", at("023-observability.md", "loaded later, they patch nothing")),
+  q("find-passage", "How does the viewer find the cited passage on a PDF page?", "table", at("040-source-viewer.md", "Match the passage's text on the page")),
+  q("bucket-setup", "Does the API create its own storage bucket when it starts?", "table", at("010-document-upload.md", "the API does not change infrastructure")),
+  q("flag-privacy", "If I flag an answer, will admins see who I am?", "table", at("042-answer-feedback.md", "without a name")),
+  q("chat-memory", "How much of the earlier conversation does chat remember?", "table", at("014-chat.md", "last 6 finished turns")),
+  q("alpine", "Why aren't the Docker images based on Alpine?", "table", at("024-production-images.md", "musl means different binaries")),
+  q("smoke-test", "Why doesn't the production smoke test sign up a new user?", "table", at("032-least-privilege-deploys.md", "leaves something behind whenever it fails midway")),
+  q("run-redis-down", "What happens to an agent run if Redis is down when the document is ready?", "table", at("020-agent-triggers.md", "the run still exists as")),
+  q("google-reissued", "What if someone signs in with the same email but a different Google account?", "table", at("039-google-sign-in.md", "reissued address looks like")),
+  q("audit-deleted", "Do audit records disappear when the person they mention is deleted?", "table", at("025-audit-log.md", "The record outlives")),
+  q("html-injection", "Could a malicious document inject HTML into the chat page?", "table", at("016-web-chat.md", "React escapes text")),
+  q("name-path", "Can an uploaded file's name change where it is stored?", "table", at("010-document-upload.md", "can never steer where a file is stored")),
+  q("audit-order", "How are two audit events stopped from taking the same position?", "table", at("025-audit-log.md", "must not claim the same place")),
+  q("error-alarm", "When does the alarm for server errors go off?", "table", at("030-alarms-and-autoscaling.md", "5xx status in 5 minutes")),
+  q("colleagues-chat", "Can my colleagues read my conversations?", "table", at("014-chat.md", "Questions can be sensitive")),
+  q("database-alarm", "What does the database CPU alarm mean?", "table", at("030-alarms-and-autoscaling.md", "burst credits are running out")),
+  q("api-cost", "What does running the API cost per month on AWS?", "table", at("028-aws-deployment.md", "$19.80")),
+  q("email-secrets", "Are invitation tokens kept in the email queue after sending?", "table", at("036-email-outbox.md", "Stored until sent, then cleared")),
+  q("signup-limit", "How many sign-ups can one IP address make in an hour?", "table", at("006-authentication.md", "10 per hour per IP")),
+  q("slide-number", "Why isn't the slide number stored in the page column?", "table", at("060-slides-as-sources.md", "must not span two slides")),
+  q("org-404", "Why do I get a 404 for an organization I'm not in?", "table", at("007-organizations.md", "would confirm that the organization exists")),
+  q("restore-time", "How long did restoring the database take in the drill?", "table", at("033-backups-and-restore-drill.md", "19m 23s")),
   q("refunds", "What is the company's refund policy?", "unanswerable"),
   q("ceo", "Who is the CEO?", "unanswerable"),
   q("pricing", "How much does the Pro plan cost per month?", "unanswerable"),
