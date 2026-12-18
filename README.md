@@ -237,6 +237,7 @@ Decisions and the reasoning behind them:
 - [ADR-054 Bounces and complaints](docs/adr/054-email-bounces-and-complaints.md)
 - [ADR-055 Images as sources](docs/adr/055-images-as-sources.md)
 - [ADR-056 Search when Gemini is slow](docs/adr/056-search-when-gemini-is-slow.md)
+- [ADR-057 Dates from documents](docs/adr/057-dates-from-documents.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions
