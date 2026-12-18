@@ -34,6 +34,23 @@ create an OAuth client ID of type "Web application" with the authorized redirect
 `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, and restart the API. Without them, the button
 doesn't show.
 
+Google Drive folders and Google Calendar (optional, ADR-043 and ADR-058) use the same OAuth
+client. In the same Google Cloud project:
+
+1. Enable the API under APIs & Services → Library.
+2. Add the scope to the consent screen, under Data Access.
+3. Add the redirect URI to the OAuth client.
+4. Add the Google accounts you'll connect as test users, under Audience.
+
+| | API | Scope | Redirect URI |
+|---|---|---|---|
+| Drive | Google Drive API | `https://www.googleapis.com/auth/drive.readonly` | `http://localhost:3000/api/v1/connectors/google-drive/callback` |
+| Calendar | Google Calendar API | `https://www.googleapis.com/auth/calendar.app.created` | `http://localhost:3000/api/v1/connectors/google-calendar/callback` |
+
+Then set `CONNECTOR_SECRET_KEY` in `.env` to the output of `openssl rand -base64 32`, and
+restart the API and the worker. Google can take a few minutes to apply a change. If it answers
+`redirect_uri_mismatch`, the URI on the client isn't exactly the one above.
+
 Traces and metrics (optional, ADR-023):
 
 ```bash

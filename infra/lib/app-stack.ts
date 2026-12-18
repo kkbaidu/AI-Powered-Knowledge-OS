@@ -29,9 +29,9 @@ export interface AppStackProps extends StackProps {
   /** The secret holding the Gemini API key, created by hand before the first deploy. */
   geminiSecretName: string;
   /**
-   * Google sign-in and the Drive connector (ADR-045), both created by hand with
+   * Google sign-in and the Drive and Calendar connectors (ADR-045), both created by hand with
    * deploy/set-google-oauth.sh: a JSON secret {clientId, clientSecret}, and the 32-byte key
-   * that seals Drive's tokens. Left out, Google is off: the button and Drive are hidden.
+   * that seals their tokens. Left out, Google is off: the button, Drive and Calendar are hidden.
    */
   google?: { oauthSecretName: string; connectorKeySecretName: string };
   /**
@@ -146,7 +146,7 @@ export class AppStack extends Stack {
       }),
     );
 
-    // Google: the API signs people in and connects Drive; the worker syncs Drive. The
+    // Google: the API signs people in, connects Drive and Calendar, and sends dates; the worker syncs Drive. The
     // release task needs neither, so it doesn't get them.
     if (props.google) {
       const oauth = secretsmanager.Secret.fromSecretNameV2(this, "GoogleOAuth", props.google.oauthSecretName);

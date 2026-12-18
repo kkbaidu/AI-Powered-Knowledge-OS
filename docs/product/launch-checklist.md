@@ -20,15 +20,15 @@ The code is done (ADR-047): the worker sends through SES's API with its own role
 | ☐ | Request SES production access in the SES console | Owner | Until then SES only sends to verified addresses, 200 a day. AWS usually answers within a day. Ask early. |
 | ☑ | Handle bounces and complaints | Code | SES reports them to a queue the worker reads; those addresses aren't mailed again, and the Team page marks the invitation (ADR-054). |
 
-## 2. Google (sign-in and Drive)
+## 2. Google (sign-in, Drive and Calendar)
 
 | | Item | Who | Notes |
 |---|---|---|---|
 | ☐ | Store the Google client and make the connector key: `deploy/set-google-oauth.sh` | Owner | ADR-045. It prints the redirect URIs. |
-| ☐ | In Google Cloud, register both redirect URIs for the production address, enable the Google Drive API, and add the `drive.readonly` scope to the consent screen | Owner | A missing Drive URI gives `redirect_uri_mismatch`. A disabled API now says so (PR 118). |
-| ☐ | Add each pilot user to the consent screen's test users | Owner | Until Google verifies the app, only test users can connect Drive (up to 100), and their Drive access lasts 7 days before reconnecting (ADR-043). |
+| ☐ | In Google Cloud, register all three redirect URIs for the production address, enable the Google Drive API and the Google Calendar API, and add the `drive.readonly` and `calendar.app.created` scopes to the consent screen | Owner | A missing URI gives `redirect_uri_mismatch`. If an API is off, Atlas says so when someone uses it. Enable them in the project that owns the OAuth client: another project doesn't count. |
+| ☐ | Add each pilot user to the consent screen's test users | Owner | Until Google verifies the app, only test users can connect Drive or Calendar (up to 100), and their access lasts 7 days before reconnecting (ADR-043). |
 | ☐ | Set `"google": true` in `infra/cdk.json` | Code | Only after the secrets exist, or the API and worker can't start. |
-| ☐ | Apply for Google's verification of `drive.readonly` | Owner | Needed past 100 users. It takes weeks and includes a yearly security assessment. Start it before you need it. |
+| ☐ | Apply for Google's verification of `drive.readonly` and `calendar.app.created` | Owner | Needed past 100 users. It takes weeks, and `drive.readonly` includes a yearly security assessment. Start it before you need it. The Data Access page shows whether Google counts the Calendar scope as sensitive (ADR-058). |
 
 ## 3. Deploy
 
@@ -47,6 +47,7 @@ The code is done (ADR-047): the worker sends through SES's API with its own role
 | ☐ | Run the launch check against a local production build, or a staging stack: `node deploy/launch-check.mjs <base>` | Owner | ADR-046. It needs Mailpit, so it can't run against production itself. |
 | ☐ | Walk the journey once on production, with a real inbox: sign up, confirm, invite a second address, upload, ask, open the source, flag an answer | Owner | This is the first release's measure: a new team gets a cited answer in under 10 minutes, without help. Time it. |
 | ☐ | Connect a Drive folder of real documents, with a mix of PDFs, Word files and Google Docs | Owner | Scanned pages are read from their images, up to 100 pages a document (ADR-048). Include a scan, and check its citations open on the right page. |
+| ☐ | Add a timetable's dates to Google Calendar, then disconnect it under Your account | Owner | Shows the Calendar API, scope and redirect URI are right (ADR-058). If the same Google account is connected to Drive, check Drive still syncs afterwards (ADR-059). |
 | ☑ | A privacy notice and terms of use, linked from sign-up | Code | `/privacy` and `/terms`, written from what the system does (ADR-050). |
 | ☐ | Fill in who runs Atlas and a contact address in `apps/web/src/lib/legal.ts`, and have both pages reviewed | Owner | Until both are set, the pages say they're a draft. A lawyer's review is worth it before paying customers. |
 | ☐ | Confirm the Gemini API key's Google Cloud project has billing turned on | Owner | The privacy notice says Gemini is used as a paid service, under which Google doesn't use the content to improve its products. On the free tier that isn't true, and the notice would be wrong. |
