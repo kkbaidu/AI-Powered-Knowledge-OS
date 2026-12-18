@@ -34,6 +34,6 @@ describe("keywordTerms", () => {
 describe("isCode", () => {
   it("knows a code from a word or a plain number", () => {
     for (const code of ["err_auth_401", "iam:passrole", "v2.1", "node.js", "inv-2041", "docs/adr/063"]) expect(isCode(code), code).toBe(true);
-    for (const word of ["password", "no-go", "5", "12:30", "e.g", "and/or", "q3"]) expect(isCode(word), word).toBe(false);
+    for (const word of ["refund", "no-go", "5", "12:30", "e.g", "and/or", "q3"]) expect(isCode(word), word).toBe(false);
   });
 });
