@@ -30,6 +30,10 @@ import {
 } from "../../auth/cookies.js";
 import { newAuthorizationRequest, type AuthorizationRequest, type OAuthProvider } from "../../auth/google.js";
 import { signInWithProvider } from "../../auth/oauth.service.js";
+import { REFRESH_TOKEN_CONTEXT as DRIVE_TOKEN } from "../../connectors/driveSync.js";
+import { revokeIfUnused } from "../../connectors/googleGrants.js";
+import { REFRESH_TOKEN_CONTEXT as CALENDAR_TOKEN, type CalendarDeps } from "../../dates/googleSync.js";
+import type { DriveDeps } from "./drive.js";
 import { AppError, AuthError } from "../../types/errors.js";
 import { rateLimit, resetRateLimit } from "../middleware/rateLimit.js";
 import { getAuth, requireAuth } from "../middleware/requireAuth.js";
@@ -43,6 +47,9 @@ export interface AuthRouterDeps {
   rateLimits?: AuthRateLimits;
   // Sign in with Google; absent when it isn't configured (ADR-039).
   google?: OAuthProvider;
+  // Only to end a deleted account's access at Google (ADR-059).
+  drive?: DriveDeps["drive"];
+  calendar?: CalendarDeps;
 }
 
 export function authRouter({
@@ -52,6 +59,8 @@ export function authRouter({
   appUrl,
   rateLimits = DEFAULT_AUTH_RATE_LIMITS,
   google,
+  drive,
+  calendar,
 }: AuthRouterDeps): Router {
   const router = Router();
   const limits = authRateLimitRules(rateLimits);
@@ -287,8 +296,14 @@ export function authRouter({
     async (req, res) => {
       const { body } = res.locals.validated as Validated<{ body: typeof deleteAccountBody }>;
       const userId = getAuth(res).userId;
-      await deleteAccount(db, userId, body);
+      const removed = await deleteAccount(db, userId, body);
       req.log.info({ userId }, "Account deleted");
+      if (calendar) {
+        for (const g of removed.calendar) await revokeIfUnused(db, calendar.google, g.googleEmail, calendar.secrets.open(g.refreshToken, CALENDAR_TOKEN));
+      }
+      if (drive) {
+        for (const g of removed.drive) await revokeIfUnused(db, drive.google, g.googleEmail, drive.secrets.open(g.refreshToken, DRIVE_TOKEN));
+      }
       clearRefreshCookie(res, auth);
       res.status(204).end();
     },

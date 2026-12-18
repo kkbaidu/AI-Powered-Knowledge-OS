@@ -93,7 +93,7 @@ Google Calendar is the calendar most of Atlas's users have, and Atlas already ha
 ## Known limitations
 - **Google's verification.** Whether `calendar.app.created` is "sensitive" is shown on the Cloud console's Data Access page, not in Google's docs. Until the app is verified, only test users can connect.
 - **Sending is synchronous.** A few hundred events take tens of seconds while the person waits. It's fine for timetables. A send cut off midway leaves part of the change made; the next send finishes it, because each send converges.
-- **Deleting an account doesn't revoke the Calendar token at Google.** The row and the sealed token are deleted with the account, so Atlas can't use it, but the grant stays listed in the person's Google account until they remove it.
+- **Deleting an account didn't revoke the Calendar token at Google,** and disconnecting Calendar also ended Drive syncs on the same Google account. Both are fixed in ADR-059.
 - **Google sync is one way.** Edits made in Google to Atlas's events are overwritten by the next send, and aren't read back.
 - **Drive and Calendar each have their own OAuth code** (`googleDrive.ts`, `googleCalendar.ts`). They're near-duplicates; a shared Google OAuth helper is a worthwhile clean-up.
 

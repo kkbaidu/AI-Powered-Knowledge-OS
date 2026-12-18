@@ -80,6 +80,8 @@ export function createApp(deps: AppDependencies): Express {
       appUrl: deps.appUrl ?? "http://localhost:3000",
       ...(deps.rateLimits ? { rateLimits: deps.rateLimits } : {}),
       ...(deps.google ? { google: deps.google } : {}),
+      ...(deps.drive ? { drive: deps.drive } : {}),
+      ...(deps.calendar ? { calendar: deps.calendar } : {}),
     }));
   app.use(
     "/api/v1/organizations",

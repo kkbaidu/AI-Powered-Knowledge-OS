@@ -23,9 +23,8 @@ import {
 } from "../../organizations/organizations.schemas.js";
 import { transferOwnership } from "../../organizations/transferOwnership.js";
 import { deleteOrganization } from "../../organizations/deleteOrganization.js";
-import { accountInUse } from "../../connectors/driveConnections.js";
+import { revokeIfUnused } from "../../connectors/googleGrants.js";
 import { REFRESH_TOKEN_CONTEXT } from "../../connectors/driveSync.js";
-import { logger } from "../../logger.js";
 import { createOrganization, toPublicOrganization } from "../../organizations/organizations.service.js";
 import { getAuth, requireAuth } from "../middleware/requireAuth.js";
 import {
@@ -132,20 +131,15 @@ export function organizationsRouter(deps: OrganizationsRouterDeps): Router {
       const { organizationId } = getMembership(res);
       const deleted = await deleteOrganization(db, organizationId, getAuth(res).userId, body.name);
       req.log.info({ organizationId, documents: deleted.documents }, "Organization deleted");
-      res.status(204).end();
-      // Drive access ends at Google too, unless the account still serves another
-      // organization (Google revokes the whole grant, not one token). Best effort, as when
-      // a folder is disconnected: the tokens are deleted here either way.
-      if (!deps.drive) return;
-      const { google, secrets } = deps.drive;
-      const emails = new Set<string>();
-      for (const grant of deleted.driveGrants) {
-        if (emails.has(grant.googleEmail)) continue;
-        emails.add(grant.googleEmail);
-        const refresh = secrets.open(grant.refreshToken, REFRESH_TOKEN_CONTEXT);
-        if (!refresh || (await accountInUse(db, grant.googleEmail, null))) continue;
-        await google.revoke(refresh).catch((err: unknown) => logger.warn({ err }, "Could not revoke a Drive token"));
+      // Drive access ends at Google too, unless another connection uses the account. Best
+      // effort, as when a folder is disconnected: the tokens are deleted here either way.
+      if (deps.drive) {
+        const { google, secrets } = deps.drive;
+        for (const grant of deleted.driveGrants) {
+          await revokeIfUnused(db, google, grant.googleEmail, secrets.open(grant.refreshToken, REFRESH_TOKEN_CONTEXT));
+        }
       }
+      res.status(204).end();
     },
   );
 
