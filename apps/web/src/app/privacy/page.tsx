@@ -35,6 +35,12 @@ export default function Privacy() {
           the folder you choose, never writes to Drive, and copies its supported files into the workspace.
         </li>
         <li>
+          <b>Google Calendar, if connected:</b> the Google account&apos;s email address and an encrypted access token, yours alone.
+          Atlas can only make calendars of its own and change the events in them; it can&apos;t see your other calendars or
+          events. When you add a document&apos;s dates, Google receives each event&apos;s title, time, place and the words it
+          came from. Disconnecting ends Atlas&apos;s access; the calendars it made stay yours.
+        </li>
+        <li>
           <b>An audit log</b> of who did what in an organization: sign-ins, invitations, role changes, uploads, deletions. It
           holds names, email addresses and IP addresses, never document text.
         </li>

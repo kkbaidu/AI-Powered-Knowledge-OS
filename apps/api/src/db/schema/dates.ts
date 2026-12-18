@@ -45,6 +45,13 @@ export const dateExtractions = pgTable(
     // Events the model gave whose quote wasn't in the passage it named: left out, counted.
     dropped: integer("dropped").notNull().default(0),
     model: text("model"),
+    // The Google calendar Atlas made for these events (ADR-058), in which Google account. A
+    // calendar of its own per document: hidden, shared or deleted in Google as one.
+    googleCalendarId: text("google_calendar_id"),
+    googleCalendarAccount: text("google_calendar_account"),
+    googleSyncedAt: timestamp("google_synced_at", { withTimezone: true }),
+    // Set while events are sent to Google, so two presses don't send them twice at once.
+    googleSyncStartedAt: timestamp("google_sync_started_at", { withTimezone: true }),
     ...timestamps,
   },
   (t) => [
@@ -91,3 +98,21 @@ export const proposedEvents = pgTable(
     check("proposed_events_end_date_after", sql`${t.endDate} is null or (${t.date} is not null and ${t.endDate} >= ${t.date})`),
   ],
 );
+
+// active: Atlas may add events. needs_reconnect: Google stopped accepting the token (revoked,
+// expired, password changed), so nothing is sent until the person connects again.
+export const calendarConnectionStatus = pgEnum("calendar_connection_status", ["active", "needs_reconnect"]);
+
+/* ───────────── calendar_connections ───────────── */
+// A person's Google Calendar (ADR-058): one per person, theirs alone. It may only make
+// calendars and manage the events in the calendars it made (calendar.app.created).
+export const calendarConnections = pgTable("calendar_connections", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  googleEmail: text("google_email").notNull(),
+  // Sealed with the connector key (infra/secretBox.ts); never stored or logged in clear.
+  refreshToken: text("refresh_token").notNull(),
+  status: calendarConnectionStatus("status").notNull().default("active"),
+  ...timestamps,
+});

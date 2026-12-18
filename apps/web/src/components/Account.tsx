@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import type { CalendarState } from "@/lib/calendar";
 import { ApiError, type Api } from "@/lib/api";
 import { AlertIcon, DownloadIcon, MenuIcon } from "./Icons";
 
@@ -33,6 +34,7 @@ export function AccountMain({ onOpenNav, ...props }: Props & { onOpenNav: () => 
           Signed in as <b>{props.me.email}</b>
           {props.me.displayName && <> ({props.me.displayName})</>}.
         </p>
+        <GoogleCalendar api={props.api} />
         <ExportData api={props.api} />
         <DeleteAccount {...props} />
       </div>
@@ -55,6 +57,67 @@ export function AccountPage({ onBack, ...props }: Props & { onBack: () => void }
         </p>
       </div>
     </main>
+  );
+}
+
+// The person's Google Calendar connection (ADR-058). Connecting happens where it's needed,
+// beside a document's dates; this is where to see it and end it. Hidden when the server
+// has no Google set up.
+function GoogleCalendar({ api }: { api: Api }) {
+  const [state, setState] = useState<CalendarState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.json<CalendarState>("/connectors/google-calendar").then(
+      (s) => !cancelled && setState(s),
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
+
+  async function disconnect() {
+    if (!window.confirm("Disconnect Google Calendar? Atlas stops adding events. The calendars it made stay in Google Calendar, for you to keep or delete.")) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.json("/connectors/google-calendar", { method: "DELETE" });
+      setState((s) => s && { ...s, connection: null });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not reach the server.");
+    }
+    setBusy(false);
+  }
+
+  if (!state?.available) return null;
+  const { connection } = state;
+  return (
+    <section className="ws-section" aria-labelledby="account-calendar-h">
+      <h2 id="account-calendar-h">Google Calendar</h2>
+      <p className="ws-none">
+        {connection
+          ? connection.status === "active"
+            ? <>Connected to <b>{connection.googleEmail}</b>. Atlas adds dates from documents to calendars of its own there, and can&apos;t see your other events.</>
+            : <>Google stopped accepting Atlas&apos;s access to <b>{connection.googleEmail}</b>. Connect again from a document&apos;s dates.</>
+          : "Not connected. To add a document's dates straight to Google Calendar, open its dates and choose Connect Google Calendar."}
+      </p>
+      {connection && (
+        <div>
+          <button type="button" className="btn btn-secondary" onClick={() => void disconnect()} disabled={busy}>
+            {busy ? "Disconnecting…" : "Disconnect"}
+          </button>
+        </div>
+      )}
+      {error && (
+        <div className="notice" role="alert">
+          <AlertIcon />
+          <p>{error}</p>
+        </div>
+      )}
+    </section>
   );
 }
 

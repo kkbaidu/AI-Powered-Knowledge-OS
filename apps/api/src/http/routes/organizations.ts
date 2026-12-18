@@ -57,6 +57,7 @@ export interface OrganizationsRouterDeps {
   agentModel?: AgentModel;
   // The Google Drive connector, when configured (ADR-043).
   drive?: DriveDeps["drive"];
+  calendar?: DriveDeps["calendar"];
 }
 
 export function organizationsRouter(deps: OrganizationsRouterDeps): Router {
@@ -182,6 +183,7 @@ export function organizationsRouter(deps: OrganizationsRouterDeps): Router {
       secureCookies: auth.secureCookies,
       rateLimiter,
       ...(deps.drive ? { drive: deps.drive } : {}),
+      ...(deps.calendar ? { calendar: deps.calendar } : {}),
     }));
   router.use("/:organizationId/sources", requireMembership(db), sourcesRouter(db));
   router.use("/:organizationId/quality", requireMembership(db), qualityRouter(db));

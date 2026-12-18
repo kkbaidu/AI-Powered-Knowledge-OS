@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError, type Api } from "@/lib/api";
 import { browserTimeZone, exportProblem, groupEvents, when } from "@/lib/dates";
+import type { CalendarState, ReturnTo } from "@/lib/calendar";
 import type { AtlasDocument, DateExtraction, ProposedEvent } from "@/lib/types";
 import { AlertIcon, CalendarIcon, DownloadIcon, EditIcon, SyncIcon } from "./Icons";
 
@@ -248,13 +249,16 @@ function Review({
       )}
 
       {events.length > 0 && (
-        <div className="dates-export">
-          <button type="button" className="btn btn-primary" onClick={() => void download()} disabled={problem !== null}>
-            <DownloadIcon />
-            Download calendar file{approved.length > 0 ? ` (${approved.length})` : ""}
-          </button>
-          <p className="fine">{problem ?? "Open the file to add the events to Google Calendar, Apple Calendar or Outlook."}</p>
-        </div>
+        <Export
+          api={api}
+          path={path}
+          extraction={extraction}
+          approved={approved.length}
+          problem={problem}
+          onDownload={() => void download()}
+          onSent={(saved) => onChange({ extraction: saved, events })}
+          documentName={document.name}
+        />
       )}
     </>
   );
@@ -384,3 +388,123 @@ function EventForm({ event, onDone, onSave }: { event: ProposedEvent; onDone: ()
     </li>
   );
 }
+
+// Where the approved events go (ADR-058): straight into Google Calendar, in a calendar Atlas
+// makes for this document, or into a calendar file for any other calendar.
+function Export({
+  api,
+  path,
+  extraction,
+  approved,
+  problem,
+  onDownload,
+  onSent,
+  documentName,
+}: {
+  api: Api;
+  path: string;
+  documentName: string;
+  extraction: DateExtraction;
+  approved: number;
+  problem: string | null;
+  onDownload: () => void;
+  onSent: (extraction: DateExtraction) => void;
+}) {
+  const [google, setGoogle] = useState<CalendarState | null>(null);
+  const [sending, setSending] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.json<CalendarState>("/connectors/google-calendar").then(
+      (state) => !cancelled && setGoogle(state),
+      () => !cancelled && setGoogle({ available: false, connection: null }),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
+
+  // Google sends the person back to these dates, via the hash (see ChatApp).
+  async function connect() {
+    setError(null);
+    const m = /organizations\/([^/]+)\/workspaces\/([^/]+)\/documents\/([^/]+)\/dates/.exec(path);
+    const returnTo: ReturnTo | undefined = m ? { organizationId: m[1]!, workspaceId: m[2]!, documentId: m[3]! } : undefined;
+    try {
+      const { url } = await api.json<{ url: string }>("/connectors/google-calendar/connect", { method: "POST", body: JSON.stringify({ returnTo }) });
+      window.location.assign(url);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not reach the server.");
+    }
+  }
+
+  async function send() {
+    setSending(true);
+    setError(null);
+    setDone(null);
+    try {
+      const result = await api.json<{ extraction: DateExtraction; sent: number; removed: number }>(`${path}/google`, { method: "POST" });
+      onSent(result.extraction);
+      const removed = result.removed > 0 ? `, and removed ${result.removed} you unticked` : "";
+      setDone(`${result.sent} ${result.sent === 1 ? "event is" : "events are"} in Google Calendar${removed}.`);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "CALENDAR_ACCESS_REVOKED") setGoogle((g) => g && g.connection && { ...g, connection: { ...g.connection, status: "needs_reconnect" } });
+      setError(err instanceof ApiError ? err.message : "Could not reach the server.");
+    }
+    setSending(false);
+  }
+
+  const connection = google?.connection ?? null;
+  const ready = connection?.status === "active";
+  const inGoogle = extraction.googleCalendar !== null;
+  const count = approved > 0 ? ` (${approved})` : "";
+
+  return (
+    <div className="dates-export">
+      <div className="dates-export-actions">
+        {google?.available &&
+          (ready ? (
+            <button type="button" className="btn btn-primary" onClick={() => void send()} disabled={problem !== null || sending}>
+              <CalendarIcon />
+              {sending ? "Sending…" : `${inGoogle ? "Update" : "Add to"} Google Calendar${count}`}
+            </button>
+          ) : (
+            <button type="button" className="btn btn-primary" onClick={() => void connect()} disabled={problem !== null}>
+              <CalendarIcon />
+              {connection ? "Connect Google Calendar again" : "Connect Google Calendar"}
+            </button>
+          ))}
+        <button type="button" className={google?.available ? "btn btn-secondary" : "btn btn-primary"} onClick={onDownload} disabled={problem !== null}>
+          <DownloadIcon />
+          Download calendar file{google?.available ? "" : count}
+        </button>
+      </div>
+      {error && <Notice text={error} />}
+      <p className="fine" role="status">
+        {problem ??
+          done ??
+          (ready
+            ? inGoogle
+              ? `In its own calendar, "${calendarName(documentName)}", in ${connection.googleEmail}. Sending again brings it in line with what's ticked.`
+              : `Atlas makes a calendar for this document in ${connection.googleEmail}, and changes only that calendar.`
+            : google?.available
+              ? connection
+                ? "Google stopped accepting Atlas's access. Connect again to send events."
+                : "Atlas asks Google only to make calendars of its own and add events to them. It can't see your other events."
+              : "Open the file to add the events to Google Calendar, Apple Calendar or Outlook.")}
+        {done && (
+          <>
+            {" "}
+            <a className="text-link" href="https://calendar.google.com/" target="_blank" rel="noreferrer">
+              Open Google Calendar
+            </a>
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
+// The calendar's name in Google, as the API names it (dates/googleSync.ts).
+const calendarName = (documentName: string) => `${documentName.replace(/\.[^.]+$/, "") || documentName} (Atlas)`;

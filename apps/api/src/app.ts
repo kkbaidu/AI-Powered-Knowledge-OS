@@ -11,6 +11,8 @@ import type { OAuthProvider } from "./auth/google.js";
 import { organizationsRouter } from "./http/routes/organizations.js";
 import { acceptInvitationRouter } from "./http/routes/invitations.js";
 import { driveCallbackRouter, type DriveDeps } from "./http/routes/drive.js";
+import { calendarRouter } from "./http/routes/calendar.js";
+import type { CalendarDeps } from "./dates/googleSync.js";
 import { createDb } from "./db/client.js";
 import type { RateLimiter } from "./infra/rateLimiter.js";
 import type { AgentModel } from "./ai/agentModel.js";
@@ -43,6 +45,8 @@ export type AppDependencies = HealthDeps & {
   google?: OAuthProvider;
   // The Google Drive connector, when configured (ADR-043).
   drive?: DriveDeps["drive"];
+  // Google Calendar for dates read from documents, when configured (ADR-058).
+  calendar?: CalendarDeps;
 };
 
 // Exported so a test can prove the largest legitimate auth body still fits.
@@ -90,7 +94,12 @@ export function createApp(deps: AppDependencies): Express {
       ...(deps.chatModel ? { chatModel: deps.chatModel } : {}),
       ...(deps.agentModel ? { agentModel: deps.agentModel } : {}),
       ...(deps.drive ? { drive: deps.drive } : {}),
+      ...(deps.calendar ? { calendar: deps.calendar } : {}),
     }),
+  );
+  app.use(
+    "/api/v1/connectors",
+    calendarRouter({ db, auth: deps.auth, appUrl: deps.appUrl ?? "http://localhost:3000", ...(deps.calendar ? { calendar: deps.calendar } : {}) }),
   );
   app.use(
     "/api/v1/connectors",

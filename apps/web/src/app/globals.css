@@ -716,6 +716,7 @@ select.field { appearance: none; padding-right: 2.2rem; cursor: pointer;
 .date-form .wide { grid-column: 1 / -1; }
 .date-form-actions { display: flex; gap: 0.4rem; }
 .dates-export { display: grid; justify-items: start; gap: 0.5rem; padding-top: 0.25rem; }
+.dates-export-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .dates-reading { margin: 0; }
 
 @media (max-width: 560px) {

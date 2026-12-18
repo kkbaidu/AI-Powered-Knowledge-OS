@@ -186,6 +186,8 @@ export interface DateExtraction {
   termStart: string | null;
   termEnd: string | null;
   dropped: number;
+  // In Google Calendar (ADR-058): which account, and when it was last sent there.
+  googleCalendar: { account: string | null; syncedAt: string | null } | null;
   updatedAt: string;
 }
 
