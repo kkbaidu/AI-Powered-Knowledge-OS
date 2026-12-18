@@ -72,6 +72,8 @@ export function describeEvent(e: AuditEvent): Part[] {
         : [who, " uploaded ", name, " to ", workspace];
     case "document.deleted":
       return [who, " deleted ", name];
+    case "document.reprocessed":
+      return m.name ? [who, " had ", name, " read again"] : [who, ` had ${m.count === 1 ? "1 document" : `${Number(m.count)} documents`} read again in `, workspace];
     case "agent.created":
       return [who, " created the agent ", name];
     case "agent.updated":

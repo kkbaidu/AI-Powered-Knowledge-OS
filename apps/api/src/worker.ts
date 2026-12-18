@@ -25,6 +25,7 @@ import { createTaskProtection, protectWhileBusy } from "./infra/taskProtection.j
 import { deleteExpiredSessions } from "./auth/sessions.repository.js";
 import { removeDeletedFiles } from "./documents/fileDeletions.js";
 import { createDocumentWorker } from "./ingestion/documentWorker.js";
+import { deleteReplacedChunks } from "./ingestion/ingestion.repository.js";
 import { sweepQueuedRuns, sweepUnfinished } from "./ingestion/sweep.js";
 import { logger } from "./logger.js";
 import { observeQueue, shutdownTelemetry, withSpan } from "./telemetry/index.js";
@@ -90,6 +91,9 @@ async function runSweep() {
     const files = await removeDeletedFiles(db, storage);
     if (files.removed + files.failed > 0) logger.info(files, "Removed deleted files from storage");
     if (files.stuck > 0) logger.error({ stuck: files.stuck }, "Deleted files that storage keeps refusing to remove");
+    // Passages of an earlier reading that no answer cites (ADR-064).
+    const replaced = await deleteReplacedChunks(db);
+    if (replaced > 0) logger.info({ count: replaced }, "Deleted replaced passages");
     // Sessions 30 days past their last use, with their device and IP (ADR-050).
     const sessions = await deleteExpiredSessions(db);
     if (sessions > 0) logger.info({ count: sessions }, "Deleted expired sessions");

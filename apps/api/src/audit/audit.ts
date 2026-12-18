@@ -32,6 +32,7 @@ export const AUDIT_ACTIONS = [
   "workspace.member_removed",
   "document.uploaded",
   "document.deleted",
+  "document.reprocessed",
   "agent.created",
   "agent.updated",
   "agent.deleted",

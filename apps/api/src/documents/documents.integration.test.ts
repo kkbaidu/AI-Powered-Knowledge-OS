@@ -69,6 +69,9 @@ describe("uploading", () => {
       origin: "upload",
       uploadedBy: owner.userId,
       createdAt: expect.any(String),
+      outdated: false,
+      rereading: false,
+      rereadFailed: false,
     });
     expect(documentQueue.add).toHaveBeenCalledWith(doc.id);
     expect(filesIn(workspace.id)).toEqual([`${orgId}/${workspace.id}/${doc.id}`]);

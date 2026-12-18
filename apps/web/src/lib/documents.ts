@@ -70,7 +70,10 @@ export const STATUS_LABEL: Record<DocumentStatus, string> = {
 };
 
 // Still being worked on in the background: the list looks again until these settle.
-export const inProgress = (d: Pick<AtlasDocument, "status">) => d.status === "uploaded" || d.status === "processing";
+export const inProgress = (d: Pick<AtlasDocument, "status" | "rereading">) => d.status === "uploaded" || d.status === "processing" || d.rereading;
+
+// Documents worth reading again, leaving out those already on their way.
+export const toReadAgain = (list: Pick<AtlasDocument, "outdated" | "rereading">[]) => list.filter((d) => d.outdated && !d.rereading).length;
 
 // Why processing gave up, and what to do about it.
 export function failureText(reason: AtlasDocument["failureReason"]): string {
@@ -84,6 +87,6 @@ export function failureText(reason: AtlasDocument["failureReason"]): string {
     case "too_much_text":
       return "The file has more text than one document may hold. Split it into smaller files.";
     default:
-      return "Processing kept failing. Delete it and add it again.";
+      return "Processing kept failing. The cause may have passed.";
   }
 }

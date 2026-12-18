@@ -7,6 +7,7 @@ import { logger } from "../logger.js";
 import { BusinessRuleError, NotFoundError } from "../types/errors.js";
 import type { Workspace } from "../workspaces/workspaces.repository.js";
 import { deleteDocumentRow, insertDocumentIfNew, type Document } from "./documents.repository.js";
+import { isOutdated } from "../ingestion/readerVersion.js";
 import { detectMimeType } from "./fileTypes.js";
 
 export interface DocumentDeps {
@@ -18,7 +19,11 @@ export interface DocumentDeps {
 export type PublicDocument = Pick<
   Document,
   "id" | "name" | "mimeType" | "sizeBytes" | "status" | "failureReason" | "origin" | "uploadedBy" | "createdAt"
->;
+> & {
+  outdated: boolean; // Atlas reads this type of file better now than when it read this one (ADR-064)
+  rereading: boolean; // and it's on its way; search uses the current passages meanwhile
+  rereadFailed: boolean;
+};
 
 export function toPublicDocument(d: Document): PublicDocument {
   return {
@@ -31,6 +36,9 @@ export function toPublicDocument(d: Document): PublicDocument {
     origin: d.origin, // "agent": an agent's note (ADR-020)
     uploadedBy: d.uploadedBy,
     createdAt: d.createdAt,
+    outdated: isOutdated(d),
+    rereading: d.reprocessRequestedAt !== null,
+    rereadFailed: d.reprocessFailure !== null,
   };
 }
 

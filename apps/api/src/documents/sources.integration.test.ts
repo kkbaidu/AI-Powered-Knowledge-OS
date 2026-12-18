@@ -75,6 +75,7 @@ describe("opening a cited source", () => {
     expect(res.headers["cache-control"]).toBe("private, no-store");
     expect(res.body.data).toEqual({
       chunkId: cited.id,
+      citedIds: [cited.id],
       document: { id: doc.id, name: doc.name, mimeType: "text/markdown", workspace: { id: policies.id, name: "Policies" } },
       passages: chunks.map((c) => ({ id: c.id, position: c.position, section: c.section, page: c.page, content: c.content })),
     });

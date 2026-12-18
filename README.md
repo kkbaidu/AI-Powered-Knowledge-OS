@@ -261,6 +261,7 @@ Decisions and the reasoning behind them:
 - [ADR-061 Spreadsheets as sources](docs/adr/061-spreadsheets-as-sources.md)
 - [ADR-062 Totals from a whole spreadsheet](docs/adr/062-spreadsheet-totals.md)
 - [ADR-063 Finding one row of a table](docs/adr/063-finding-one-row-of-a-table.md)
+- [ADR-064 Reading documents again](docs/adr/064-reading-documents-again.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

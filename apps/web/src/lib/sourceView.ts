@@ -9,7 +9,8 @@ export interface Passage {
 }
 
 export interface OpenedSource {
-  chunkId: string;
+  chunkId: string; // the cited passage
+  citedIds: string[]; // every passage to mark: more than one when the document was read again since (ADR-064)
   document: { id: string; name: string; mimeType: string; workspace: { id: string; name: string } };
   passages: Passage[];
 }
@@ -55,13 +56,13 @@ const SEPARATOR = "\n\n";
 // sentence on the boundary keeps its context). Read in order, that would print them twice,
 // so each block shows only what is new. The cited passage stays whole: its repeated start
 // is marked at the end of the block before it.
-export function readingBlocks(passages: Passage[], citedId: string): ReadingBlock[] {
+export function readingBlocks(passages: Passage[], ...citedIds: string[]): ReadingBlock[] {
   const blocks: ReadingBlock[] = [];
   passages.forEach((passage, i) => {
     const before = passages[i - 1];
     const repeated = before && before.section === passage.section ? repeatedStart(before.content, passage.content) : 0;
     const heading = passage.section && passage.section !== before?.section ? passage.section : null;
-    const cited = passage.id === citedId;
+    const cited = citedIds.includes(passage.id);
     const table = parseTextTable(passage.content);
     if (table) {
       const rows = table.rows.map((r) => ({ ...r, cited }));
@@ -80,7 +81,7 @@ export function readingBlocks(passages: Passage[], citedId: string): ReadingBloc
       // The repeat, minus its separator, is the tail of the block before: mark it there.
       const tail = passage.content.slice(0, repeated - SEPARATOR.length);
       const last = previous.segments.pop()!;
-      previous.segments.push({ text: last.text.slice(0, last.text.length - tail.length), cited: false }, { text: tail, cited: true });
+      previous.segments.push({ ...last, text: last.text.slice(0, last.text.length - tail.length) }, { text: tail, cited: true });
     }
     blocks.push({
       id: passage.id,
