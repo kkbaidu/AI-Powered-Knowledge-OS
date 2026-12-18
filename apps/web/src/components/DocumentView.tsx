@@ -96,17 +96,19 @@ function ReadingView({ source, scrollToCited = true }: { source: OpenedSource; s
       {blocks.map((block, b) => (
         <section key={block.id}>
           {block.heading && <h3>{block.heading.split(" > ").at(-1)}</h3>}
-          <p>
-            {block.segments.map((segment, i) => {
-              if (!segment.cited) return <span key={i}>{segment.text}</span>;
-              const ref = firstCited === `${b}:${i}` ? citedRef : undefined;
-              return (
-                <mark key={i} ref={ref} className="cited">
-                  {segment.text}
-                </mark>
-              );
-            })}
-          </p>
+          {block.segments.some((s) => s.text) && (
+            <p>
+              {block.segments.map((segment, i) => {
+                if (!segment.cited) return <span key={i}>{segment.text}</span>;
+                const ref = firstCited === `${b}:${i}` ? citedRef : undefined;
+                return (
+                  <mark key={i} ref={ref} className="cited">
+                    {segment.text}
+                  </mark>
+                );
+              })}
+            </p>
+          )}
         </section>
       ))}
     </article>

@@ -15,6 +15,7 @@ describe("detectMimeType", () => {
     ["a.pdf", "%PDF-1.7 ...", "application/pdf"],
     ["A.PDF", "%PDF-1.4", "application/pdf"],
     ["a.docx", "PK\x03\x04rest", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+    ["deck.pptx", "PK\x03\x04rest", "application/vnd.openxmlformats-officedocument.presentationml.presentation"],
     ["a.txt", "héllo", "text/plain"],
     ["notes.v2.md", "# Title", "text/markdown"],
     ["board.png", "\x89PNG\r\n\x1a\nIHDR", "image/png"],
@@ -43,7 +44,7 @@ describe("detectMimeType", () => {
     expect(codeOf(() => detectMimeType("big.png", big))).toBe("FILE_TOO_LARGE");
   });
 
-  it.each(["a.gif", "a.heic", "a.exe", "a.html", "a.svg", "noextension", ".pdf", "a.pdf.exe", "a.constructor"])(
+  it.each(["a.gif", "a.heic", "a.ppt", "a.exe", "a.html", "a.svg", "noextension", ".pdf", "a.pdf.exe", "a.constructor"])(
     "refuses the unsupported name %s",
     (name) => {
       expect(codeOf(() => detectMimeType(name, Buffer.from("%PDF-")))).toBe("UNSUPPORTED_FILE_TYPE");

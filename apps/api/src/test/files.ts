@@ -4,6 +4,45 @@ import { strToU8, zipSync } from "fflate";
 export const docx = (body: string) =>
   Buffer.from(zipSync({ "word/document.xml": strToU8(`<w:document><w:body>${body}</w:body></w:document>`) }));
 
+export interface TestSlide {
+  title?: string;
+  body?: string; // raw XML: see shape() below
+  notes?: string;
+  hidden?: boolean;
+}
+
+// A text box, or a placeholder when given a type, with one paragraph for each line.
+export const shape = (text: string, type?: string) =>
+  `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Shape"/><p:cNvSpPr/><p:nvPr>${type ? `<p:ph type="${type}"/>` : ""}</p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>${text
+    .split("\n")
+    .map((line) => `<a:p><a:r><a:rPr lang="en-GB"/><a:t>${line}</a:t></a:r></a:p>`)
+    .join("")}</p:txBody></p:sp>`;
+
+// A presentation as PowerPoint lays one out. The files are numbered backwards, so a reader
+// that trusts their names instead of the presentation's order gets the slides wrong.
+export function pptx(...slides: TestSlide[]): Buffer {
+  const files: Record<string, Uint8Array> = {};
+  const add = (name: string, xml: string) => (files[name] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n${xml}`));
+  const link = (id: string, type: string, target: string) =>
+    `<Relationship Id="${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${type}" Target="${target}"/>`;
+  const fileNumber = (i: number) => slides.length - i;
+  slides.forEach((s, i) => {
+    const n = fileNumber(i);
+    add(
+      `ppt/slides/slide${n}.xml`,
+      `<p:sld xmlns:a="a" xmlns:p="p"${s.hidden ? ' show="0"' : ""}><p:cSld><p:spTree>${s.title ? shape(s.title, "title") : ""}${s.body ?? ""}${shape(String(i + 1), "sldNum")}</p:spTree></p:cSld></p:sld>`,
+    );
+    add(
+      `ppt/slides/_rels/slide${n}.xml.rels`,
+      `<Relationships>${link("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml")}${s.notes ? link("rId2", "notesSlide", `../notesSlides/notesSlide${n}.xml`) : ""}</Relationships>`,
+    );
+    if (s.notes) add(`ppt/notesSlides/notesSlide${n}.xml`, `<p:notes>${shape(s.notes, "body")}${shape(String(i + 1), "sldNum")}</p:notes>`);
+  });
+  add("ppt/presentation.xml", `<p:presentation><p:sldIdLst>${slides.map((_, i) => `<p:sldId id="${256 + i}" r:id="rId${i + 1}"/>`).join("")}</p:sldIdLst></p:presentation>`);
+  add("ppt/_rels/presentation.xml.rels", `<Relationships>${slides.map((_, i) => link(`rId${i + 1}`, "slide", `slides/slide${fileNumber(i)}.xml`)).join("")}</Relationships>`);
+  return Buffer.from(zipSync(files));
+}
+
 // Stands for a scanned page in pdf(): one image covering the whole page, and no text.
 export const SCAN = "\u0000scan";
 

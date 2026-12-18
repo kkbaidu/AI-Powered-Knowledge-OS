@@ -257,6 +257,7 @@ Decisions and the reasoning behind them:
 - [ADR-057 Dates from documents](docs/adr/057-dates-from-documents.md)
 - [ADR-058 Dates into Google Calendar](docs/adr/058-dates-into-google-calendar.md)
 - [ADR-059 Ending Google access](docs/adr/059-ending-google-access.md)
+- [ADR-060 Slides as sources](docs/adr/060-slides-as-sources.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

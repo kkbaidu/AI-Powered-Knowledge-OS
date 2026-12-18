@@ -46,7 +46,7 @@ The code is done (ADR-047): the worker sends through SES's API with its own role
 |---|---|---|---|
 | ☐ | Run the launch check against a local production build, or a staging stack: `node deploy/launch-check.mjs <base>` | Owner | ADR-046. It needs Mailpit, so it can't run against production itself. |
 | ☐ | Walk the journey once on production, with a real inbox: sign up, confirm, invite a second address, upload, ask, open the source, flag an answer | Owner | This is the first release's measure: a new team gets a cited answer in under 10 minutes, without help. Time it. |
-| ☐ | Connect a Drive folder of real documents, with a mix of PDFs, Word files and Google Docs | Owner | Scanned pages are read from their images, up to 100 pages a document (ADR-048). Include a scan, and check its citations open on the right page. |
+| ☐ | Connect a Drive folder of real documents, with a mix of PDFs, Word files, slide decks and Google's own Docs and Slides | Owner | Scanned pages are read from their images, up to 100 pages a document (ADR-048). Include a scan, and check its citations open on the right page. |
 | ☐ | Add a timetable's dates to Google Calendar, then disconnect it under Your account | Owner | Shows the Calendar API, scope and redirect URI are right (ADR-058). If the same Google account is connected to Drive, check Drive still syncs afterwards (ADR-059). |
 | ☑ | A privacy notice and terms of use, linked from sign-up | Code | `/privacy` and `/terms`, written from what the system does (ADR-050). |
 | ☐ | Fill in who runs Atlas and a contact address in `apps/web/src/lib/legal.ts`, and have both pages reviewed | Owner | Until both are set, the pages say they're a draft. A lawyer's review is worth it before paying customers. |
@@ -61,4 +61,4 @@ The code is done (ADR-047): the worker sends through SES's API with its own role
 - Run the restore drill monthly (ADR-033).
 
 ## Known gaps pilots will notice
-Sheets and Slides, SharePoint, billing, and SAML sign-in. All are outside the first release on purpose (`first-release.md`, "Not in this release"). Scanned PDFs, also on that list at first, are now read (ADR-048).
+Spreadsheets, SharePoint, billing, and SAML sign-in. All are outside the first release on purpose (`first-release.md`, "Not in this release"). Scanned PDFs, also on that list at first, are now read (ADR-048), and so are slide decks (ADR-060).
