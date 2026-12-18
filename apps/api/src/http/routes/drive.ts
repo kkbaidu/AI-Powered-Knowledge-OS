@@ -1,10 +1,8 @@
 import type { RateLimiter } from "../../infra/rateLimiter.js";
 import type { CalendarDeps } from "../../dates/googleSync.js";
-import { Router, type CookieOptions, type Request, type Response } from "express";
+import { Router, type Response } from "express";
 import { z } from "zod";
 import { recordAudit } from "../../audit/audit.js";
-import { newAuthorizationRequest, type AuthorizationRequest } from "../../auth/google.js";
-import { readCookie } from "../../auth/cookies.js";
 import {
   chooseFolder,
   connectionDocumentIds,
@@ -17,13 +15,15 @@ import {
 } from "../../connectors/driveConnections.js";
 import { REFRESH_TOKEN_CONTEXT } from "../../connectors/driveSync.js";
 import { revokeIfUnused } from "../../connectors/googleGrants.js";
-import { DRIVE_SCOPE, DriveAccessRevoked, DriveError, type GoogleDrive } from "../../connectors/googleDrive.js";
+import { DRIVE_SCOPE, DriveError, type GoogleDrive } from "../../connectors/googleDrive.js";
+import { GoogleAccessRevoked } from "../../connectors/googleOAuth.js";
 import type { Database } from "../../db/client.js";
 import { driveConnections } from "../../db/schema/index.js";
 import { deleteDocument, type DocumentDeps } from "../../documents/documents.service.js";
 import type { SecretBox } from "../../infra/secretBox.js";
 import { AppError, BusinessRuleError, NotFoundError } from "../../types/errors.js";
 import { eq } from "drizzle-orm";
+import { googleConnect } from "../googleConnect.js";
 import { getAuth } from "../middleware/requireAuth.js";
 import { getMembership, requirePermission } from "../middleware/requireMembership.js";
 import { getWorkspace } from "../middleware/requireWorkspace.js";
@@ -53,18 +53,24 @@ export interface DriveDeps extends DocumentDeps {
   secureCookies: boolean;
 }
 
-const CALLBACK_PATH = "/api/v1/connectors/google-drive/callback";
-const ATTEMPT_COOKIE = "oauth_drive";
-const ATTEMPT_CONTEXT = "drive.attempt";
-// Like the sign-in cookie: Lax, so it comes back on Google's redirect; 10 minutes; only
-// on the callback. Sealed, so the browser can neither read nor change what it carries.
-const attemptCookie = (secure: boolean): CookieOptions => ({ httpOnly: true, secure, sameSite: "lax", path: CALLBACK_PATH });
-
-interface Attempt extends AuthorizationRequest {
+interface Attempt {
   userId: string;
   organizationId: string;
   workspaceId: string;
 }
+
+const connectFlow = ({ db, appUrl, secureCookies }: DriveDeps) =>
+  googleConnect<Attempt>({
+    db,
+    name: "Drive",
+    callbackPath: "/api/v1/connectors/google-drive/callback",
+    cookie: "oauth_drive",
+    context: "drive.attempt",
+    scope: DRIVE_SCOPE,
+    notGranted: "drive_not_granted",
+    appUrl,
+    secureCookies,
+  });
 
 const unavailable = () => new AppError({ code: "CONNECTOR_UNAVAILABLE", message: "Google Drive is not set up on this server", statusCode: 503 });
 const notConnected = () => new NotFoundError("This workspace has no Google Drive folder", "DRIVE_NOT_CONNECTED");
@@ -91,6 +97,7 @@ export async function toPublicConnection(db: Database, c: DriveConnection) {
 export function driveRouter(deps: DriveDeps): Router {
   const { db } = deps;
   const router = Router();
+  const connect = connectFlow(deps);
   router.use(requirePermission("integration.manage"));
 
   const connected = async (res: Response) => {
@@ -107,10 +114,10 @@ export function driveRouter(deps: DriveDeps): Router {
     const { google: drive, secrets } = google();
     const refresh = secrets.open(connection.refreshToken, REFRESH_TOKEN_CONTEXT);
     try {
-      if (!refresh) throw new DriveAccessRevoked("Token cannot be opened");
+      if (!refresh) throw new GoogleAccessRevoked("Token cannot be opened");
       return await drive.accessToken(refresh);
     } catch (err) {
-      if (!(err instanceof DriveAccessRevoked)) throw err;
+      if (!(err instanceof GoogleAccessRevoked)) throw err;
       await db.update(driveConnections).set({ status: "needs_reconnect", lastError: "access_revoked" }).where(eq(driveConnections.id, connection.id));
       throw new BusinessRuleError("Google no longer lets Atlas read this Drive. Connect again.", "DRIVE_ACCESS_REVOKED");
     }
@@ -128,18 +135,12 @@ export function driveRouter(deps: DriveDeps): Router {
   // person back to the callback below.
   router.post("/connect", async (_req, res) => {
     refuseIfArchived(res);
-    const { google: drive, secrets } = google();
-    const attempt: Attempt = {
-      ...newAuthorizationRequest(),
+    const url = connect.start(res, google(), {
       userId: getAuth(res).userId,
       organizationId: getMembership(res).organizationId,
       workspaceId: getWorkspace(res).id,
-    };
-    res.cookie(ATTEMPT_COOKIE, secrets.seal(JSON.stringify(attempt), ATTEMPT_CONTEXT), {
-      ...attemptCookie(deps.secureCookies),
-      maxAge: 10 * 60 * 1000,
     });
-    res.status(200).json({ success: true, data: { url: drive.authorizationUrl(attempt, `${deps.appUrl}${CALLBACK_PATH}`) } });
+    res.status(200).json({ success: true, data: { url } });
   });
 
   // The folder picker: a folder's subfolders, or at the top, My Drive and shared drives.
@@ -239,41 +240,19 @@ export function driveRouter(deps: DriveDeps): Router {
 export function driveCallbackRouter(deps: DriveDeps): Router {
   const { db } = deps;
   const router = Router();
+  const connect = connectFlow(deps);
   const back = (res: Response, workspaceId: string | null, error?: string) => {
     const where = workspaceId ? `&workspace=${workspaceId}` : "";
     res.redirect(303, `${deps.appUrl}/#${error ? `drive-error=${error}` : "drive=connected"}${where}`);
   };
 
-  router.get("/google-drive/callback", async (req: Request, res: Response) => {
-    const sealed = readCookie(req, ATTEMPT_COOKIE);
-    res.clearCookie(ATTEMPT_COOKIE, attemptCookie(deps.secureCookies)); // one use, whatever happens next
+  router.get("/google-drive/callback", async (req, res) => {
+    const returned = await connect.finish(req, res, deps.drive);
+    const workspaceId = returned.attempt?.workspaceId ?? null;
     if (!deps.drive) return back(res, null, "unavailable");
     const { google: drive, secrets } = deps.drive;
-    const opened = sealed ? secrets.open(sealed, ATTEMPT_CONTEXT) : null;
-    const attempt = opened ? (JSON.parse(opened) as Attempt) : null;
-    const workspaceId = attempt?.workspaceId ?? null;
-    if (req.query.error === "access_denied") return back(res, workspaceId, "cancelled");
-
-    // The state must match this browser's attempt. Otherwise someone could finish their
-    // own connection in your browser, and your Drive would fill their workspace.
-    const { code, state } = req.query;
-    if (!attempt || typeof code !== "string" || typeof state !== "string" || state !== attempt.state) {
-      req.log.warn({ hasAttempt: Boolean(attempt) }, "Drive connect: state missing or mismatched");
-      return back(res, workspaceId, "failed");
-    }
-
-    let granted: Awaited<ReturnType<GoogleDrive["exchange"]>>;
-    try {
-      granted = await drive.exchange(code, attempt, `${deps.appUrl}${CALLBACK_PATH}`);
-    } catch (err) {
-      req.log.error({ err }, "Drive connect: code exchange failed");
-      return back(res, workspaceId, "failed");
-    }
-    const discard = () => revokeIfUnused(db, drive, granted.email, granted.refreshToken);
-    if (!granted.scopes.includes(DRIVE_SCOPE)) {
-      await discard();
-      return back(res, workspaceId, "drive_not_granted");
-    }
+    if (returned.error !== undefined) return back(res, workspaceId, returned.error);
+    const { attempt, granted, discard } = returned;
 
     // Ten minutes have passed at most, but rights can change: check them again now.
     const pending = {

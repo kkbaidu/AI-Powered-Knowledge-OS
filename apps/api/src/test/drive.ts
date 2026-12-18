@@ -1,11 +1,11 @@
 import {
   DRIVE_SCOPE,
-  DriveAccessRevoked,
   DriveError,
   FOLDER_TYPE,
   type DriveFile,
   type GoogleDrive,
 } from "../connectors/googleDrive.js";
+import { GoogleAccessRevoked } from "../connectors/googleOAuth.js";
 
 // An in-memory Google Drive for tests: one account, a tree of folders and files, and the
 // OAuth steps. Change `files`, `folders` or `revoked` between syncs to play the user's edits.
@@ -33,7 +33,7 @@ export function createFakeDrive() {
       return { refreshToken: "refresh-token", email: state.email, scopes: state.scopes };
     },
     async accessToken(refreshToken) {
-      if (state.revoked || refreshToken !== "refresh-token") throw new DriveAccessRevoked("revoked");
+      if (state.revoked || refreshToken !== "refresh-token") throw new GoogleAccessRevoked("revoked");
       return "access-token";
     },
     async revoke(refreshToken) {
