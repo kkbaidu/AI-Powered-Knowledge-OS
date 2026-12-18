@@ -1,7 +1,8 @@
+import { posix } from "node:path";
 import { strFromU8, unzipSync } from "fflate";
 import { UnprocessableFileError } from "./failure.js";
 
-// What Word and PowerPoint files share: a zip of XML parts. There is no general XML parser
+// What Word, PowerPoint and Excel files share: a zip of XML parts. There is no general XML parser
 // here, so there are no external entities to attack; each format reads only its own tags.
 const MAX_XML_BYTES = 50 * 1024 * 1024;
 
@@ -30,3 +31,19 @@ export function decodeEntities(text: string): string {
     return code <= 0x10ffff ? String.fromCodePoint(code) : "";
   });
 }
+
+// A part's links to others: relationship id to the part's full name in the zip.
+export function relationships(parts: Map<string, string>, part: string): Map<string, string> {
+  const folder = posix.dirname(part);
+  const xml = parts.get(`${folder}/_rels/${posix.basename(part)}.rels`) ?? "";
+  const links = new Map<string, string>();
+  for (const [, attributes] of xml.matchAll(/<Relationship\s([^<>]*)>/g)) {
+    const id = attribute(attributes!, "Id");
+    const target = attribute(attributes!, "Target");
+    if (id && target) links.set(id, target.startsWith("/") ? target.slice(1) : posix.join(folder, target));
+  }
+  return links;
+}
+
+export const attribute = (attributes: string, name: string) =>
+  new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(attributes)?.[1];

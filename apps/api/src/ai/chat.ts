@@ -8,6 +8,8 @@ export interface ChatModel {
 export interface ChatRequest {
   system: string;
   messages: { role: "user" | "model"; text: string }[]; // oldest first, ending with the user
+  // Let the model think briefly first: slower and dearer, for work such as reading a table.
+  thorough?: boolean;
   // When set, the reply is JSON matching this schema (Gemini's OpenAPI subset), not prose.
   responseSchema?: Record<string, unknown>;
 }
