@@ -18,6 +18,7 @@ import {
   sessions,
   users,
   workspaces,
+  calendarConnections,
 } from "../db/schema/index.js";
 import { NotFoundError } from "../types/errors.js";
 
@@ -37,6 +38,12 @@ export async function exportAccount(db: Database, userId: string) {
       .select({ email: oauthIdentities.email, linkedAt: oauthIdentities.createdAt })
       .from(oauthIdentities)
       .where(and(eq(oauthIdentities.userId, userId), eq(oauthIdentities.provider, "google")));
+
+    // Google Calendar, if connected (ADR-058): which account, never the token.
+    const [calendar] = await tx
+      .select({ email: calendarConnections.googleEmail, status: calendarConnections.status, connectedAt: calendarConnections.createdAt })
+      .from(calendarConnections)
+      .where(eq(calendarConnections.userId, userId));
 
     const sessionRows = await tx
       .select({
@@ -157,6 +164,7 @@ export async function exportAccount(db: Database, userId: string) {
         status: user.status,
         createdAt: user.createdAt,
         signIn: { password: user.passwordHash !== null, google: google[0] ?? null },
+        googleCalendar: calendar ?? null,
       },
       sessions: sessionRows,
       organizations: memberships.map(({ ownerId, ...m }) => ({ ...m, owner: ownerId === userId })),

@@ -11,6 +11,7 @@ import { createGeminiAgent } from "./ai/geminiAgent.js";
 import { createGeminiChat } from "./ai/geminiChat.js";
 import { createDocumentQueue } from "./infra/documentQueue.js";
 import { createGoogleProvider } from "./auth/google.js";
+import { createGoogleCalendar } from "./connectors/googleCalendar.js";
 import { createGoogleDrive } from "./connectors/googleDrive.js";
 import { createSecretBox } from "./infra/secretBox.js";
 import { createS3Storage } from "./infra/storage.js";
@@ -50,6 +51,8 @@ async function main() {
     appUrl: config.email.appUrl,
     ...(config.google ? { google: createGoogleProvider(config.google) } : {}),
     ...(config.drive ? { drive: { google: createGoogleDrive(config.drive), secrets: createSecretBox(config.drive.secretKey) } } : {}),
+    // Google Calendar (ADR-058): the same OAuth client and connector key as Drive.
+    ...(config.drive ? { calendar: { google: createGoogleCalendar(config.drive), secrets: createSecretBox(config.drive.secretKey) } } : {}),
     isShuttingDown: () => shuttingDown,
   });
   const server = createServer(app);

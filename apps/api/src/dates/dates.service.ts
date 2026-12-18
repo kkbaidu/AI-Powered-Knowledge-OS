@@ -56,6 +56,8 @@ export function toPublicExtraction(extraction: DateExtraction) {
     termStart: extraction.termStart,
     termEnd: extraction.termEnd,
     dropped: extraction.dropped,
+    // In Google Calendar, and when it was last sent there (ADR-058).
+    googleCalendar: extraction.googleCalendarId ? { account: extraction.googleCalendarAccount, syncedAt: extraction.googleSyncedAt?.toISOString() ?? null } : null,
     updatedAt: extraction.updatedAt.toISOString(),
   };
 }

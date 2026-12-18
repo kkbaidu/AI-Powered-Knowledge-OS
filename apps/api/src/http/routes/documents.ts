@@ -13,6 +13,7 @@ import { isSyncedDocument } from "../../connectors/driveConnections.js";
 import { parseFileName } from "../../documents/fileTypes.js";
 import type { RateLimiter } from "../../infra/rateLimiter.js";
 import { datesRouter } from "./dates.js";
+import type { CalendarDeps } from "../../dates/googleSync.js";
 import { BusinessRuleError, ValidationError } from "../../types/errors.js";
 import { getAuth } from "../middleware/requireAuth.js";
 import { requirePermission } from "../middleware/requireMembership.js";
@@ -35,7 +36,7 @@ function documentId(req: Request): string {
 }
 
 // Mounted at .../workspaces/:workspaceId/documents, behind requireWorkspace.
-export function documentsRouter(deps: DocumentDeps & { rateLimiter?: RateLimiter }): Router {
+export function documentsRouter(deps: DocumentDeps & { rateLimiter?: RateLimiter; calendar?: CalendarDeps }): Router {
   const { db, storage } = deps;
   const router = Router();
   router.use(requirePermission("document.read"));
@@ -87,7 +88,10 @@ export function documentsRouter(deps: DocumentDeps & { rateLimiter?: RateLimiter
   });
 
   // Dates read from the document, for the person's calendar (ADR-057).
-  router.use("/:documentId/dates", datesRouter({ db, ...(deps.rateLimiter ? { rateLimiter: deps.rateLimiter } : {}) }));
+  router.use(
+    "/:documentId/dates",
+    datesRouter({ db, ...(deps.rateLimiter ? { rateLimiter: deps.rateLimiter } : {}), ...(deps.calendar ? { calendar: deps.calendar } : {}) }),
+  );
 
   router.get("/:documentId/content", async (req, res) => {
     const document = await loadDocument(req, getWorkspace(res).id);

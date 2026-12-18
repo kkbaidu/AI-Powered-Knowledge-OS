@@ -7,12 +7,24 @@ import { findDocument, type Document } from "../../documents/documents.repositor
 import { documentNotFound } from "../../documents/documents.service.js";
 import type { Database } from "../../db/client.js";
 import type { RateLimiter } from "../../infra/rateLimiter.js";
-import { BusinessRuleError, NotFoundError } from "../../types/errors.js";
+import { AppError, BusinessRuleError, NotFoundError } from "../../types/errors.js";
+import { sendToGoogle, type CalendarDeps } from "../../dates/googleSync.js";
 import { rateLimit, type RateLimitRuleSpec } from "../middleware/rateLimit.js";
 import { getAuth } from "../middleware/requireAuth.js";
 import { requirePermission } from "../middleware/requireMembership.js";
 import { getWorkspace } from "../middleware/requireWorkspace.js";
 import { validate, type Validated } from "../middleware/validate.js";
+
+function termNeeded(err: unknown): unknown {
+  if (!(err instanceof TermNeededError)) return err;
+  return new BusinessRuleError(
+    err.missing === "start" ? "Set when the term starts: weekly events begin then." : "Set when the term ends: weekly events repeat until then.",
+    "TERM_NEEDED",
+  );
+}
+
+// Sending to Google: each send is many calls on the person's Google account.
+export const GOOGLE_RATE_LIMIT: RateLimitRuleSpec = { name: "dates-google", limit: 20, windowSeconds: 600, key: (_req, res) => getAuth(res).userId };
 
 // Each reading is a Gemini call over the whole document.
 export const DATES_RATE_LIMIT: RateLimitRuleSpec = { name: "dates-read", limit: 10, windowSeconds: 600, key: (_req, res) => getAuth(res).userId };
@@ -37,7 +49,7 @@ const statusBody = z.object({ ids: z.array(z.uuid()).min(1).max(500), status: z.
 
 // Mounted at .../documents/:documentId/dates, behind document.read. Everything here is the
 // signed-in person's own reading: nobody else's is reachable (ADR-057).
-export function datesRouter({ db, rateLimiter }: { db: Database; rateLimiter?: RateLimiter }): Router {
+export function datesRouter({ db, rateLimiter, calendar }: { db: Database; rateLimiter?: RateLimiter; calendar?: CalendarDeps }): Router {
   const router = Router({ mergeParams: true });
 
   async function loadDocument(req: Request, res: Response): Promise<Document> {
@@ -116,16 +128,29 @@ export function datesRouter({ db, rateLimiter }: { db: Database; rateLimiter?: R
     try {
       ics = toIcs(extraction, approved, document.name);
     } catch (err) {
-      if (!(err instanceof TermNeededError)) throw err;
-      throw new BusinessRuleError(
-        err.missing === "start" ? "Set when the term starts: weekly events begin then." : "Set when the term ends: weekly events repeat until then.",
-        "TERM_NEEDED",
-      );
+      throw termNeeded(err);
     }
     const base = document.name.replace(/\.[^.]+$/, "") || "dates";
     res.attachment(`${base} - dates.ics`);
     res.set({ "Content-Type": "text/calendar; charset=utf-8", "Cache-Control": "private, no-store" });
     res.status(200).send(ics);
+  });
+
+  // Makes the document's Google calendar match the approved events (ADR-058). Rate-limited
+  // like reading: each send is up to a few hundred calls to Google on the person's account.
+  router.post("/google", ...(rateLimiter ? [rateLimit(rateLimiter, [GOOGLE_RATE_LIMIT])] : []), async (req, res) => {
+    if (!calendar) throw new AppError({ code: "CONNECTOR_UNAVAILABLE", message: "Google Calendar is not set up on this server", statusCode: 503 });
+    const { document, extraction } = await loadExtraction(req, res);
+    if (extraction.status !== "ready") throw new BusinessRuleError("These dates are still being read", "DATES_NOT_READY");
+    let result: Awaited<ReturnType<typeof sendToGoogle>>;
+    try {
+      result = await sendToGoogle({ db, calendar }, extraction, await listEvents(db, extraction.id), document.name);
+    } catch (err) {
+      throw termNeeded(err);
+    }
+    req.log.info({ extractionId: extraction.id, sent: result.sent, removed: result.removed }, "Dates sent to Google Calendar");
+    const fresh = (await findExtraction(db, document.id, getAuth(res).userId))!;
+    res.status(200).json({ success: true, data: { extraction: toPublicExtraction(fresh), sent: result.sent, removed: result.removed } });
   });
 
   return router;
