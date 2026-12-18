@@ -1,15 +1,14 @@
-import { Router, type CookieOptions, type Request, type Response } from "express";
+import { Router } from "express";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { newAuthorizationRequest, type AuthorizationRequest } from "../../auth/google.js";
-import { readCookie } from "../../auth/cookies.js";
 import type { Config } from "../../config.js";
-import { CALENDAR_SCOPE, type GoogleCalendar } from "../../connectors/googleCalendar.js";
+import { CALENDAR_SCOPE } from "../../connectors/googleCalendar.js";
 import { revokeIfUnused } from "../../connectors/googleGrants.js";
 import { REFRESH_TOKEN_CONTEXT, type CalendarDeps } from "../../dates/googleSync.js";
 import type { Database } from "../../db/client.js";
 import { calendarConnections } from "../../db/schema/index.js";
 import { AppError } from "../../types/errors.js";
+import { googleConnect } from "../googleConnect.js";
 import { getAuth, requireAuth } from "../middleware/requireAuth.js";
 import { validate, type Validated } from "../middleware/validate.js";
 
@@ -22,18 +21,11 @@ export interface CalendarRouterDeps {
   calendar?: CalendarDeps;
 }
 
-const CALLBACK_PATH = "/api/v1/connectors/google-calendar/callback";
-const ATTEMPT_COOKIE = "oauth_calendar";
-const ATTEMPT_CONTEXT = "calendar.attempt";
-// As Drive's: Lax so it comes back on Google's redirect, 10 minutes, only on the callback,
-// and sealed, so the browser can neither read nor change it.
-const attemptCookie = (secure: boolean): CookieOptions => ({ httpOnly: true, secure, sameSite: "lax", path: CALLBACK_PATH });
-
 // Where to send the person back to: the dates they were about to add, if any.
 const returnTo = z.object({ organizationId: z.uuid(), workspaceId: z.uuid(), documentId: z.uuid() });
 const connectBody = z.object({ returnTo: returnTo.optional() });
 
-interface Attempt extends AuthorizationRequest {
+interface Attempt {
   userId: string;
   returnTo?: z.infer<typeof returnTo>;
 }
@@ -44,6 +36,17 @@ export function calendarRouter(deps: CalendarRouterDeps): Router {
   const { db } = deps;
   const router = Router();
   const signedIn = requireAuth({ auth: deps.auth, db });
+  const connect = googleConnect<Attempt>({
+    db,
+    name: "Calendar",
+    callbackPath: "/api/v1/connectors/google-calendar/callback",
+    cookie: "oauth_calendar",
+    context: "calendar.attempt",
+    scope: CALENDAR_SCOPE,
+    notGranted: "calendar_not_granted",
+    appUrl: deps.appUrl,
+    secureCookies: deps.auth.secureCookies,
+  });
   const google = () => {
     if (!deps.calendar) throw unavailable();
     return deps.calendar;
@@ -64,10 +67,8 @@ export function calendarRouter(deps: CalendarRouterDeps): Router {
   // back to the callback below.
   router.post("/google-calendar/connect", signedIn, validate({ body: connectBody }), async (_req, res) => {
     const { body } = res.locals.validated as Validated<{ body: typeof connectBody }>;
-    const { google: calendar, secrets } = google();
-    const attempt: Attempt = { ...newAuthorizationRequest(), userId: getAuth(res).userId, ...(body.returnTo ? { returnTo: body.returnTo } : {}) };
-    res.cookie(ATTEMPT_COOKIE, secrets.seal(JSON.stringify(attempt), ATTEMPT_CONTEXT), { ...attemptCookie(deps.auth.secureCookies), maxAge: 10 * 60 * 1000 });
-    res.status(200).json({ success: true, data: { url: calendar.authorizationUrl(attempt, `${deps.appUrl}${CALLBACK_PATH}`) } });
+    const url = connect.start(res, google(), { userId: getAuth(res).userId, ...(body.returnTo ? { returnTo: body.returnTo } : {}) });
+    res.status(200).json({ success: true, data: { url } });
   });
 
   // The calendars Atlas made stay in Google: they're the person's now, to keep or delete.
@@ -82,40 +83,17 @@ export function calendarRouter(deps: CalendarRouterDeps): Router {
 
   // Google sends the person back here. A navigation, not a fetch: it answers with a
   // redirect to the web app, with what happened after "#" for the page to show.
-  router.get("/google-calendar/callback", async (req: Request, res: Response) => {
-    const sealed = readCookie(req, ATTEMPT_COOKIE);
-    res.clearCookie(ATTEMPT_COOKIE, attemptCookie(deps.auth.secureCookies)); // one use, whatever happens next
-    const opened = sealed && deps.calendar ? deps.calendar.secrets.open(sealed, ATTEMPT_CONTEXT) : null;
-    const attempt = opened ? (JSON.parse(opened) as Attempt) : null;
+  router.get("/google-calendar/callback", async (req, res) => {
+    const returned = await connect.finish(req, res, deps.calendar);
     const back = (error?: string) => {
-      const target = attempt?.returnTo;
+      const target = returned.attempt?.returnTo;
       const where = target ? `&org=${target.organizationId}&workspace=${target.workspaceId}&document=${target.documentId}` : "";
       res.redirect(303, `${deps.appUrl}/#${error ? `calendar-error=${error}` : "calendar=connected"}${where}`);
     };
     if (!deps.calendar) return back("unavailable");
     const { google: calendar, secrets } = deps.calendar;
-    if (req.query.error === "access_denied") return back("cancelled");
-
-    // The state must match this browser's attempt. Otherwise someone could finish their own
-    // connection in your browser, and your events would go to their calendar.
-    const { code, state } = req.query;
-    if (!attempt || typeof code !== "string" || typeof state !== "string" || state !== attempt.state) {
-      req.log.warn({ hasAttempt: Boolean(attempt) }, "Calendar connect: state missing or mismatched");
-      return back("failed");
-    }
-
-    let granted: Awaited<ReturnType<GoogleCalendar["exchange"]>>;
-    try {
-      granted = await calendar.exchange(code, attempt, `${deps.appUrl}${CALLBACK_PATH}`);
-    } catch (err) {
-      req.log.error({ err }, "Calendar connect: code exchange failed");
-      return back("failed");
-    }
-    const discard = () => revokeIfUnused(db, calendar, granted.email, granted.refreshToken);
-    if (!granted.scopes.includes(CALENDAR_SCOPE)) {
-      await discard();
-      return back("calendar_not_granted");
-    }
+    if (returned.error !== undefined) return back(returned.error);
+    const { attempt, granted, discard } = returned;
 
     const [previous] = await db.select().from(calendarConnections).where(eq(calendarConnections.userId, attempt.userId));
     try {

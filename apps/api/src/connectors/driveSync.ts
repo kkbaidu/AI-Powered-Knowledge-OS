@@ -17,7 +17,6 @@ import {
 } from "./driveConnections.js";
 import {
   DOCX_TYPE,
-  DriveAccessRevoked,
   DriveError,
   FOLDER_TYPE,
   GOOGLE_DOC_TYPE,
@@ -28,6 +27,7 @@ import {
   type GoogleDrive,
   XLSX_TYPE,
 } from "./googleDrive.js";
+import { GoogleAccessRevoked } from "./googleOAuth.js";
 import { MAX_IMAGE_BYTES } from "../documents/fileTypes.js";
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024; // as an upload (MAX_FILE_SIZE)
@@ -172,7 +172,7 @@ export async function syncConnection(deps: SyncDeps, connection: DriveConnection
     token = await drive.accessToken(refreshToken);
     listed = await listTree(drive, token, connection.folderId);
   } catch (err) {
-    if (err instanceof DriveAccessRevoked) return stop("access_revoked", "needs_reconnect");
+    if (err instanceof GoogleAccessRevoked) return stop("access_revoked", "needs_reconnect");
     if (err instanceof DriveError) {
       log.warn({ err }, "Drive sync could not list the folder");
       return stop(err.code);
@@ -255,7 +255,7 @@ async function fetchOne(
       await save({ contentKey: null, documentId: null, skipped: "too_large" });
       return "skipped";
     }
-    if (err instanceof DriveAccessRevoked) throw err;
+    if (err instanceof GoogleAccessRevoked) throw err;
     // Kept as it was (with the old document, if any), and tried again next sync.
     logger.warn({ err, fileId: file.id }, "Drive sync could not download a file");
     await save({ contentKey: known?.contentKey ?? null, documentId: known?.documentId ?? null, skipped: "download_failed" });

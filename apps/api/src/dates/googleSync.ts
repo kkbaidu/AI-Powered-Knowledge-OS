@@ -1,5 +1,6 @@
 import { and, eq, isNull, lt, or } from "drizzle-orm";
-import { CalendarAccessRevoked, CalendarError, type GoogleCalendar, type GoogleEvent } from "../connectors/googleCalendar.js";
+import { CalendarError, type GoogleCalendar, type GoogleEvent } from "../connectors/googleCalendar.js";
+import { GoogleAccessRevoked } from "../connectors/googleOAuth.js";
 import type { Database } from "../db/client.js";
 import { calendarConnections, dateExtractions } from "../db/schema/index.js";
 import type { SecretBox } from "../infra/secretBox.js";
@@ -105,7 +106,7 @@ export async function sendToGoogle(
   const { google, secrets } = calendar;
   try {
     const refresh = secrets.open(connection.refreshToken, REFRESH_TOKEN_CONTEXT);
-    if (!refresh) throw new CalendarAccessRevoked("Token cannot be opened");
+    if (!refresh) throw new GoogleAccessRevoked("Token cannot be opened");
     const token = await google.accessToken(refresh);
 
     // The calendar made last time, if it's still there in this account; else a new one.
@@ -137,7 +138,7 @@ export async function sendToGoogle(
     return { calendarId, sent: wanted.length, removed: stale.length };
   } catch (err) {
     await db.update(dateExtractions).set({ googleSyncStartedAt: null }).where(eq(dateExtractions.id, extraction.id));
-    if (err instanceof CalendarAccessRevoked) {
+    if (err instanceof GoogleAccessRevoked) {
       await db.update(calendarConnections).set({ status: "needs_reconnect" }).where(eq(calendarConnections.userId, extraction.userId));
       throw new BusinessRuleError("Google no longer lets Atlas add events. Connect Google Calendar again.", "CALENDAR_ACCESS_REVOKED");
     }

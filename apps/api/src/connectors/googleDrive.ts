@@ -1,12 +1,9 @@
-import { codeChallenge, type AuthorizationRequest } from "../auth/google.js";
+import { createGoogleOAuth, isApiDisabled, refusalReasons, type GoogleClientOptions, type GoogleOAuth } from "./googleOAuth.js";
 
 // Google Drive, as the connector needs it (ADR-043): an OAuth flow that yields a refresh
 // token for one Google account, and read-only calls on that account's files. Production
 // talks to Google over HTTPS; tests pass a fake with the same shape (test/drive.ts).
 
-const AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth";
-const TOKEN_URL = "https://oauth2.googleapis.com/token";
-const REVOKE_URL = "https://oauth2.googleapis.com/revoke";
 const API = "https://www.googleapis.com/drive/v3";
 
 // Read-only, and every file the account can see: a folder's later files can only be
@@ -38,11 +35,6 @@ export interface DriveFolder {
   name: string;
 }
 
-// Google no longer accepts the refresh token: revoked, expired, or the password changed.
-// Nothing works until someone connects again.
-export class DriveAccessRevoked extends Error {
-  override name = "DriveAccessRevoked";
-}
 // A call failed for a reason worth naming to the person: e.g. the folder was deleted, or
 // the account lost access to it. `code` is stored, never Google's message.
 export class DriveError extends Error {
@@ -61,11 +53,8 @@ export class DriveError extends Error {
 export async function driveFailure(res: Response, what: string): Promise<DriveError> {
   if (res.status === 404) return new DriveError("folder_not_found", `Drive answered 404 for ${what}`);
   if (res.status === 403) {
-    const body = (await res.json().catch(() => null)) as {
-      error?: { errors?: { reason?: string }[]; details?: { reason?: string }[] };
-    } | null;
-    const reasons = [...(body?.error?.errors ?? []), ...(body?.error?.details ?? [])].map((e) => e.reason);
-    if (reasons.includes("accessNotConfigured") || reasons.includes("SERVICE_DISABLED")) {
+    const reasons = await refusalReasons(res);
+    if (isApiDisabled(reasons)) {
       return new DriveError("drive_api_disabled", `The Google Drive API is disabled (${what})`);
     }
     // Google exports its own files only up to 10 MB, which a deck full of pictures passes.
@@ -74,17 +63,7 @@ export async function driveFailure(res: Response, what: string): Promise<DriveEr
   return new DriveError("drive_unavailable", `Drive answered ${res.status} for ${what}`);
 }
 
-export interface GoogleDrive {
-  authorizationUrl(request: AuthorizationRequest, redirectUri: string): string;
-  // Swaps the code for a refresh token. `scopes` is what the person actually granted:
-  // Google lets them untick Drive on the consent screen.
-  exchange(
-    code: string,
-    request: AuthorizationRequest,
-    redirectUri: string,
-  ): Promise<{ refreshToken: string; email: string; scopes: string[] }>;
-  accessToken(refreshToken: string): Promise<string>;
-  revoke(refreshToken: string): Promise<void>;
+export interface GoogleDrive extends GoogleOAuth {
   // A folder's direct children: files and folders, not in the trash.
   children(token: string, folderId: string): AsyncIterable<DriveFile>;
   folder(token: string, folderId: string): Promise<DriveFolder>;
@@ -94,13 +73,8 @@ export interface GoogleDrive {
   download(token: string, file: DriveFile, maxBytes: number): Promise<Buffer>;
 }
 
-interface Options {
-  clientId: string;
-  clientSecret: string;
-  fetch?: typeof fetch;
-}
-
-export function createGoogleDrive({ clientId, clientSecret, fetch: doFetch = fetch }: Options): GoogleDrive {
+export function createGoogleDrive(options: GoogleClientOptions): GoogleDrive {
+  const doFetch = options.fetch ?? fetch;
   const call = (url: string, init: RequestInit = {}) => doFetch(url, { ...init, signal: AbortSignal.timeout(30_000) });
 
   async function api<T>(token: string, path: string, params: Record<string, string>): Promise<T> {
@@ -109,74 +83,8 @@ export function createGoogleDrive({ clientId, clientSecret, fetch: doFetch = fet
     return (await res.json()) as T;
   }
 
-  async function tokens(body: Record<string, string>) {
-    const res = await call(TOKEN_URL, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ ...body, client_id: clientId, client_secret: clientSecret }),
-    });
-    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-    if (json.error === "invalid_grant") throw new DriveAccessRevoked("Google refused the refresh token");
-    if (!res.ok) throw new DriveError("drive_unavailable", `Google token endpoint answered ${res.status}`);
-    return json;
-  }
-
   return {
-    authorizationUrl(request, redirectUri) {
-      const params = new URLSearchParams({
-        client_id: clientId,
-        redirect_uri: redirectUri,
-        response_type: "code",
-        scope: `openid email ${DRIVE_SCOPE}`,
-        state: request.state,
-        code_challenge: codeChallenge(request.codeVerifier),
-        code_challenge_method: "S256",
-        // offline + consent: Google sends a refresh token only on a fresh consent.
-        access_type: "offline",
-        prompt: "consent select_account",
-        include_granted_scopes: "false",
-      });
-      return `${AUTHORIZE_URL}?${params}`;
-    },
-
-    async exchange(code, request, redirectUri) {
-      const json = await tokens({
-        grant_type: "authorization_code",
-        code,
-        code_verifier: request.codeVerifier,
-        redirect_uri: redirectUri,
-      }).catch((err: unknown) => {
-        // A refused code is a failed connection, not a revoked one.
-        throw err instanceof DriveAccessRevoked ? new DriveError("drive_unavailable", "Google refused the code") : err;
-      });
-      const { refresh_token: refreshToken, id_token: idToken, scope } = json;
-      if (typeof refreshToken !== "string" || typeof idToken !== "string") {
-        throw new DriveError("drive_unavailable", "Google sent no refresh token or ID token");
-      }
-      // Straight from Google's token endpoint over TLS, and used only to show which
-      // account is connected, so its claims are read without checking the signature
-      // (OpenID Connect Core 3.1.3.7 allows this for the token endpoint's own response).
-      const claims = JSON.parse(Buffer.from(idToken.split(".")[1] ?? "", "base64url").toString("utf8")) as { email?: unknown };
-      return {
-        refreshToken,
-        email: typeof claims.email === "string" ? claims.email.toLowerCase() : "unknown",
-        scopes: typeof scope === "string" ? scope.split(" ") : [],
-      };
-    },
-
-    async accessToken(refreshToken) {
-      const json = await tokens({ grant_type: "refresh_token", refresh_token: refreshToken });
-      if (typeof json.access_token !== "string") throw new DriveError("drive_unavailable", "Google sent no access token");
-      return json.access_token;
-    },
-
-    async revoke(refreshToken) {
-      await call(REVOKE_URL, {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ token: refreshToken }),
-      });
-    },
+    ...createGoogleOAuth(options, { scope: DRIVE_SCOPE, unavailable: (message) => new DriveError("drive_unavailable", message) }),
 
     async *children(token, folderId) {
       let pageToken: string | undefined;
