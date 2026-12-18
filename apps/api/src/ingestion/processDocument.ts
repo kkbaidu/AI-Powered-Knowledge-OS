@@ -78,10 +78,18 @@ export async function processDocument(
     if (blocks.length === 0) throw new UnprocessableFileError("no_text");
     const chunks = chunkBlocks(blocks);
     // Before the transaction: never hold database locks while waiting on the network.
-    const vectors = await withSpan("document.embed", { "atlas.document.chunks": chunks.length }, () =>
-      embedder.embedDocuments(chunks.map((chunk) => ({ title: [document.name, chunk.section].filter(Boolean).join(" > "), text: chunk.content }))),
+    const texts = chunks.flatMap((chunk) => {
+      const title = [document.name, chunk.section].filter(Boolean).join(" > ");
+      return (chunk.rowTexts ?? [chunk.content]).map((text) => ({ title, text }));
+    });
+    const vectors = await withSpan("document.embed", { "atlas.document.chunks": chunks.length, "atlas.document.vectors": texts.length }, () =>
+      embedder.embedDocuments(texts),
     );
-    const embedded = chunks.map((chunk, i) => ({ ...chunk, embedding: vectors[i]! }));
+    let next = 0;
+    const embedded = chunks.map(({ rowTexts, ...chunk }) => {
+      const [embedding, ...rowEmbeddings] = vectors.slice(next, (next += rowTexts?.length ?? 1));
+      return { ...chunk, embedding: embedding!, rowEmbeddings };
+    });
     const saved = await withSpan("document.store", {}, () => saveChunks(db, document, embedded, embedder.model));
     recordDocumentAttempt(took(), "ready", document.mimeType);
     log.info({ chunks: chunks.length, scannedPages, saved: saved !== null, agentRuns: saved?.queuedRuns.length ?? 0 }, "Document processed");

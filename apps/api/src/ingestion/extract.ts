@@ -6,7 +6,7 @@ import { decodeEntities, readParts } from "./ooxml.js";
 import { parseCsv } from "./csv.js";
 import { parsePptx } from "./pptx.js";
 import { parseXlsx } from "./xlsx.js";
-import { cleanText, createOutline, type Block } from "./text.js";
+import { cleanText, createOutline, type Block, type TextTable } from "./text.js";
 
 export { UnprocessableFileError, type FailureReason } from "./failure.js";
 
@@ -116,6 +116,11 @@ export function parsePlainText(text: string): Block[] {
 // It must end in "." or ":" or stand on its own line: "**Health.** ...", "**Status:** ...".
 const LEAD_IN = /^\*\*([^*\n]{1,80}?)(?:[.:]\*\*|\*\*[.:]|\*\*(?=[ \t]*(?:\n|$)))[ \t]*\n?/;
 
+// The line of dashes under a table's headings: "| --- | :---: |".
+// Checked cell by cell: one pattern for the whole line could take for ever on a hostile one.
+const isTableRule = (line: string) =>
+  line.includes("|") && line.trim().replace(/^\||\|$/g, "").split("|").every((cell) => /^:?-+:?$/.test(cell.trim()));
+
 export function parseMarkdown(text: string): Block[] {
   const outline = createOutline();
   let lines: string[] = [];
@@ -128,7 +133,12 @@ export function parseMarkdown(text: string): Block[] {
       outline.heading(level + 1, leadIn[1]!.trim());
       paragraph = paragraph.slice(leadIn[0].length);
     }
-    outline.paragraph(paragraph);
+    const own = paragraph.split("\n");
+    const rule = /^ {0,3}(```|~~~)/m.test(paragraph) ? -1 : own.findIndex((l, i) => i > 0 && own[i - 1]!.includes("|") && isTableRule(l));
+    if (rule > 0 && rule < own.length - 1) {
+      outline.paragraph(own.slice(0, rule - 1).join("\n")); // a line of text right above it
+      outline.table({ head: own.slice(rule - 1, rule + 1).join("\n"), rows: own.slice(rule + 1) });
+    } else outline.paragraph(paragraph);
     lines = [];
   };
 
@@ -156,29 +166,84 @@ function parseDocx(content: Uint8Array): Block[] {
   return parseWordXml(xml);
 }
 
-// Reads only the tags that matter: paragraphs, their heading style, and text.
+interface WordTable {
+  paragraphs: { text: string; level: number }[]; // as they came, in case it isn't data
+  rows: string[][];
+  row: string[];
+  cell: string[]; // the paragraphs of the cell being read
+  span: number; // columns it covers
+  continued: boolean; // the cell above, merged down into this row
+}
+
+// Reads only the tags that matter: paragraphs, their heading style, text, and tables.
 export function parseWordXml(xml: string): Block[] {
   const outline = createOutline();
-  const tags = /<w:pStyle w:val="([^"<]*)"|<w:t(?: [^<>]*)?>([^<]*)<|<w:(tab|br|cr)(?: [^<>]*)?\/>|<\/w:(p|tabs)>/g;
+  const tags =
+    /<w:pStyle w:val="([^"<]*)"|<w:t(?: [^<>]*)?>([^<]*)<|<w:(tab|br|cr)(?: [^<>]*)?\/>|<(\/?)w:tbl>|<w:gridSpan w:val="(\d{1,3})"|<w:vMerge((?: [^<>]*)?)\/>|<\/w:(p|tabs|tc|tr)>/g;
   let text = "";
   let level = 0;
+  let table: WordTable | null = null;
+  let depth = 0; // a table inside a cell is read as that cell's text
+  const add = (paragraph: string, at: number) => {
+    if (at > 0 && paragraph) outline.heading(at, paragraph.replace(/\s+/g, " "));
+    else outline.paragraph(paragraph);
+  };
 
-  for (const [, style, run, space, end] of xml.matchAll(tags)) {
+  for (const [, style, run, space, closing, span, merge, end] of xml.matchAll(tags)) {
     if (style !== undefined) {
       level = style === "Title" ? 1 : Number(/^Heading([1-6])$/.exec(style)?.[1] ?? 0);
     } else if (run !== undefined) {
       text += decodeEntities(run);
     } else if (space) {
       text += space === "tab" ? "\t" : "\n";
+    } else if (closing !== undefined) {
+      depth += closing ? -1 : 1;
+      if (!closing && depth === 1) table = { paragraphs: [], rows: [], row: [], cell: [], span: 1, continued: false };
+      if (closing && depth === 0 && table) {
+        if (isDataTable(table)) outline.table(wordTable(table.rows));
+        else for (const p of table.paragraphs) add(p.text, p.level);
+        table = null;
+      }
+    } else if (span !== undefined) {
+      if (table && depth === 1) table.span = Number(span);
+    } else if (merge !== undefined) {
+      if (table && depth === 1) table.continued = !merge.includes("restart");
     } else if (end === "tabs") {
       text = ""; // those tabs were tab-stop settings, which come before any text
+    } else if (end === "tc") {
+      if (table && depth === 1) {
+        const own = table.cell.join(" ").replace(/\s+/g, " ").trim().replace(/(^| )\|(?= |$)/g, "$1/");
+        table.row.push(table.continued ? (table.rows.at(-1)?.[table.row.length] ?? "") : own, ...Array<string>(Math.max(0, table.span - 1)).fill(""));
+        table.cell = [];
+        table.span = 1;
+        table.continued = false;
+      }
+    } else if (end === "tr") {
+      if (table && depth === 1) {
+        if (table.row.some(Boolean)) table.rows.push(table.row);
+        table.row = [];
+      }
     } else {
       const paragraph = cleanText(text).trim();
-      if (level > 0 && paragraph) outline.heading(level, paragraph.replace(/\s+/g, " "));
-      else outline.paragraph(paragraph);
+      if (table) {
+        table.paragraphs.push({ text: paragraph, level });
+        table.cell.push(paragraph);
+      } else add(paragraph, level);
       text = "";
       level = 0;
     }
   }
   return outline.finish();
 }
+
+// Word tables are also used to lay out a page: one column, or headings inside the cells.
+// Those read better as the paragraphs they hold.
+const isDataTable = ({ rows, paragraphs }: WordTable) =>
+  rows.length > 1 && rows.some((r) => r.filter(Boolean).length > 1) && !paragraphs.some((p) => p.level > 0 && p.text);
+
+// A line for each row. An empty cell keeps its place: without it, the next value would read
+// as the answer to the wrong heading.
+const wordTable = (rows: string[][]): TextTable => {
+  const [head, ...rest] = rows.map((r) => r.join(" | ").replace(/[ |]+$/, ""));
+  return { head: head!, rows: rest };
+};

@@ -125,7 +125,7 @@ async function main() {
     const unanswerable = rows.filter((r) => r.kind === "unanswerable");
     const retrieval = Object.fromEntries(
       (["meaning", "keywords", "hybrid"] as const).flatMap((method) =>
-        (["meaning", "keyword"] as const).map((kind) => [
+        (["meaning", "keyword", "table"] as const).map((kind) => [
           `${method} on ${kind} questions`,
           retrievalScores(answerable.filter((r) => r.kind === kind).map((r) => r.rank[method])),
         ]),
@@ -140,7 +140,7 @@ async function main() {
     }
 
     // 4. Distances, and what a cutoff would do.
-    const relevantDistances = answerable.filter((r) => r.kind === "meaning").map((r) => r.relevantDistance);
+    const relevantDistances = answerable.filter((r) => r.kind !== "keyword").map((r) => r.relevantDistance);
     const nearestUnanswerable = unanswerable.map((r) => r.nearestDistance!);
     const spread = (xs: number[]) => {
       const s = [...xs].sort((a, b) => a - b);

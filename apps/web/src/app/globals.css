@@ -413,6 +413,14 @@ button:disabled { cursor: default; opacity: 0.4; }
   scroll-margin: 6rem;
 }
 
+/* A table in a document, in the reading view and the source panel: wide ones scroll by themselves. */
+.text-table { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.text-table table { width: 100%; border-collapse: collapse; font-size: 0.84rem; line-height: 1.55; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.text-table th, .text-table td { min-width: 6.5rem; padding: 0.55rem 0.8rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: break-word; }
+.text-table th { font-weight: 600; color: var(--ink); vertical-align: bottom; }
+.text-table tbody tr:last-child td { border-bottom: none; }
+.text-table tr.cited td { background: var(--mark); color: var(--ink); }
+
 /* Spreadsheet: its rows as a table, the cited ones marked. Headings and row numbers stay put. */
 .sheet-rows { border-collapse: separate; border-spacing: 0; font-size: 0.84rem; line-height: 1.5; font-variant-numeric: tabular-nums; color: var(--ink-2); }
 .sheet-rows th, .sheet-rows td { padding: 0.45rem 0.8rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); background: var(--bg); max-width: 22rem; overflow-wrap: break-word; }

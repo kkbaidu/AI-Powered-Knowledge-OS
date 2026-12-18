@@ -1,11 +1,12 @@
 import { and, asc, cosineDistance, desc, eq, gte, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DbExecutor, Transaction } from "../db/client.js";
-import { documentChunks, documents, workspaces } from "../db/schema/index.js";
+import { chunkRowVectors, documentChunks, documents, workspaces } from "../db/schema/index.js";
 import { visibleTo, type WorkspaceViewer } from "../workspaces/workspaces.repository.js";
-import { keywordTerms } from "./keywords.js";
+import { isCode, keywordTerms } from "./keywords.js";
 
 export const CANDIDATES = 40; // per method, before fusing
+const ROW_CANDIDATES = 80; // more, since several can be rows of one passage
 
 export interface SearchScope {
   viewer: WorkspaceViewer;
@@ -35,7 +36,7 @@ function searchable(executor: DbExecutor, { viewer, workspaceId }: SearchScope, 
   );
 }
 
-export type ChunkHit = Awaited<ReturnType<typeof searchByKeywords>>[number];
+export type ChunkHit = Omit<Awaited<ReturnType<typeof searchByKeywords>>[number], "exact">;
 // Cosine distance from the question: 0 is the same direction, 1 unrelated, 2 opposite.
 export type VectorHit = ChunkHit & { distance: number };
 
@@ -52,7 +53,7 @@ export async function searchByVector(
   // results. Iterative scans (pgvector 0.8) keep reading the index until enough pass.
   await tx.execute(sql`SET LOCAL hnsw.iterative_scan = relaxed_order`);
   const distance = cosineDistance(documentChunks.embedding, question);
-  const rows = await tx
+  const own = await tx
     .select({ ...columns, distance: sql<number>`${distance}`.mapWith(Number) })
     .from(documentChunks)
     .innerJoin(documents, eq(documents.id, documentChunks.documentId))
@@ -60,25 +61,46 @@ export async function searchByVector(
     .where(searchable(tx, scope, eq(documents.embeddingModel, model)))
     .orderBy(asc(distance))
     .limit(CANDIDATES);
-  return rows;
+  // The other rows of tables (ADR-063). Two queries, because one ordered by the nearer of two
+  // columns could use neither index.
+  const rowDistance = cosineDistance(chunkRowVectors.embedding, question);
+  const byRow = await tx
+    .select({ ...columns, distance: sql<number>`${rowDistance}`.mapWith(Number) })
+    .from(chunkRowVectors)
+    .innerJoin(documentChunks, eq(documentChunks.id, chunkRowVectors.chunkId))
+    .innerJoin(documents, eq(documents.id, documentChunks.documentId))
+    .innerJoin(workspaces, eq(workspaces.id, documentChunks.workspaceId))
+    .where(searchable(tx, scope, eq(documents.embeddingModel, model)))
+    .orderBy(asc(rowDistance))
+    .limit(ROW_CANDIDATES);
+  return nearestPerChunk([...own, ...byRow]).slice(0, CANDIDATES);
 }
+
+// A passage is as near as the nearest of its rows, and is listed once.
+function nearestPerChunk(hits: VectorHit[]): VectorHit[] {
+  const nearest = new Map<string, VectorHit>();
+  for (const hit of hits.sort((a, b) => a.distance - b.distance)) if (!nearest.has(hit.id)) nearest.set(hit.id, hit);
+  return [...nearest.values()];
+}
+
+// A word in this many passages or fewer is worth finding by itself: usually a name.
+const RARE = 2;
 
 // Chunks containing the words, best first (ADR-056). A plain question matches on any of its
 // meaningful words, the chunks with the most of them first; a query written with search
 // syntax ("quoted phrases", -excluded) goes to websearch_to_tsquery, which accepts
 // anything a person types and never fails on odd input.
+// `exact` (ADR-063): the passage has every word asked for, a code, or a word that is almost
+// nowhere else. Rare means among the passages the caller may see, so it tells them nothing new.
 export function searchByKeywords(executor: DbExecutor, scope: SearchScope, text: string) {
   const terms = keywordTerms(text);
-  const select = () =>
-    executor
-      .select(columns)
-      .from(documentChunks)
-      .innerJoin(documents, eq(documents.id, documentChunks.documentId))
-      .innerJoin(workspaces, eq(workspaces.id, documentChunks.workspaceId));
-
   if (!terms) {
     const query = sql`websearch_to_tsquery('simple', ${text})`;
-    return select()
+    return executor
+      .select({ ...columns, exact: sql<boolean>`true` })
+      .from(documentChunks)
+      .innerJoin(documents, eq(documents.id, documentChunks.documentId))
+      .innerJoin(workspaces, eq(workspaces.id, documentChunks.workspaceId))
       .where(searchable(executor, scope, sql`${documentChunks.searchVector} @@ ${query}`))
       .orderBy(desc(sql`ts_rank_cd(${documentChunks.searchVector}, ${query})`), asc(documentChunks.id))
       .limit(CANDIDATES);
@@ -87,14 +109,38 @@ export function searchByKeywords(executor: DbExecutor, scope: SearchScope, text:
   // "ERR_AUTH_401" match as they were indexed; || joins them as alternatives.
   const each = terms.map((term) => sql`plainto_tsquery('simple', ${term})`);
   const any = sql.join(each, sql` || `);
+  const has = (q: SQL) => sql`${documentChunks.searchVector} @@ ${q}`;
   const matched = sql.join(
-    each.map((q) => sql`(${documentChunks.searchVector} @@ ${q})::int`),
+    each.map((q) => sql`(${has(q)})::int`),
     sql` + `,
   );
-  return select()
+  const telling = sql.join(
+    each.map((q, i) => (isCode(terms[i]!) ? has(q) : sql`(${has(q)} and count(*) filter (where ${has(q)}) over () <= ${sql.raw(String(RARE))})`)),
+    sql` or `,
+  );
+  // Ids first: counting reads every passage with any of the words, and their text would be
+  // carried along for nothing.
+  const best = executor
+    .select({
+      id: sql<string>`${documentChunks.id}`.as("best_id"),
+      telling: sql<boolean>`(${telling})`.as("telling"),
+      matched: sql<number>`(${matched})`.as("matched"),
+      rank: sql<number>`ts_rank_cd(${documentChunks.searchVector}, ${any})`.as("rank"),
+    })
+    .from(documentChunks)
+    .innerJoin(documents, eq(documents.id, documentChunks.documentId))
+    .innerJoin(workspaces, eq(workspaces.id, documentChunks.workspaceId))
     .where(searchable(executor, scope, sql`${documentChunks.searchVector} @@ (${any})`))
-    .orderBy(desc(matched), desc(sql`ts_rank_cd(${documentChunks.searchVector}, ${any})`), asc(documentChunks.id))
-    .limit(CANDIDATES);
+    .orderBy(sql`"telling" desc, "matched" desc, "rank" desc, "best_id" asc`)
+    .limit(CANDIDATES)
+    .as("best");
+  return executor
+    .select({ ...columns, exact: sql<boolean>`(${best.telling} or ${best.matched} = ${sql.raw(String(terms.length))})` })
+    .from(best)
+    .innerJoin(documentChunks, eq(documentChunks.id, best.id))
+    .innerJoin(documents, eq(documents.id, documentChunks.documentId))
+    .innerJoin(workspaces, eq(workspaces.id, documentChunks.workspaceId))
+    .orderBy(desc(best.telling), desc(best.matched), desc(best.rank), asc(best.id));
 }
 
 // One document's chunks in reading order, from `fromPosition`, under the same rules as

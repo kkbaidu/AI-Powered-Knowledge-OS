@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import { ApiError, type Api } from "@/lib/api";
 import { isSheetName, openLabel } from "@/lib/documents";
 import type { Calculation } from "@/lib/types";
-import type { OpenedSource } from "@/lib/sourceView";
+import { parseTextTable, type OpenedSource } from "@/lib/sourceView";
 import { CalculationView } from "./CalculationView";
-import { DocumentView } from "./DocumentView";
+import { DocumentTable, DocumentView } from "./DocumentView";
 import { BackIcon, CloseIcon, DocumentIcon, DownloadIcon, ExpandIcon } from "./Icons";
 import { SheetPassage } from "./SheetView";
 
@@ -99,6 +99,7 @@ export function SourcePanel({ source, api, orgId, onClose }: Props) {
     );
   }
 
+  const table = source.text ? parseTextTable(source.text) : null;
   return (
     <aside className="sheet" aria-label={`Source ${source.number}`}>
       <div className="sheet-bar">
@@ -135,7 +136,13 @@ export function SourcePanel({ source, api, orgId, onClose }: Props) {
             ) : source.text ? (
               <>
                 <p className="passage-label">Passage used in the answer</p>
-                {isSheetName(source.document.name) ? <SheetPassage text={source.text} /> : <blockquote className="passage">{source.text}</blockquote>}
+                {isSheetName(source.document.name) ? (
+                  <SheetPassage text={source.text} />
+                ) : table ? (
+                  <DocumentTable {...table} />
+                ) : (
+                  <blockquote className="passage">{source.text}</blockquote>
+                )}
               </>
             ) : (
               <p className="pending thinking">The passage appears here when the answer is finished.</p>
