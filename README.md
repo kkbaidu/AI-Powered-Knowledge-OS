@@ -238,6 +238,7 @@ Decisions and the reasoning behind them:
 - [ADR-055 Images as sources](docs/adr/055-images-as-sources.md)
 - [ADR-056 Search when Gemini is slow](docs/adr/056-search-when-gemini-is-slow.md)
 - [ADR-057 Dates from documents](docs/adr/057-dates-from-documents.md)
+- [ADR-058 Dates into Google Calendar](docs/adr/058-dates-into-google-calendar.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions

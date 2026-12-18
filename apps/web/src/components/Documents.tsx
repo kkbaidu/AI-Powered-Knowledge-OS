@@ -251,6 +251,12 @@ export function useDocuments(api: Api, org: Organization | null) {
       go({ kind: "workspace", workspaceId: id });
     },
     openDates: (workspaceId: string, document: AtlasDocument) => go({ kind: "dates", workspaceId, document }),
+    // Back from connecting Google Calendar (ADR-058): the dates the person was adding.
+    returnToDates: async (workspaceId: string, documentId: string) => {
+      if (!base) return;
+      const { document } = await api.json<{ document: AtlasDocument }>(`${base}/${workspaceId}/documents/${documentId}`);
+      go({ kind: "dates", workspaceId, document });
+    },
     datesPath: (workspaceId: string, documentId: string) => `${base}/${workspaceId}/documents/${documentId}/dates`,
     changeWorkspace,
     loadPeople,

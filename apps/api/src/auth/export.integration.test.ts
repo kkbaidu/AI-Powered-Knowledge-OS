@@ -93,7 +93,7 @@ describe("GET /api/v1/auth/me/export", () => {
     expect(data).toMatchObject({
       format: "atlas-account-export",
       version: 1,
-      account: { id: member.userId, email: member.email, displayName: "Esi", signIn: { password: true, google: null } },
+      account: { id: member.userId, email: member.email, displayName: "Esi", signIn: { password: true, google: null }, googleCalendar: null },
       organizations: [{ name: "Northwind", role: "Admin", status: "active", owner: false }],
       agentRuns: [],
     });

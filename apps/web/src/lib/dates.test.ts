@@ -50,3 +50,14 @@ describe("dates", () => {
     expect(exportProblem({ termStart: "2027-01-11", termEnd: null }, [weekly])).toMatch(/term ends/);
   });
 });
+
+describe("back from Google Calendar", () => {
+  it("reads where to return to, and why it failed", async () => {
+    const { calendarReturn, calendarErrorText } = await import("./calendar");
+    expect(calendarReturn("#calendar=connected&org=o&workspace=w&document=d")).toEqual({ to: { organizationId: "o", workspaceId: "w", documentId: "d" }, error: null });
+    expect(calendarReturn("#calendar-error=cancelled")).toEqual({ to: null, error: "cancelled" });
+    expect(calendarReturn("#drive=connected")).toBeNull();
+    expect(calendarErrorText("cancelled")).toMatch(/cancelled/);
+    expect(calendarErrorText("anything")).toMatch(/didn't work/);
+  });
+});

@@ -11,6 +11,7 @@ import { AgentList, AgentsMain, useAgents } from "./Agents";
 import { AuditFilters, AuditMain, useAudit } from "./Audit";
 import { DocumentsMain, useDocuments, WorkspaceList } from "./Documents";
 import { driveReturn, returnErrorText } from "@/lib/drive";
+import { calendarErrorText, calendarReturn } from "@/lib/calendar";
 import { TeamMain, TeamNav, useTeam } from "./Team";
 import { AccountMain, AccountPage } from "./Account";
 import { AcceptInvitation, CreateOrganization, LinkProblem, ResetPassword } from "./Onboarding";
@@ -217,6 +218,26 @@ export function ChatApp() {
     docs
       .load()
       .then(() => docs.returnFromDrive(back))
+      .catch(() => undefined);
+    // Once, when signed in: `docs` is a new object on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, org]);
+
+  // Back from connecting Google Calendar (ADR-058): the dates the person was adding, in the
+  // same organization. Elsewhere, or when it failed, a note says how it went.
+  const calendarBack = useRef(typeof window === "undefined" ? null : calendarReturn(window.location.hash));
+  useEffect(() => {
+    const back = calendarBack.current;
+    if (phase !== "ready" || !org || !back) return;
+    calendarBack.current = null;
+    clearHash();
+    if (back.error) setNotice(calendarErrorText(back.error));
+    if (!back.to || back.to.organizationId !== org.id) return;
+    const { workspaceId, documentId } = back.to;
+    setView("documents");
+    docs
+      .load()
+      .then(() => docs.returnToDates(workspaceId, documentId))
       .catch(() => undefined);
     // Once, when signed in: `docs` is a new object on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -19,7 +19,7 @@ export class TermNeededError extends Error {
 const compactDate = (iso: string) => iso.replaceAll("-", "");
 const compactTime = (time: string) => `${time.slice(0, 2)}${time.slice(3, 5)}00`;
 
-function addDays(iso: string, days: number): string {
+export function addDays(iso: string, days: number): string {
   const d = new Date(`${iso}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
@@ -73,34 +73,71 @@ export function fold(line: string): string {
   return out.join("\r\n ");
 }
 
+// When each approved event happens, worked out once for both the calendar file and Google
+// Calendar (ADR-058), so the two can never disagree.
+export interface PlannedEvent {
+  event: Event;
+  start: string; // the first (or only) day
+  // A timed event's end, or an all-day event's last day. A timed event with no end lasts an hour.
+  end: { date: string; time: string | null };
+  endGiven: boolean; // false: the hour is Atlas's guess
+  // A weekly event's RRULE, with UNTIL as the standard wants it: UTC when the start has a
+  // time zone, a date when the event is all-day.
+  rrule: string | null;
+  description: string;
+}
+
+// A wall-clock time plus minutes, rolling over midnight.
+export function addMinutes(date: string, time: string, minutes: number): { date: string; time: string } {
+  const total = +time.slice(0, 2) * 60 + +time.slice(3, 5) + minutes;
+  const days = Math.floor(total / 1440);
+  const rest = total - days * 1440;
+  return { date: addDays(date, days), time: `${String(Math.floor(rest / 60)).padStart(2, "0")}:${String(rest % 60).padStart(2, "0")}` };
+}
+
+export function planEvents(extraction: Pick<DateExtraction, "timeZone" | "termStart" | "termEnd">, events: Event[], documentName: string): PlannedEvent[] {
+  const { timeZone, termStart, termEnd } = extraction;
+  return events.map((event) => {
+    if (event.repeatsWeekly && !termEnd) throw new TermNeededError("end");
+    const start = event.date ?? (termStart ? firstWeekday(termStart, event.weekday!) : null);
+    if (!start) throw new TermNeededError("start");
+    const end = event.startTime
+      ? event.endTime
+        ? { date: start, time: event.endTime }
+        : addMinutes(start, event.startTime, 60)
+      : { date: event.endDate ?? start, time: null };
+    const until = event.repeatsWeekly ? (event.startTime ? utcStamp(zonedToUtc(termEnd!, "23:59:59", timeZone)) : compactDate(termEnd!)) : null;
+    return {
+      event,
+      start,
+      end,
+      endGiven: !event.startTime || event.endTime !== null,
+      rrule: until ? `RRULE:FREQ=WEEKLY;UNTIL=${until}` : null,
+      description: `From "${documentName}": "${event.quote}"`,
+    };
+  });
+}
+
 export function toIcs(
   extraction: Pick<DateExtraction, "timeZone" | "termStart" | "termEnd">,
   events: Event[],
   documentName: string,
   now = new Date(),
 ): string {
-  const { timeZone, termStart, termEnd } = extraction;
+  const { timeZone } = extraction;
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Atlas//Dates from documents//EN", "CALSCALE:GREGORIAN", `X-WR-TIMEZONE:${timeZone}`];
 
-  for (const event of events) {
-    if (event.repeatsWeekly && !termEnd) throw new TermNeededError("end");
-    const start = event.date ?? (termStart ? firstWeekday(termStart, event.weekday!) : null);
-    if (!start) throw new TermNeededError("start");
-
+  for (const { event, start, end, endGiven, rrule, description } of planEvents(extraction, events, documentName)) {
     lines.push("BEGIN:VEVENT", `UID:${event.id}@atlas`, `DTSTAMP:${utcStamp(now)}`, `SUMMARY:${text(event.title)}`);
     if (event.startTime) {
       lines.push(`DTSTART;TZID=${timeZone}:${compactDate(start)}T${compactTime(event.startTime)}`);
-      lines.push(event.endTime ? `DTEND;TZID=${timeZone}:${compactDate(start)}T${compactTime(event.endTime)}` : "DURATION:PT1H");
+      lines.push(endGiven ? `DTEND;TZID=${timeZone}:${compactDate(end.date)}T${compactTime(end.time!)}` : "DURATION:PT1H");
     } else {
-      lines.push(`DTSTART;VALUE=DATE:${compactDate(start)}`, `DTEND;VALUE=DATE:${compactDate(addDays(event.endDate ?? start, 1))}`);
+      lines.push(`DTSTART;VALUE=DATE:${compactDate(start)}`, `DTEND;VALUE=DATE:${compactDate(addDays(end.date, 1))}`);
     }
-    if (event.repeatsWeekly) {
-      // UNTIL is UTC when the start has a time zone, and a date when the event is all-day.
-      const until = event.startTime ? utcStamp(zonedToUtc(termEnd!, "23:59:59", timeZone)) : compactDate(termEnd!);
-      lines.push(`RRULE:FREQ=WEEKLY;UNTIL=${until}`);
-    }
+    if (rrule) lines.push(rrule);
     if (event.location) lines.push(`LOCATION:${text(event.location)}`);
-    lines.push(`DESCRIPTION:${text(`From "${documentName}": "${event.quote}"`)}`, "END:VEVENT");
+    lines.push(`DESCRIPTION:${text(description)}`, "END:VEVENT");
   }
   lines.push("END:VCALENDAR");
   return `${lines.map(fold).join("\r\n")}\r\n`;
