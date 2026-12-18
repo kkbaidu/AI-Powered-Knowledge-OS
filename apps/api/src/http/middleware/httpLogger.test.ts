@@ -84,6 +84,17 @@ describe("structured request logging", () => {
     expect(done.req.url).toBe("/api/v1/thing");
   });
 
+  it("keeps the names in an address but none of the values, such as Google's one-time code", async () => {
+    const { lines, logger } = capture();
+    await request(buildApp(logger)).get("/work?state=state-secret&code=code-secret");
+    await request(buildApp(logger)).get("/missing?code=code-secret"); // logged as a warning
+
+    const urls = lines.flatMap((l) => (l.req ? [(l.req as { url: string }).url] : []));
+    expect(urls).toContain("/work?state=[REDACTED]&code=[REDACTED]");
+    expect(urls).toContain("/missing?code=[REDACTED]");
+    expect(JSON.stringify(lines)).not.toMatch(/state-secret|code-secret/);
+  });
+
   it("does not log successful health probes", async () => {
     const { lines, logger } = capture();
     await request(buildApp(logger)).get("/api/v1/health/live");
