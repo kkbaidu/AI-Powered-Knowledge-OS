@@ -7,6 +7,7 @@
 /* eslint-disable no-restricted-properties -- this runs before the app and its config are
    loaded, and the OTEL_* variables are the SDK's own standard ones, read by it as well. */
 import { register } from "node:module";
+import { hideQueryValues } from "../http/hideQueryValues.js";
 
 const endpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
 
@@ -70,6 +71,9 @@ async function start() {
       new HttpInstrumentation({
         // Probes arrive every few seconds; tracing them would bury everything else.
         ignoreIncomingRequestHook: (req) => req.url?.startsWith("/api/v1/health") ?? false,
+        // As in the request log: the library hides only the names on its own list, and
+        // Google's one-time code isn't on it.
+        startIncomingSpanHook: (req) => (req.url?.includes("?") ? { "url.query": hideQueryValues(req.url).split("?", 2)[1] } : {}),
       }),
       new ExpressInstrumentation(),
       // Only queries that belong to something (a request, a job, a sweep). Values are never
