@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Logger } from "pino";
 import { pinoHttp } from "pino-http";
 import { logger } from "../../logger.js";
+import { hideQueryValues } from "../hideQueryValues.js";
 
 const HEALTH_PREFIX = "/api/v1/health";
 
@@ -24,9 +25,10 @@ export function createHttpLogger(baseLogger: Logger = logger) {
     quietReqLogger: true,
     customAttributeKeys: { reqId: "reqId" },
     // Log only what is needed to trace a request. The default serializer dumps every
-    // header, including Authorization and Cookie. Never log headers or bodies.
+    // header, including Authorization and Cookie. Never log headers, bodies, or the values in
+    // the address.
     serializers: {
-      req: (req) => ({ method: req.method, url: fullUrl(req) }),
+      req: (req) => ({ method: req.method, url: hideQueryValues(fullUrl(req)) }),
       res: (res) => ({ statusCode: res.statusCode }),
     },
     customLogLevel: (req, res, err) => {
