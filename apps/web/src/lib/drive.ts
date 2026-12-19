@@ -1,3 +1,5 @@
+import { ApiError } from "./api";
+
 // The Google Drive connector, as the API describes it (apps/api/src/http/routes/drive.ts,
 // ADR-043).
 
@@ -45,6 +47,13 @@ const RETURN_ERRORS: Record<string, string> = {
 };
 
 export const returnErrorText = (code: string) => RETURN_ERRORS[code] ?? "Connecting Google Drive didn't work. Try again.";
+
+// The API refused because the connection is no longer what the page shows: Google ended the
+// access, or a sync found that out while the page was open. Loading it again shows the way
+// back ("Connect again") and why; the refusal's own message has no button next to it.
+const STALE_CODES = new Set(["DRIVE_ACCESS_REVOKED", "DRIVE_NOT_ACTIVE"]);
+
+export const connectionIsStale = (err: unknown) => err instanceof ApiError && STALE_CODES.has(err.code);
 
 // Why the last sync stopped or fell short, by the code the API keeps.
 const SYNC_ERRORS: Record<string, string> = {

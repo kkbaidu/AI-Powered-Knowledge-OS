@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { driveReturn, fileCounts, returnErrorText, syncErrorText } from "./drive";
+import { ApiError } from "./api";
+import { connectionIsStale, driveReturn, fileCounts, returnErrorText, syncErrorText } from "./drive";
 
 describe("driveReturn", () => {
   it("reads where the person was connecting, and what went wrong", () => {
@@ -27,5 +28,14 @@ describe("messages", () => {
   it("counts what came in and what was left out", () => {
     expect(fileCounts({ synced: 1, skipped: 0, skippedFiles: [] })).toBe("1 document");
     expect(fileCounts({ synced: 12, skipped: 2, skippedFiles: [] })).toBe("12 documents · 2 left out");
+  });
+});
+
+describe("connectionIsStale", () => {
+  it("is true only for a refusal that means the page shows an old connection", () => {
+    expect(connectionIsStale(new ApiError(422, "DRIVE_ACCESS_REVOKED", "Connect again."))).toBe(true);
+    expect(connectionIsStale(new ApiError(422, "DRIVE_NOT_ACTIVE", "Connect again."))).toBe(true);
+    expect(connectionIsStale(new ApiError(422, "WORKSPACE_ARCHIVED", "Archived"))).toBe(false);
+    expect(connectionIsStale(new TypeError("Failed to fetch"))).toBe(false);
   });
 });

@@ -97,6 +97,13 @@ Setting up Drive on a new machine showed a gap. If the Google Drive API is turne
 - **A sync that hits it stops with that code**, and the page says the same thing.
 - **Tests:** unit tests feed Google's real error shapes to the client. An integration test checks that a missing folder and a disabled API give different answers.
 
+## Later change: the way back when access ends
+Reconnecting a real account showed a dead end. The folder picker found that Google had ended the access and said "Connect again", but the button only appeared after reloading the page. The API had already marked the connection; the picker showed the refusal's message and never told the section around it. "Sync now" had the same gap when the access had ended while the page was open.
+
+- **The page loads the connection again** when the API answers `DRIVE_ACCESS_REVOKED` or `DRIVE_NOT_ACTIVE`. The status, the reason and the button then come from one place, the server. Setting the status in the page instead would save a request, but would keep a second copy of the server's rules.
+- **Tests:** an integration test checks that a refused token while browsing answers with that code and marks the connection, and a web test covers which refusals count. Both buttons were checked in the browser with the Drive answers stubbed.
+- **Interview note.** *Why reload instead of showing the error?* The error means the page's picture is out of date. A message on top of an old picture offers actions that can't work, and hides the one that can.
+
 ## Known limitations
 - **Google verification.** `drive.readonly` is a restricted scope. Until Google verifies the app, which includes a yearly security assessment:
   - only the test users listed in Google Cloud (up to 100) can connect;
