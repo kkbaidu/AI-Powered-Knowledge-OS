@@ -181,6 +181,22 @@ describe("when Drive fails", () => {
     const choose = await request(s.app).put(`${s.base}/folder`).set(as(s.owner.token)).send({ folderId: "policies" });
     expect(choose.body.error.code).toBe("DRIVE_API_DISABLED");
   });
+
+  // The page relies on both halves: the code tells it to load the connection again, and by
+  // then the connection has to say it needs reconnecting.
+  it("marks the connection as ended when Google refuses the token while browsing folders", async () => {
+    const s = await setup();
+    await connectToFolder(s);
+    s.fake.state.revoked = true;
+
+    const browse = await request(s.app).get(`${s.base}/folders`).set(as(s.owner.token));
+    expect(browse.body.error.code).toBe("DRIVE_ACCESS_REVOKED");
+    const { connection } = (await request(s.app).get(s.base).set(as(s.owner.token))).body.data;
+    expect(connection).toMatchObject({ status: "needs_reconnect", lastError: "access_revoked", folder: { id: "policies" } });
+
+    const sync = await request(s.app).post(`${s.base}/sync`).set(as(s.owner.token));
+    expect(sync.body.error.code).toBe("DRIVE_NOT_ACTIVE");
+  });
 });
 
 describe("syncing a folder", () => {
