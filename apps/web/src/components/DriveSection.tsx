@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ApiError, type Api } from "@/lib/api";
 import { relativeTime } from "@/lib/agentSteps";
 import {
+  connectionIsStale,
   fileCounts,
   returnErrorText,
   SKIP_LABEL,
@@ -45,6 +46,20 @@ export function DriveSection({
   const fail = (err: unknown) => setNotice(err instanceof ApiError ? err.message : "Could not reach the server.");
   const show = useCallback((connection: DriveConnection | null) => setState((s) => (s ? { ...s, connection } : s)), []);
 
+  // After a refusal that means the page is out of date (connectionIsStale).
+  const reload = useCallback(
+    () =>
+      api.json<DriveState>(path).then(
+        (s) => {
+          setState(s);
+          setChoosing(false);
+          setConnected(false);
+        },
+        (err: unknown) => setNotice(err instanceof ApiError ? err.message : "Could not reach the server."),
+      ),
+    [api, path],
+  );
+
   // Loaded once, then again every few seconds while a sync runs, so the counts move.
   const syncing = state?.connection?.syncing ?? false;
   useEffect(() => {
@@ -76,7 +91,8 @@ export function DriveSection({
     try {
       await run();
     } catch (err) {
-      fail(err);
+      if (connectionIsStale(err)) await reload();
+      else fail(err);
     } finally {
       setBusy(null);
     }
@@ -164,7 +180,7 @@ export function DriveSection({
       {c?.status === "active" && !choosing && <SyncFacts connection={c} />}
 
       {c && (c.status === "choosing_folder" || choosing) && state.available && (
-        <FolderPicker api={api} path={path} busy={busy !== null} onChoose={choose}>
+        <FolderPicker api={api} path={path} busy={busy !== null} onChoose={choose} onStale={reload}>
           {choosing ? (
             <button type="button" className="btn btn-quiet" onClick={() => setChoosing(false)} disabled={busy !== null}>
               Cancel
@@ -251,12 +267,14 @@ function FolderPicker({
   path,
   busy,
   onChoose,
+  onStale,
   children,
 }: {
   api: Api;
   path: string;
   busy: boolean;
   onChoose: (folderId: string) => void;
+  onStale: () => void; // the connection changed under the page
   children: ReactNode; // the way out: cancel, or disconnect
 }) {
   const [trail, setTrail] = useState<{ id: string; name: string }[]>([{ id: "root", name: "My Drive" }]);
@@ -272,15 +290,15 @@ function FolderPicker({
     api
       .json<FolderPage>(`${path}/folders${query}`)
       .then((p) => !cancelled && setLoaded({ id: here.id, page: p, problem: null }))
-      .catch(
-        (err) =>
-          !cancelled &&
-          setLoaded({ id: here.id, page: null, problem: err instanceof ApiError ? err.message : "Could not reach the server." }),
-      );
+      .catch((err) => {
+        if (cancelled) return;
+        if (connectionIsStale(err)) return onStale();
+        setLoaded({ id: here.id, page: null, problem: err instanceof ApiError ? err.message : "Could not reach the server." });
+      });
     return () => {
       cancelled = true;
     };
-  }, [api, path, here.id]);
+  }, [api, path, here.id, onStale]);
 
   const open = (folder: { id: string; name: string }, fromTop = false) =>
     setTrail((t) => (fromTop ? [t[0]!, folder] : [...t, folder]));
