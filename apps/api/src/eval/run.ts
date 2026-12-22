@@ -5,6 +5,7 @@
 //   pnpm --filter @atlas/api eval --answers    also asks the chat model every question
 //   pnpm --filter @atlas/api eval --json out.json
 //   pnpm --filter @atlas/api eval --explain    why keywords put a question below meaning alone
+//   pnpm --filter @atlas/api eval --judge      a second opinion on the labels, from the chat model
 //
 // It builds a throwaway organization, uploads the docs, processes them like the worker,
 // runs every question, prints the scores and deletes the organization again.
@@ -35,6 +36,7 @@ import { tenantFixtures } from "../test/tenants.js";
 import { createWorkspace } from "../workspaces/workspaces.service.js";
 import { cacheEmbeddings } from "./cachedEmbeddings.js";
 import { explainWords } from "./explain.js";
+import { judgePassages } from "./judge.js";
 import {
   answerScores,
   cutoffTable,
@@ -53,7 +55,7 @@ const REPO = new URL("../../../../", import.meta.url);
 const CACHE = fileURLToPath(new URL("../../.eval-cache/embeddings.jsonl", import.meta.url));
 
 const { values: args } = parseArgs({
-  options: { answers: { type: "boolean", default: false }, explain: { type: "boolean", default: false }, json: { type: "string" }, pause: { type: "string", default: "4000" } },
+  options: { answers: { type: "boolean", default: false }, explain: { type: "boolean", default: false }, judge: { type: "boolean", default: false }, json: { type: "string" }, pause: { type: "string", default: "4000" } },
 });
 
 async function main() {
@@ -118,6 +120,8 @@ async function main() {
         },
         relevantDistance: byMeaning.find(relevant)?.distance ?? null,
         nearestDistance: byMeaning[0]?.distance ?? null,
+        // What the judge reads: what search returned, then any labelled passage it didn't.
+        candidates: [...new Set([...hybrid.map((r) => r.chunkId), ...chunks.filter(relevant).map((c) => c.id)])],
         top: hybrid.slice(0, 3).map((r) => `${r.document.name} > ${r.section?.split(" > ").at(-1) ?? ""}`),
         // Keywords made it worse than meaning alone: what the passage ranked first matched.
         ...(args.explain && worse(firstRelevantRank(hybrid, relevant), firstRelevantRank(byMeaning.slice(0, TOP_K), relevant)) && hybrid[0]
@@ -209,8 +213,34 @@ async function main() {
       for (const c of wrong) console.log(`  ${c.id} (${c.grounding ?? "?"}): ${c.answer.replace(/\s+/g, " ").slice(0, 160)}`);
     }
 
+    // 6. A second opinion on the labels (ADR-071).
+    let judged;
+    if (args.judge) {
+      const chatModel = createGeminiChat({ apiKey });
+      judged = [];
+      for (const [i, qn] of QUESTIONS.filter((q) => q.kind !== "unanswerable").entries()) {
+        if (i > 0) await sleep(Number(args.pause));
+        const passages = rows.find((r) => r.id === qn.id)!.candidates.map((id) => chunkById.get(id)!);
+        let verdicts: (boolean | null)[] | null = null;
+        for (let attempt = 0; attempt < 3 && verdicts === null; attempt++) {
+          verdicts = await judgePassages(chatModel, qn.question, passages).catch(() => null);
+          if (verdicts === null) await sleep(15_000);
+        }
+        for (const [j, p] of passages.entries()) {
+          const labelled = matches(qn, p);
+          const judge = verdicts?.[j] ?? null;
+          if (judge !== null && judge !== labelled) judged.push({ id: qn.id, question: qn.question, labelled, judge, document: p.document, content: p.content });
+        }
+        process.stdout.write(verdicts ? "." : "x");
+      }
+      console.log(`
+
+Judge disagrees with ${judged.length} labels:`);
+      for (const d of judged) console.log(`  ${d.id}: ${d.labelled ? "labelled, judge says no" : "judge says it answers"} ${d.document}: ${d.content.replace(/\s+/g, " ").slice(0, 100)}`);
+    }
+
     if (args.json) {
-      await writeFile(args.json, JSON.stringify({ model: embedder.model, chunks: chunks.length, retrieval, cutoffs, rows, answers }, null, 2));
+      await writeFile(args.json, JSON.stringify({ model: embedder.model, chunks: chunks.length, retrieval, cutoffs, rows, answers, judged }, null, 2));
       console.log(`\nWrote ${args.json}`);
     }
   } finally {

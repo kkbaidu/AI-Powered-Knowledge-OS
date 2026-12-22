@@ -68,7 +68,8 @@ Both answer runs on 22 December, scored again with the new labels:
 - **Labels were added from what was cited and retrieved.** A passage that answers but that
   nothing found is still unlabelled, so scores remain a lower bound, a higher one than before.
 - **The judgment is mine.** Each passage was read in full against its question, but one reader
-  decides what "answers" means. A second reader or a model judge would be a check on it.
+  decides what "answers" means. [ADR-071](071-a-second-judge-for-the-labels.md) added a model
+  judge as a second reader, which found 5 labels to remove or tighten and 11 to add.
 
 ## Interview notes
 
