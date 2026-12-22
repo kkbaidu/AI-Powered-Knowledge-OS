@@ -52,6 +52,11 @@ describe("sheetBlocks", () => {
     ]);
   });
 
+  it("marks no row when the sheet is opened from its workspace (ADR-073)", () => {
+    const blocks = sheetBlocks([passage(0, "Prices, rows 1–2 of 9", "Row | Item\n2 | Tea"), passage(1, "Prices, rows 3–3 of 9", "Row | Item\n3 | Milk")], null);
+    expect(blocks.flatMap((b) => b.rows.map((r) => r.cited))).toEqual([false, false]);
+  });
+
   it("has no sheet name for a CSV file", () => {
     expect(sheetBlocks([passage(0, "Rows 1–2 of 2", "Row | Item\n2 | Tea")], "p0")[0]!.sheet).toBeNull();
   });

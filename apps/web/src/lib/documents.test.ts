@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { failureText, fileKind, fileProblem, formatSize, inProgress, isImageName, isImageType, MAX_FILE_BYTES, MAX_IMAGE_BYTES, openLabel, toReadAgain } from "./documents";
+import { failureText, fileKind, fileProblem, formatSize, inProgress, isImageName, isImageType, MAX_FILE_BYTES, MAX_IMAGE_BYTES, openBlocker, openFailure, openLabel, toReadAgain } from "./documents";
 
 describe("fileProblem", () => {
   it.each(["Policy.pdf", "notes.MD", "a.b.docx", "Pitch.pptx", "Prices.xlsx", "export.csv", "readme.txt", "board.png", "IMG_0042.JPG", "shot.jpeg", "chart.webp"])("accepts %s", (name) => {
@@ -71,5 +71,28 @@ describe("documents", () => {
     expect(failureText("no_text")).toMatch(/scanned pages/);
     expect(failureText("too_many_scanned_pages")).toMatch(/100 scanned pages/);
     expect(failureText(null)).toMatch(/may have passed/);
+  });
+});
+
+describe("openBlocker", () => {
+  it("lets a document Atlas has read be opened", () => {
+    expect(openBlocker({ status: "ready" })).toBeNull();
+  });
+
+  it.each(["uploaded", "processing"] as const)("says a %s document opens once it's read", (status) => {
+    expect(openBlocker({ status })).toBe("It can be opened once Atlas has read it.");
+  });
+
+  it("says a failed document can't be opened, and where the original is", () => {
+    expect(openBlocker({ status: "failed" })).toMatch(/can’t be opened here.*Download has the original/);
+  });
+});
+
+describe("openFailure", () => {
+  it("tells a missing or hidden document from one not read yet, and from anything else", () => {
+    expect(openFailure(404)).toBe("gone");
+    expect(openFailure(409)).toBe("unread");
+    expect(openFailure(500)).toBe("failed");
+    expect(openFailure(null)).toBe("failed");
   });
 });
