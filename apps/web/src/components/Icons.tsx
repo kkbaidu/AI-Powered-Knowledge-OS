@@ -139,8 +139,8 @@ export const TotalIcon = () => (
   </Icon>
 );
 
-export const NoteIcon = () => (
-  <Icon size={15}>
+export const NoteIcon = ({ size = 15 }: { size?: number }) => (
+  <Icon size={size}>
     <path d="M14 3.5H6.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V9z" />
     <path d="M14 3.5V9h5.5M9 13.5h6M9 17h4" />
   </Icon>
@@ -302,5 +302,21 @@ export const CalendarIcon = (p: { size?: number }) => (
   <Icon {...p}>
     <rect x="4" y="5.5" width="16" height="14.5" rx="2" />
     <path d="M8 3.5v4M16 3.5v4M4 10h16M8.5 14h2M13.5 14h2M8.5 17h2" />
+  </Icon>
+);
+
+// The two ways to show a workspace's documents: rows, and tiles.
+export const ListIcon = ({ size = 16 }: { size?: number }) => (
+  <Icon size={size}>
+    <path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" />
+  </Icon>
+);
+
+export const GridIcon = ({ size = 16 }: { size?: number }) => (
+  <Icon size={size}>
+    <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" />
+    <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" />
+    <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" />
+    <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" />
   </Icon>
 );

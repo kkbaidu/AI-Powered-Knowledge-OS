@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { failureText, fileKind, fileProblem, formatSize, inProgress, isImageName, isImageType, MAX_FILE_BYTES, MAX_IMAGE_BYTES, openBlocker, openFailure, openLabel, toReadAgain } from "./documents";
+import { failureText, fileKind, fileProblem, formatSize, inProgress, isImageName, isImageType, MAX_FILE_BYTES, MAX_IMAGE_BYTES, openBlocker, openFailure, openLabel, readLayout, toReadAgain } from "./documents";
 
 describe("fileProblem", () => {
   it.each(["Policy.pdf", "notes.MD", "a.b.docx", "Pitch.pptx", "Prices.xlsx", "export.csv", "readme.txt", "board.png", "IMG_0042.JPG", "shot.jpeg", "chart.webp"])("accepts %s", (name) => {
@@ -94,5 +94,15 @@ describe("openFailure", () => {
     expect(openFailure(409)).toBe("unread");
     expect(openFailure(500)).toBe("failed");
     expect(openFailure(null)).toBe("failed");
+  });
+});
+
+describe("readLayout", () => {
+  it("reads a stored grid", () => {
+    expect(readLayout("grid")).toBe("grid");
+  });
+
+  it("falls back to the list for nothing stored, or anything else", () => {
+    for (const stored of [null, "list", "", "Grid", "tiles"]) expect(readLayout(stored)).toBe("list");
   });
 });
