@@ -17,12 +17,12 @@ import { processDocument } from "../ingestion/processDocument.js";
 import { logger } from "../logger.js";
 import { searchByKeywords, searchByVector, type SearchScope } from "../search/search.repository.js";
 import { search } from "../search/search.service.js";
-import { keywordTerms } from "../search/keywords.js";
 import { noopDocumentQueue } from "../test/documentQueue.js";
 import { createMemoryStorage } from "../test/storage.js";
 import { tenantFixtures } from "../test/tenants.js";
 import { createWorkspace } from "../workspaces/workspaces.service.js";
 import { cacheEmbeddings } from "./cachedEmbeddings.js";
+import { explainWords } from "./explain.js";
 import { firstRelevantRank } from "./metrics.js";
 import { EXCLUDED } from "./questions.js";
 
@@ -104,7 +104,7 @@ async function main() {
     }
     console.log(`Embedded now: ${embedder.misses()}.`);
 
-    async function measure(scope: SearchScope) {
+    async function measure(scope: SearchScope & { workspaceId: string }) {
     let hybrid1 = 0, hybrid3 = 0, hybrid8 = 0, meaning1 = 0;
     for (const [question, want] of QUESTIONS) {
       const relevant = (text: string) => text.includes(`| ${want} |`);
@@ -121,19 +121,7 @@ async function main() {
       if (meaning === 1) meaning1++;
       const above = rank === 1 ? "" : `  above it: ${hybrid.slice(0, 2).map((r) => `${r.document.name} (${r.matchedBy.join("+")})`).join(", ")}`;
       const exact = byWords.filter((h) => h.exact).slice(0, 3).map((h) => h.documentName.slice(0, 18)).join(", ");
-      // For a miss: each word of the question, how many passages here have it, and whether
-      // the passage ranked first does.
-      let words = "";
-      if (rank !== 1 && hybrid[0]) {
-        const rows = await Promise.all((keywordTerms(question) ?? []).map(async (term) => {
-          const { rows: [r] } = await pool.query<{ n: string; top: boolean }>(
-            `select count(*) n, bool_or(id = $3) top from document_chunks where workspace_id = $1 and search_vector @@ plainto_tsquery('simple', $2)`,
-            [scope.workspaceId, term, hybrid[0]!.chunkId],
-          );
-          return `${term}:${r!.n}${r!.top ? "*" : ""}`;
-        }));
-        words = `\n      words (passages here, * in the first result): ${rows.join(" ")}`;
-      }
+      const words = rank !== 1 && hybrid[0] ? `\n      words (passages here, * in the first result): ${await explainWords(pool, scope.workspaceId, question, hybrid[0].chunkId)}` : "";
       if (VERBOSE || rank !== 1) console.log(`hybrid ${rank ?? "-"}  meaning ${meaning ?? "-"}  exact words: ${exact || "none"}  | ${question.slice(0, 72)}${above}${words}`);
     }
     console.log(`${QUESTIONS.length} questions, ${people.length} people. Right row's passage first: ${hybrid1}, top 3: ${hybrid3}, top 8: ${hybrid8}. By meaning alone, first: ${meaning1}.`);

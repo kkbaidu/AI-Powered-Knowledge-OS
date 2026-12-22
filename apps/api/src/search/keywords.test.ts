@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isCode, keywordPhrases, keywordTerms, MAX_TERMS } from "./keywords.js";
+import { capitalizedTerms, isCode, keywordPhrases, keywordTerms, MAX_TERMS } from "./keywords.js";
 
 describe("keywordTerms", () => {
   it("keeps the words that say what is being looked for", () => {
@@ -46,6 +46,14 @@ describe("keywordPhrases", () => {
     expect(keywordPhrases("Who is the Head of Finance?")).toEqual([]); // "of" is a common word between them
     expect(keywordPhrases("Ama Ama")).toEqual([]);
     expect(keywordPhrases('"Akosua Ofori"')).toEqual([]); // search syntax: the query is used as written
+  });
+});
+
+describe("capitalizedTerms", () => {
+  it("is the words the question capitalizes, as names", () => {
+    expect([...capitalizedTerms("Which day is Adwoa's vacation, and is Kofi Mensah in?")]).toEqual(["adwoa", "kofi", "mensah"]);
+    expect([...capitalizedTerms("Telemetry loads first?")]).toEqual(["telemetry"]); // a sentence's first word too
+    expect(capitalizedTerms("can my colleagues read my conversations?").size).toBe(0);
   });
 });
 

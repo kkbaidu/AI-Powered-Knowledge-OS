@@ -32,6 +32,12 @@ export function keywordTerms(query: string): string[] | null {
   return terms.size > 0 ? [...terms].slice(0, MAX_TERMS) : null;
 }
 
+// The words the question writes with a capital letter, such as "Kwabena": names, as far as
+// letters can tell. A sentence's first word is among them.
+export function capitalizedTerms(query: string): Set<string> {
+  return new Set(meaningfulWords(query).flatMap((w) => (w?.capital ? [w.word] : [])));
+}
+
 export const MAX_PHRASES = 8;
 
 // Two capitalized words side by side in the question: a full name, such as "Akosua Ofori", or

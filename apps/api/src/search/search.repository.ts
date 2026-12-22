@@ -3,7 +3,7 @@ import { alias } from "drizzle-orm/pg-core";
 import type { DbExecutor, Transaction } from "../db/client.js";
 import { chunkRowVectors, documentChunks, documents, workspaces } from "../db/schema/index.js";
 import { visibleTo, type WorkspaceViewer } from "../workspaces/workspaces.repository.js";
-import { isCode, keywordPhrases, keywordTerms } from "./keywords.js";
+import { capitalizedTerms, isCode, keywordPhrases, keywordTerms } from "./keywords.js";
 
 export const CANDIDATES = 40; // per method, before fusing
 const ROW_CANDIDATES = 80; // more, since several can be rows of one passage
@@ -97,6 +97,10 @@ const RARE = 2;
 // from the question, such as a full name, counts twice as much as a single rare word. In a
 // small workspace an ordinary word is often rare too ("desk" in one passage), and it used to
 // count as much as the name the question was about.
+// A rare word counts beside meaning only when the question capitalizes it, as a name (ADR-069).
+// A rare lowercase word ("colleagues", "inject") names the topic, which meaning already finds:
+// counting it put a passage that merely mentions the word above the one that answers. It
+// still orders the keyword list, which is all there is when the question can't be embedded.
 export function searchByKeywords(executor: DbExecutor, scope: SearchScope, text: string) {
   const terms = keywordTerms(text);
   if (!terms) {
@@ -121,11 +125,16 @@ export function searchByKeywords(executor: DbExecutor, scope: SearchScope, text:
   );
   const rare = (q: SQL) => sql`(${has(q)} and count(*) filter (where ${has(q)}) over () <= ${sql.raw(String(RARE))})`;
   const phrases = keywordPhrases(text).map((phrase) => sql`phraseto_tsquery('simple', ${phrase})`);
+  const names = capitalizedTerms(text);
   const telling = sql.join(
     [
-      ...each.map((q, i) => (isCode(terms[i]!) ? sql`(${has(q)})::int * 2` : sql`${rare(q)}::int`)),
+      ...each.map((q, i) => (isCode(terms[i]!) ? sql`(${has(q)})::int * 2` : names.has(terms[i]!) ? sql`${rare(q)}::int` : sql`0`)),
       ...phrases.map((q) => sql`${rare(q)}::int * 2`),
     ],
+    sql` + `,
+  );
+  const rareWords = sql.join(
+    each.map((q, i) => (isCode(terms[i]!) || names.has(terms[i]!) ? sql`0` : sql`${rare(q)}::int`)),
     sql` + `,
   );
   // Ids first: counting reads every passage with any of the words, and their text would be
@@ -134,6 +143,7 @@ export function searchByKeywords(executor: DbExecutor, scope: SearchScope, text:
     .select({
       id: sql<string>`${documentChunks.id}`.as("best_id"),
       telling: sql<number>`(${telling})`.as("telling"),
+      rareWords: sql<number>`(${rareWords})`.as("rare_words"),
       matched: sql<number>`(${matched})`.as("matched"),
       rank: sql<number>`ts_rank_cd(${documentChunks.searchVector}, ${any})`.as("rank"),
     })
@@ -141,7 +151,7 @@ export function searchByKeywords(executor: DbExecutor, scope: SearchScope, text:
     .innerJoin(documents, eq(documents.id, documentChunks.documentId))
     .innerJoin(workspaces, eq(workspaces.id, documentChunks.workspaceId))
     .where(searchable(executor, scope, sql`${documentChunks.searchVector} @@ (${any})`))
-    .orderBy(sql`"telling" desc, "matched" desc, "rank" desc, "best_id" asc`)
+    .orderBy(sql`"telling" desc, "rare_words" desc, "matched" desc, "rank" desc, "best_id" asc`)
     .limit(CANDIDATES)
     .as("best");
   return executor
@@ -150,7 +160,7 @@ export function searchByKeywords(executor: DbExecutor, scope: SearchScope, text:
     .innerJoin(documentChunks, eq(documentChunks.id, best.id))
     .innerJoin(documents, eq(documents.id, documentChunks.documentId))
     .innerJoin(workspaces, eq(workspaces.id, documentChunks.workspaceId))
-    .orderBy(desc(best.telling), desc(best.matched), desc(best.rank), asc(best.id));
+    .orderBy(desc(best.telling), desc(best.rareWords), desc(best.matched), desc(best.rank), asc(best.id));
 }
 
 // One document's chunks in reading order, from `fromPosition`, under the same rules as

@@ -206,6 +206,21 @@ describe("search", () => {
     }
   });
 
+  it("beside meaning, ignores a rare lowercase word, but not a rare capitalized one", async () => {
+    const { owner, orgId, open } = await setup();
+    await addDocument(open, owner.userId, REFUNDS);
+    const colleagues = "Colleagues meet in the kitchen on Fridays."; // the only passage with "colleagues"
+    await addDocument(open, owner.userId, colleagues);
+    const found = async (query: string) => (await find(app, owner.token, orgId, { query })).body.data.results as { text: string; matchedBy: string[] }[];
+
+    // The question is about refunds; "colleagues" only says whose.
+    const asked = await found("how do colleagues get their money back?");
+    expect(asked[0]!.text).toBe(REFUNDS);
+    expect(asked.find((r) => r.text === colleagues)?.matchedBy ?? []).not.toContain("keywords");
+    // Written as a name, the same rare word still counts.
+    expect((await found("how does Kitchen get their money back?")).find((r) => r.text === colleagues)?.matchedBy).toContain("keywords");
+  });
+
   it("ranks the passage with a full name above one that merely shares a rare ordinary word", async () => {
     const { owner, orgId, open } = await setup();
     // Each name is in every passage of the directory; only one passage has the two together.
