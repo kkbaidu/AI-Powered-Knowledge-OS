@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isCode, keywordTerms, MAX_TERMS } from "./keywords.js";
+import { isCode, keywordPhrases, keywordTerms, MAX_TERMS } from "./keywords.js";
 
 describe("keywordTerms", () => {
   it("keeps the words that say what is being looked for", () => {
@@ -28,6 +28,24 @@ describe("keywordTerms", () => {
     expect(keywordTerms("!!! ???")).toBeNull();
     const long = Array.from({ length: 30 }, (_, i) => `word${i}`).join(" ");
     expect(keywordTerms(long)).toHaveLength(MAX_TERMS);
+  });
+});
+
+describe("keywordPhrases", () => {
+  it("pairs neighbouring capitalized words: a full name, or a product's", () => {
+    expect(keywordPhrases("I need to call Akosua Ofori about the lease")).toEqual(["akosua ofori"]);
+    expect(keywordPhrases("Does Atlas read Google Drive folders?")).toEqual(["google drive"]);
+    // A sentence's first word is capitalized too. Harmless: a pair counts only where a passage has it.
+    expect(keywordPhrases("Ask Kwame Mensah or Ama Owusu")).toEqual(["ask kwame", "kwame mensah", "ama owusu"]);
+  });
+
+  it("leaves ordinary words, breaks and repeats alone", () => {
+    expect(keywordPhrases("why share database connections per request")).toEqual([]); // rare too, but not a name
+    expect(keywordPhrases("Is it Ama, Owusu or Kofi?")).toEqual([]); // a comma breaks the pair
+    expect(keywordPhrases("What is Ama's Office?")).toEqual([]); // "Ama's" ends the name
+    expect(keywordPhrases("Who is the Head of Finance?")).toEqual([]); // "of" is a common word between them
+    expect(keywordPhrases("Ama Ama")).toEqual([]);
+    expect(keywordPhrases('"Akosua Ofori"')).toEqual([]); // search syntax: the query is used as written
   });
 });
 

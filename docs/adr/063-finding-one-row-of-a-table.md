@@ -58,8 +58,9 @@ fix was tried. With the 36 from before that makes 71 (60 documents):
 - **Answers were not measured again.** Gemini's free daily limit ran out. The retrieval
   figures leave out ADR-041 and ADR-056 for the same reason: 15 of their vectors were not
   cached. No question's answer is in either.
-- Names inside longer questions are covered by tests with made-up vectors, not yet by the
-  real embedding model.
+- Names inside longer questions were covered by tests with made-up vectors only. With the real
+  model, rare ordinary words outranked them; [ADR-068](068-names-in-questions.md) fixed that and
+  measured answers again.
 - Documents processed before this keep their old passages until someone has them read again
   ([ADR-064](064-reading-documents-again.md)).
 - Tables in PDFs were plain text, with no rows to tell apart. [ADR-065](065-tables-in-pdfs.md)
