@@ -4,6 +4,7 @@ import type { Grounding } from "./grounding";
 export interface Organization {
   id: string;
   name: string;
+  slug: string; // in every address of the app (ADR-072); never changes
   role: string;
 }
 

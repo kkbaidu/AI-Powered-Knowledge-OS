@@ -269,6 +269,7 @@ Decisions and the reasoning behind them:
 - [ADR-069 Topic words beside meaning](docs/adr/069-topic-words-beside-meaning.md)
 - [ADR-070 Every passage that answers](docs/adr/070-every-passage-that-answers.md)
 - [ADR-071 A second judge for the labels](docs/adr/071-a-second-judge-for-the-labels.md)
+- [ADR-072 An address for every screen](docs/adr/072-an-address-for-every-screen.md)
 - [ADR-073 Opening a document from its list](docs/adr/073-opening-a-document-from-its-list.md)
 - [Architecture diagrams](docs/architecture/)
 
