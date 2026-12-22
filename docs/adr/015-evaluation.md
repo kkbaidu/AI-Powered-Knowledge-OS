@@ -34,7 +34,7 @@ chunk id, so labels survive re-chunking.
 | answered | answerable questions that got an answer rather than a refusal |
 | correct refusals | unanswerable questions the model declined |
 | cited a relevant source | answered questions citing at least one labelled passage |
-| citation precision | labelled citations / all citations (a lower bound: labels list the main passage, not every useful one) |
+| citation precision | labelled citations / all citations (a lower bound: labels list the passages that answer, as far as anyone has found them; ADR-070) |
 
 ## Results (gemini-embedding-2, gemini-3.5-flash-lite, 15 documents, 111 chunks)
 
