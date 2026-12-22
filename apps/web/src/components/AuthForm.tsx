@@ -24,9 +24,10 @@ interface Props {
   notice?: string | null; // why the last sign-in didn't work, e.g. back from Google
 }
 
-// Where a link the person opened is kept while they are away at Google: leaving the page
-// loses the part after "#", and they should come back to the invitation they came for.
-export const RETURN_HASH_KEY = "atlas.returnHash";
+// Where the person was, kept while they are away at Google: Google sends everyone back to
+// "/", and leaving the page loses the part after "#". They should come back to the invitation
+// they came for, or to the screen a link opened (ADR-072).
+export const RETURN_TO_KEY = "atlas.returnTo";
 
 function message(err: unknown): string {
   if (!(err instanceof ApiError)) return "Could not reach the server.";
@@ -160,12 +161,16 @@ export function AuthForm({ onSignIn, onSignUp, onResend, onForgot, invitation, s
         )}
         {google && (
           <>
-            {/* A full navigation, not fetch: the browser goes to Google and comes back. */}
+            {/* A full navigation, not fetch: the browser goes to Google and comes back. The
+                lint rule takes /api/v1 for a page, as the app's catch-all page matches any path;
+                it is the API, behind the rewrite in next.config.ts. */}
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
             <a
               className="btn btn-google"
               href="/api/v1/auth/google"
               onClick={() => {
-                if (window.location.hash) sessionStorage.setItem(RETURN_HASH_KEY, window.location.hash);
+                const here = window.location.pathname + window.location.hash;
+                if (here !== "/") sessionStorage.setItem(RETURN_TO_KEY, here);
               }}
             >
               <GoogleMark />

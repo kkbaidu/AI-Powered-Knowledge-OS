@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { usePathname } from "next/navigation";
 import { ApiError, createApi } from "@/lib/api";
+import { canonicalPath, parseRoute, pathFor, syncWorkspace, type Screen } from "@/lib/routes";
 import { isPartOfTable } from "@/lib/sheetView";
 import { readServerEvents } from "@/lib/serverEvents";
 import type { Conversation, InvitationPreview, Message, Organization, SourceSummary } from "@/lib/types";
@@ -16,7 +18,7 @@ import { calendarErrorText, calendarReturn } from "@/lib/calendar";
 import { TeamMain, TeamNav, useTeam } from "./Team";
 import { AccountMain, AccountPage } from "./Account";
 import { AcceptInvitation, CreateOrganization, LinkProblem, ResetPassword } from "./Onboarding";
-import { AuthForm, RETURN_HASH_KEY, type LinkInvitation } from "./AuthForm";
+import { AuthForm, RETURN_TO_KEY, type LinkInvitation } from "./AuthForm";
 import { linkFromHash, randomSuffix, slugFrom } from "@/lib/onboarding";
 import { citedNumbers } from "@/lib/answerText";
 import { groupByDate } from "@/lib/dateGroups";
@@ -52,9 +54,9 @@ interface Live {
   checking: boolean; // written; each sentence is being checked against its sources
 }
 
-// Team and your account are not tabs: they open from the menu at the foot of the rail.
-type View = "chats" | "agents" | "documents" | "audit" | "team" | "quality" | "account";
-const VIEWS: View[] = ["chats", "documents", "agents", "audit"];
+// Team and your account are not tabs: they open from the menu at the foot of the rail. Each
+// screen has its own address (lib/routes.ts, ADR-072).
+const VIEWS: Screen[] = ["chats", "documents", "agents", "audit"];
 const LAST_ORG = "atlas.organization"; // which organization to open next time: an id, not a secret
 
 interface Me {
@@ -110,7 +112,7 @@ function rememberOrg(id: string) {
     // Storage refused (private mode): the first organization opens next time.
   }
 }
-const VIEW_LABEL: Record<View, string> = { chats: "Chats", documents: "Documents", agents: "Agents", audit: "Audit", team: "Team", quality: "Quality", account: "Your account" };
+const VIEW_LABEL: Record<Screen, string> = { chats: "Chats", documents: "Documents", agents: "Agents", audit: "Audit", team: "Team", quality: "Quality", account: "Your account" };
 
 export function ChatApp() {
   const [phase, setPhase] = useState<"starting" | "signed-out" | "ready">("starting");
@@ -141,36 +143,96 @@ export function ChatApp() {
   const [draft, setDraft] = useState("");
   const [navOpen, setNavOpen] = useState(false); // the conversation drawer, on narrow screens
   const [copied, setCopied] = useState<string | null>(null); // id of the answer just copied
-  const [view, setView] = useState<View>("chats");
+  const [missingChat, setMissingChat] = useState(false); // the address names a conversation the API won't show
+  // The address is the truth about which screen shows (ADR-072). Kept here rather than read
+  // from Next.js on each render, so that moving to an address and the state that goes with it
+  // (another organization, say) land in the same render: never one without the other.
+  const [pathname, setPathname] = useState(usePathname());
+  const parsed = useMemo(() => parseRoute(pathname), [pathname]); // never null in practice: the page answers 404 first
+  // "/" names no organization: it means the one open.
+  const route = useMemo(() => (parsed && !parsed.org && org ? { ...parsed, org: org.slug } : parsed), [parsed, org]);
+  const view: Screen = route?.screen ?? "chats";
   const agents = useAgents(api, org);
   const docs = useDocuments(api, org);
   const audit = useAudit(api, org);
   const quality = useQuality(api, org);
   const team = useTeam(api, org);
+  const [docsFor, setDocsFor] = useState<string | null>(null); // the organization docs.workspaces belong to
   const stopRef = useRef<AbortController | null>(null);
   const answerRef = useRef(""); // the live answer so far, readable after the stream ends
   const endRef = useRef<HTMLDivElement | null>(null);
+  // The open conversation, readable at once: a request that comes back after the person has
+  // moved on must not show its messages under another conversation.
+  const activeRef = useRef<string | null>(null);
+  const orgSeq = useRef(0); // only the newest organization switch may finish
 
-  const enter = useCallback(async (preferId?: string) => {
-    const [{ user }, { organizations }] = await Promise.all([
-      api.json<{ user: Me }>("/auth/me"),
-      api.json<{ organizations: Organization[] }>("/organizations"),
-    ]);
-    const wanted = preferId ?? rememberedOrg();
-    const chosen = organizations.find((o) => o.id === wanted) ?? organizations[0] ?? null;
-    setConversations(chosen ? (await api.json<{ conversations: Conversation[] }>(`/organizations/${chosen.id}/conversations`)).conversations : []);
-    if (chosen) rememberOrg(chosen.id);
-    setMe(user);
-    setOrgs(organizations);
-    setOrg(chosen);
-    setActiveId(null);
-    setMessages([]);
-    setShown(null);
-    setView("chats");
-    setCreating(false);
-    setNavOpen(false);
-    setPhase("ready");
+  // Moves the address without a request; Next.js keeps its router in step with the History
+  // API. A replace only completes the address in place, so it keeps the fragment (an
+  // invitation link stays until it is used); a push is a move, and leaves it behind.
+  const goTo = useCallback((path: string, how: "push" | "replace" = "push") => {
+    if (path === window.location.pathname) return;
+    if (how === "push") window.history.pushState(null, "", path);
+    else window.history.replaceState(null, "", path + window.location.search + window.location.hash);
+    setPathname(path);
   }, []);
+
+  // Back and Forward.
+  useEffect(() => {
+    const moved = () => setPathname(window.location.pathname);
+    window.addEventListener("popstate", moved);
+    return () => window.removeEventListener("popstate", moved);
+  }, []);
+
+  const setActive = (id: string | null) => {
+    activeRef.current = id;
+    setActiveId(id);
+  };
+
+  // Opens an organization: its conversations, and nothing left over from the last one. `to`
+  // is an address to move to in the same render, so the two never disagree.
+  const openOrg = useCallback(
+    async (chosen: Organization | null, to?: { path: string; how: "push" | "replace" }) => {
+      const seq = ++orgSeq.current;
+      stopRef.current?.abort();
+      const list = chosen ? (await api.json<{ conversations: Conversation[] }>(`/organizations/${chosen.id}/conversations`)).conversations : [];
+      if (seq !== orgSeq.current) return;
+      if (chosen) rememberOrg(chosen.id);
+      setConversations(list);
+      setOrg(chosen);
+      activeRef.current = null;
+      setActiveId(null);
+      setMessages([]);
+      setMissingChat(false);
+      setShown(null);
+      setCreating(false);
+      setNavOpen(false);
+      if (to) goTo(to.path, to.how);
+    },
+    [goTo],
+  );
+
+  // Signs the person in to an organization: the one asked for (just created or joined), else
+  // the one the address names, else the last one used, else the first. An address naming an
+  // organization the person isn't in is left as it is, to say so (below: "not available"). `fresh`
+  // sets the address aside: the organization it names was just deleted.
+  const enter = useCallback(
+    async ({ prefer, fresh = false }: { prefer?: string; fresh?: boolean } = {}) => {
+      const [{ user }, { organizations }] = await Promise.all([
+        api.json<{ user: Me }>("/auth/me"),
+        api.json<{ organizations: Organization[] }>("/organizations"),
+      ]);
+      const inAddress = fresh ? null : (parseRoute(window.location.pathname)?.org ?? null);
+      const named = organizations.find((o) => o.id === prefer);
+      const chosen =
+        named ?? organizations.find((o) => o.slug === inAddress) ?? organizations.find((o) => o.id === rememberedOrg()) ?? organizations[0] ?? null;
+      setMe(user);
+      setOrgs(organizations);
+      const move = chosen && (named || fresh) ? { path: pathFor(chosen.slug), how: inAddress ? ("push" as const) : ("replace" as const) } : undefined;
+      await openOrg(chosen, move);
+      setPhase("ready");
+    },
+    [openOrg],
+  );
 
   // An invitation link: read the token from the fragment, then ask what it is for. The
   // link stays in the address bar until it is used or set aside, so a reload keeps it.
@@ -193,15 +255,28 @@ export function ChatApp() {
         .catch(() => setLink({ token, preview: null, invalid: true }));
     }
     const changed = () => read(false);
-    // Back from Google: the refusal is read (above); bring back the link the person had open.
+    // Back from Google, at "/": the refusal is read (above); bring back the screen and the
+    // link the person had open. Syncing from the browser's own storage, once, on load.
     if (window.location.hash.startsWith("#signin-error=")) clearHash();
-    const kept = sessionStorage.getItem(RETURN_HASH_KEY);
-    sessionStorage.removeItem(RETURN_HASH_KEY);
-    if (kept && !window.location.hash) window.history.replaceState(null, "", kept);
+    const kept = sessionStorage.getItem(RETURN_TO_KEY);
+    sessionStorage.removeItem(RETURN_TO_KEY);
+    if (kept?.startsWith("/") && window.location.pathname === "/" && !window.location.hash) {
+      window.history.replaceState(null, "", kept);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reading the browser's address back, once, on load
+      setPathname(window.location.pathname);
+    }
     read(true);
     window.addEventListener("hashchange", changed);
     return () => window.removeEventListener("hashchange", changed);
   }, [enter]);
+
+  // Documents' workspaces, every time the screen opens (an agent may have added a note), noting
+  // which organization they belong to: until the list for this one is in, the address can't
+  // be checked against it.
+  function loadDocs() {
+    const id = org?.id ?? null;
+    return docs.load().then(() => setDocsFor(id));
+  }
 
   // Back from connecting Google Drive (ADR-043): that workspace's settings, where the
   // outcome shows. Read once, on load; acted on once signed in.
@@ -215,9 +290,8 @@ export function ChatApp() {
       if (back.error) setNotice(returnErrorText(back.error));
       return;
     }
-    setView("documents");
-    docs
-      .load()
+    goTo(pathFor(org.slug, "documents", back.workspaceId), "replace");
+    loadDocs()
       .then(() => docs.returnFromDrive(back))
       .catch(() => undefined);
     // Once, when signed in: `docs` is a new object on every render.
@@ -235,9 +309,8 @@ export function ChatApp() {
     if (back.error) setNotice(calendarErrorText(back.error));
     if (!back.to || back.to.organizationId !== org.id) return;
     const { workspaceId, documentId } = back.to;
-    setView("documents");
-    docs
-      .load()
+    goTo(pathFor(org.slug, "documents", workspaceId), "replace");
+    loadDocs()
       .then(() => docs.returnToDates(workspaceId, documentId))
       .catch(() => undefined);
     // Once, when signed in: `docs` is a new object on every render.
@@ -288,7 +361,7 @@ export function ChatApp() {
     // invitation screen shows next, and can say why.
     if (link?.preview && link.preview.email.toLowerCase() === email.trim().toLowerCase()) {
       const joined = await join(link.token).catch(() => null);
-      if (joined) return enter(joined);
+      if (joined) return enter({ prefer: joined });
     }
     await enter();
   }
@@ -338,7 +411,7 @@ export function ChatApp() {
   }
 
   async function acceptLink() {
-    if (link) await enter(await join(link.token));
+    if (link) await enter({ prefer: await join(link.token) });
   }
 
   // The slug never shows; if the one made from the name is taken, try once with an ending.
@@ -352,51 +425,71 @@ export function ChatApp() {
       if (!(err instanceof ApiError) || err.code !== "ORGANIZATION_SLUG_TAKEN") throw err;
       created = await create(slugFrom(name, randomSuffix()));
     }
-    await enter(created.organization.id);
+    await enter({ prefer: created.organization.id });
   }
 
-  async function chooseOrg(id: string) {
+  // Another organization is another address; the effect below that follows the address opens it.
+  function chooseOrg(id: string) {
     setOrgMenu(false);
-    if (id === org?.id || live) return;
-    stopRef.current?.abort();
-    await enter(id);
+    const next = orgs.find((o) => o.id === id);
+    if (!next || id === org?.id || live) return;
+    goTo(pathFor(next.slug));
   }
 
   async function logout() {
     stopRef.current?.abort();
     await api.logout();
+    // The next person to sign in here starts from their own last organization.
+    goTo("/", "replace");
+    document.title = "Atlas";
     setPhase("signed-out");
     setOrgMenu(false);
     setMe(null);
     setOrgs([]);
     setOrg(null);
     setConversations([]);
-    setActiveId(null);
+    setActive(null);
     setMessages([]);
+    setMissingChat(false);
     setShown(null);
-    setView("chats");
   }
 
-  function switchView(next: View) {
-    if (next === view || live || agents.working || docs.uploading) return;
-    setShown(null);
-    setView(next);
-    if (next === "agents" && !agents.loaded) agents.load().catch(() => undefined);
-    // Every time, not once: another view may have changed them (an agent's note).
-    if (next === "documents") docs.load().catch(() => undefined);
-    if (next === "audit") void audit.load();
-    if (next === "quality") void quality.load();
-    if (next === "team") void team.load();
+  // The tabs and the menu move the address; the effects below show what it names. Chats comes
+  // back to the conversation that was open.
+  function switchView(next: Screen) {
+    if (!org || next === view || live || agents.working || docs.uploading) return;
+    goTo(pathFor(org.slug, next, next === "chats" ? activeId : null));
   }
 
-  async function open(id: string | null) {
-    if (live) return;
+  function open(id: string | null) {
+    if (live || !org) return;
     setNavOpen(false);
+    goTo(pathFor(org.slug, "chats", id));
+  }
+
+  // Shows one conversation, or a new one (null). Leaving an answer being written stops it, as
+  // Stop does: the API keeps what was written so far.
+  const showConversation = useCallback(async (orgId: string, id: string | null) => {
+    stopRef.current?.abort();
+    activeRef.current = id;
     setActiveId(id);
     setShown(null);
     setNotice(null);
-    setMessages(id && org ? (await api.json<{ messages: Message[] }>(`/organizations/${org.id}/conversations/${id}`)).messages : []);
-  }
+    setMissingChat(false);
+    setNavOpen(false);
+    if (!id) return setMessages([]);
+    try {
+      const { messages: saved } = await api.json<{ messages: Message[] }>(`/organizations/${orgId}/conversations/${id}`);
+      if (activeRef.current === id) setMessages(saved);
+    } catch (err) {
+      if (activeRef.current !== id) return;
+      setMessages([]);
+      // Another person's conversation, one in another organization, or one deleted: the API
+      // answers the same for each, and so does the page.
+      if (err instanceof ApiError && (err.status === 404 || err.status === 403)) setMissingChat(true);
+      else setNotice("This conversation could not be loaded. Try again in a moment.");
+    }
+  }, []);
 
   async function remove(id: string) {
     if (!org || !window.confirm("Delete this conversation? This cannot be undone.")) return;
@@ -404,8 +497,90 @@ export function ChatApp() {
       method: "DELETE",
     });
     setConversations((list) => list.filter((c) => c.id !== id));
-    if (id === activeId) await open(null);
+    // Its address now leads nowhere, so it doesn't stay in the history.
+    if (id === activeId) goTo(pathFor(org.slug, "chats"), "replace");
   }
+
+  // ── Following the address (ADR-072) ──
+
+  // An organization: follow the address there (the menu, Back, a shared link).
+  useEffect(() => {
+    if (phase !== "ready" || !org || !route?.org || route.org === org.slug) return;
+    const next = orgs.find((o) => o.slug === route.org);
+    // openOrg changes state only once the organization's conversations are in, never at once.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- see above: nothing is set synchronously
+    if (next) void openOrg(next).catch(() => setNotice("That organization could not be opened. Try again in a moment."));
+  }, [phase, org, orgs, route, openOrg]);
+
+  // "/" and "/acme" are short forms: the address bar shows the full one, so that it can be
+  // copied and bookmarked. Only the bar changes: `route` already reads them in full.
+  useEffect(() => {
+    if (phase !== "ready" || !org || !route) return;
+    const full = canonicalPath(route, org.slug);
+    if (full !== window.location.pathname) window.history.replaceState(null, "", full + window.location.search + window.location.hash);
+  }, [phase, org, route]);
+
+  // The screen's data, each time it opens and when the organization changes. Agents load once
+  // per organization, so the agent being looked at is still there on the way back.
+  const agentsFor = useRef<string | null>(null);
+  // A source open beside one screen closes when the screen, or the organization, changes.
+  const screenKey = `${org?.id}:${view}`;
+  const [shownOn, setShownOn] = useState(screenKey);
+  if (shownOn !== screenKey) {
+    setShownOn(screenKey);
+    setShown(null);
+  }
+  useEffect(() => {
+    if (phase !== "ready" || !org) return;
+    if (view === "agents" && agentsFor.current !== org.id) {
+      agentsFor.current = org.id;
+      agents.load().catch(() => undefined);
+    }
+    if (view === "documents") loadDocs().catch(() => undefined);
+    if (view === "audit") void audit.load();
+    if (view === "quality") void quality.load();
+    if (view === "team") void team.load();
+    // The hooks' objects are new on every render; what matters is the screen and organization.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, org?.id, view]);
+
+  // A conversation: show the one the address names.
+  useEffect(() => {
+    if (phase !== "ready" || !org || route?.screen !== "chats" || route.org !== org.slug) return;
+    if (route.id !== activeRef.current) void showConversation(org.id, route.id);
+  }, [phase, org, route, showConversation]);
+
+  // A workspace: Documents keeps its own state, so the address and the page follow each other
+  // (syncWorkspace). Only once this organization's workspaces are in.
+  const pageWs = "workspaceId" in docs.screen ? docs.screen.workspaceId : null;
+  const docsReady = view === "documents" && !!org && docsFor === org.id && route?.org === org.slug;
+  const docsMissing = docsReady && pageWs !== null && !docs.workspaces.some((w) => w.id === pageWs);
+  const agreedWs = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!docsReady || !org) {
+      agreedWs.current = undefined;
+      return;
+    }
+    const inAddress = route?.id ?? null;
+    // Back in another organization, the page may still be on the last one's workspace.
+    if (inAddress === null && docsMissing) return docs.cancelNew(); // its first workspace, or the empty page
+    const { agreed, step } = syncWorkspace(agreedWs.current, inAddress, pageWs);
+    agreedWs.current = agreed;
+    if (step.do === "open") docs.openWorkspace(step.id);
+    else if (step.do !== "nothing") goTo(pathFor(org.slug, "documents", step.id), step.do);
+    // `docs` is new on every render; the address and the page's workspace are what move.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docsReady, route, pageWs]);
+
+  // An address in an organization the person isn't in, or that doesn't exist (shown below).
+  const orgMissing = !!route?.org && orgs.length > 0 && !orgs.some((o) => o.slug === route.org);
+
+  // The tab's title names the screen, so the history list and bookmarks say where each leads.
+  const titled = view === "chats" ? (activeId ? conversations.find((c) => c.id === activeId)?.title : null) : view === "documents" ? docs.workspace?.name : null;
+  useEffect(() => {
+    if (phase !== "ready" || !org) return;
+    document.title = orgMissing ? "Not available · Atlas" : [titled ?? VIEW_LABEL[view], org.name, "Atlas"].join(" · ");
+  }, [phase, org, view, titled, orgMissing]);
 
   async function ask(question: string) {
     if (!org || live) return;
@@ -419,7 +594,9 @@ export function ChatApp() {
           body: "{}",
         });
         id = conversation.id;
-        setActiveId(id);
+        // The new conversation gets its address in place: Back shouldn't return to an empty one.
+        setActive(id);
+        goTo(pathFor(org.slug, "chats", id), "replace");
       }
     } catch (err) {
       setNotice(err instanceof ApiError ? err.message : "Could not reach the server.");
@@ -466,8 +643,10 @@ export function ChatApp() {
         stopped ? null : api.json<{ messages: Message[] }>(`/organizations/${org.id}/conversations/${id}`),
         api.json<{ conversations: Conversation[] }>(`/organizations/${org.id}/conversations`),
       ]).catch(() => [null, null] as const);
-      if (saved) setMessages(saved.messages);
-      if (stopped) {
+      // The person may have gone to another conversation meanwhile (Back): leave its messages be.
+      const here = activeRef.current === id;
+      if (saved && here) setMessages(saved.messages);
+      if (stopped && here) {
         const local = (role: Message["role"], content: string, status: Message["status"]): Message => ({
           id: `local-${role}-${Date.now()}`,
           role,
@@ -586,6 +765,18 @@ export function ChatApp() {
         onCancel={org ? () => setCreating(false) : undefined}
         onSignOut={() => void logout()}
         onAccount={() => setAccountPage(true)}
+      />
+    );
+  }
+
+  // Say so, and show nothing of it: the person's own organizations are all the app knows of.
+  if (orgMissing) {
+    return (
+      <LinkProblem
+        title="This page isn't available"
+        text="It's in an organization you're not a member of, or the link is wrong. If someone shared it with you, ask them for an invitation."
+        action={`Go to ${org.name}`}
+        onAction={() => goTo(pathFor(org.slug), "replace")}
       />
     );
   }
@@ -829,6 +1020,12 @@ export function ChatApp() {
 
       {view === "agents" && org ? (
         <AgentsMain state={agents} org={org} shown={shown} onShow={setShown} onOpenNav={() => setNavOpen(true)} />
+      ) : view === "documents" && docsMissing ? (
+        <Missing
+          title="Workspace not found"
+          text="It was deleted, it's private and you're not a member, or the link is wrong."
+          onOpenNav={() => setNavOpen(true)}
+        />
       ) : view === "documents" && org ? (
         <DocumentsMain state={docs} org={org} onOpenNav={() => setNavOpen(true)} />
       ) : view === "audit" && org ? (
@@ -843,11 +1040,18 @@ export function ChatApp() {
           org={org}
           meId={me.id}
           onOpenNav={() => setNavOpen(true)}
-          onDeleted={() => void enter()}
+          onDeleted={() => void enter({ fresh: true })}
           onRoleChanged={(role) => {
             setOrg({ ...org, role });
             setOrgs((list) => list.map((o) => (o.id === org.id ? { ...o, role } : o)));
           }}
+        />
+      ) : missingChat ? (
+        <Missing
+          title="Conversation not found"
+          text="It was deleted, or it isn't yours: conversations are seen only by the person who started them."
+          onOpenNav={() => setNavOpen(true)}
+          action={{ label: "New conversation", onClick: () => open(null) }}
         />
       ) : (
           <main className={empty ? "chat is-empty" : "chat"}>
@@ -1006,5 +1210,38 @@ export function ChatApp() {
         <SourcePanel key={`${shown.messageId}:${shown.number}`} source={shown} api={api} orgId={org.id} onClose={() => setShown(null)} />
       )}
     </div>
+  );
+}
+
+// What an address named isn't there for this person: deleted, someone else's, or a wrong link.
+// The API answers the same for each, so the page doesn't guess which.
+function Missing({
+  title,
+  text,
+  onOpenNav,
+  action,
+}: {
+  title: string;
+  text: string;
+  onOpenNav: () => void;
+  action?: { label: string; onClick: () => void };
+}) {
+  return (
+    <main className="chat is-empty">
+      <header className="chat-bar">
+        <button type="button" className="icon-btn mobile" onClick={onOpenNav} aria-label="Show navigation">
+          <MenuIcon />
+        </button>
+      </header>
+      <div className="welcome agents-welcome">
+        <h1>{title}</h1>
+        <p>{text}</p>
+        {action && (
+          <button type="button" className="btn btn-primary" onClick={action.onClick}>
+            {action.label}
+          </button>
+        )}
+      </div>
+    </main>
   );
 }
