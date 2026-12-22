@@ -3,7 +3,7 @@ import { alias } from "drizzle-orm/pg-core";
 import type { DbExecutor, Transaction } from "../db/client.js";
 import { chunkRowVectors, documentChunks, documents, workspaces } from "../db/schema/index.js";
 import { visibleTo, type WorkspaceViewer } from "../workspaces/workspaces.repository.js";
-import { isCode, keywordTerms } from "./keywords.js";
+import { isCode, keywordPhrases, keywordTerms } from "./keywords.js";
 
 export const CANDIDATES = 40; // per method, before fusing
 const ROW_CANDIDATES = 80; // more, since several can be rows of one passage
@@ -84,7 +84,7 @@ function nearestPerChunk(hits: VectorHit[]): VectorHit[] {
   return [...nearest.values()];
 }
 
-// A word in this many passages or fewer is worth finding by itself: usually a name.
+// A word or phrase in this many passages or fewer is worth finding by itself: usually a name.
 const RARE = 2;
 
 // Chunks containing the words, best first (ADR-056). A plain question matches on any of its
@@ -93,6 +93,10 @@ const RARE = 2;
 // anything a person types and never fails on odd input.
 // `exact` (ADR-063): the passage has every word asked for, a code, or a word that is almost
 // nowhere else. Rare means among the passages the caller may see, so it tells them nothing new.
+// Exact passages come first, by how telling they are (ADR-068): a code or a rare pair of words
+// from the question, such as a full name, counts twice as much as a single rare word. In a
+// small workspace an ordinary word is often rare too ("desk" in one passage), and it used to
+// count as much as the name the question was about.
 export function searchByKeywords(executor: DbExecutor, scope: SearchScope, text: string) {
   const terms = keywordTerms(text);
   if (!terms) {
@@ -115,16 +119,21 @@ export function searchByKeywords(executor: DbExecutor, scope: SearchScope, text:
     each.map((q) => sql`(${has(q)})::int`),
     sql` + `,
   );
+  const rare = (q: SQL) => sql`(${has(q)} and count(*) filter (where ${has(q)}) over () <= ${sql.raw(String(RARE))})`;
+  const phrases = keywordPhrases(text).map((phrase) => sql`phraseto_tsquery('simple', ${phrase})`);
   const telling = sql.join(
-    each.map((q, i) => (isCode(terms[i]!) ? has(q) : sql`(${has(q)} and count(*) filter (where ${has(q)}) over () <= ${sql.raw(String(RARE))})`)),
-    sql` or `,
+    [
+      ...each.map((q, i) => (isCode(terms[i]!) ? sql`(${has(q)})::int * 2` : sql`${rare(q)}::int`)),
+      ...phrases.map((q) => sql`${rare(q)}::int * 2`),
+    ],
+    sql` + `,
   );
   // Ids first: counting reads every passage with any of the words, and their text would be
   // carried along for nothing.
   const best = executor
     .select({
       id: sql<string>`${documentChunks.id}`.as("best_id"),
-      telling: sql<boolean>`(${telling})`.as("telling"),
+      telling: sql<number>`(${telling})`.as("telling"),
       matched: sql<number>`(${matched})`.as("matched"),
       rank: sql<number>`ts_rank_cd(${documentChunks.searchVector}, ${any})`.as("rank"),
     })
@@ -136,7 +145,7 @@ export function searchByKeywords(executor: DbExecutor, scope: SearchScope, text:
     .limit(CANDIDATES)
     .as("best");
   return executor
-    .select({ ...columns, exact: sql<boolean>`(${best.telling} or ${best.matched} = ${sql.raw(String(terms.length))})` })
+    .select({ ...columns, exact: sql<boolean>`(${best.telling} > 0 or ${best.matched} = ${sql.raw(String(terms.length))})` })
     .from(best)
     .innerJoin(documentChunks, eq(documentChunks.id, best.id))
     .innerJoin(documents, eq(documents.id, documentChunks.documentId))

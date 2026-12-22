@@ -28,12 +28,38 @@ export const isCode = (term: string) =>
 // case: any word may match anyway.
 export function keywordTerms(query: string): string[] | null {
   if (/["“”]|(^|\s)-\S/.test(query)) return null;
-  const terms = new Set<string>();
-  for (const raw of query.toLowerCase().split(/\s+/)) {
+  const terms = new Set(meaningfulWords(query).flatMap((w) => (w ? [w.word] : [])));
+  return terms.size > 0 ? [...terms].slice(0, MAX_TERMS) : null;
+}
+
+export const MAX_PHRASES = 8;
+
+// Two capitalized words side by side in the question: a full name, such as "Akosua Ofori", or
+// a product's ("Google Drive"). In a staff list each name may be in several passages, but
+// together they are usually in one (ADR-068). Only names: an ordinary pair ("database
+// connections") is often rare as well, and counting it pushed the passage nearest in meaning
+// down. A comma or a common word between them breaks the pair.
+export function keywordPhrases(query: string): string[] {
+  if (keywordTerms(query) === null) return [];
+  const words = meaningfulWords(query);
+  const phrases = new Set<string>();
+  for (let i = 1; i < words.length; i++) {
+    const [a, b] = [words[i - 1], words[i]];
+    if (a?.capital && b?.capital && a.word !== b.word) phrases.add(`${a.word} ${b.word}`);
+  }
+  return [...phrases].slice(0, MAX_PHRASES);
+}
+
+// The question's words in order, with null for a common word or a break such as a comma.
+function meaningfulWords(query: string): ({ word: string; capital: boolean } | null)[] {
+  const words: ({ word: string; capital: boolean } | null)[] = [];
+  for (const typed of query.split(/\s+/)) {
+    const raw = typed.toLowerCase();
     // Punctuation around a word is dropped; inside it ("no-go", "ERR_AUTH_401", "v2.1") it stays,
     // and Postgres splits it the same way it split the document's text.
     const word = raw.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "").replace(/['’]s$/, ""); // "Ama's" is about Ama
-    if (word && !STOP_WORDS.has(word)) terms.add(word);
+    words.push(word && !STOP_WORDS.has(word) ? { word, capital: /^[^\p{L}\p{N}]*\p{Lu}/u.test(typed) } : null);
+    if (/[,;:.?!)]$|['’]s\W*$/.test(raw)) words.push(null); // "Ama's office" is not a name
   }
-  return terms.size > 0 ? [...terms].slice(0, MAX_TERMS) : null;
+  return words;
 }
