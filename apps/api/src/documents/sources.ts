@@ -1,15 +1,15 @@
 import { and, asc, eq, isNull } from "drizzle-orm";
 import type { DbExecutor } from "../db/client.js";
 import { documentChunks, documents, workspaces } from "../db/schema/index.js";
-import { NotFoundError } from "../types/errors.js";
+import { BusinessRuleError, NotFoundError } from "../types/errors.js";
 import { visibleTo, type WorkspaceViewer } from "../workspaces/workspaces.repository.js";
 
 // A cited passage, opened in its document (ADR-040): the document, and every passage of it
 // in order, so the viewer can show the cited one in place. Found by chunk id, because that
 // is what a citation holds, whichever workspace it came from.
 export interface OpenedSource {
-  chunkId: string; // the cited passage
-  citedIds: string[]; // every passage to mark: more than one when the document was read again since
+  chunkId: string | null; // the cited passage; null when the document is opened from its workspace, at its start
+  citedIds: string[]; // every passage to mark: more than one when the document was read again since; none from the workspace
   document: { id: string; name: string; mimeType: string; workspace: { id: string; name: string } };
   passages: { id: string; position: number; section: string | null; page: number | null; content: string }[];
 }
@@ -32,25 +32,13 @@ export async function openSource(executor: DbExecutor, viewer: WorkspaceViewer, 
     .where(eq(documentChunks.id, chunkId));
   if (!found) throw new NotFoundError("This source was deleted, or you can't see it", "SOURCE_NOT_FOUND");
 
-  const columns = {
-    id: documentChunks.id,
-    position: documentChunks.position,
-    section: documentChunks.section,
-    page: documentChunks.page,
-    content: documentChunks.content,
-  };
-  const passages = await executor
-    .select(columns)
-    .from(documentChunks)
-    .where(and(eq(documentChunks.documentId, found.documentId), isNull(documentChunks.replacedAt)))
-    .orderBy(asc(documentChunks.position));
-
+  const passages = await currentPassagesOf(executor, found.documentId);
   // The document was read again after the answer (ADR-064). Its text is the same, cut in other
   // places, so the viewer marks the passages that hold what was cited now.
   let shown = chunkId;
   let citedIds = [chunkId];
   if (found.replacedAt) {
-    const [cited] = await executor.select(columns).from(documentChunks).where(eq(documentChunks.id, chunkId));
+    const [cited] = await executor.select(passageColumns).from(documentChunks).where(eq(documentChunks.id, chunkId));
     const now = cited && currentPassages(cited, passages);
     if (now) {
       shown = now.closest.id;
@@ -68,6 +56,45 @@ export async function openSource(executor: DbExecutor, viewer: WorkspaceViewer, 
       workspace: { id: found.workspaceId, name: found.workspaceName },
     },
     passages,
+  };
+}
+
+const passageColumns = {
+  id: documentChunks.id,
+  position: documentChunks.position,
+  section: documentChunks.section,
+  page: documentChunks.page,
+  content: documentChunks.content,
+};
+
+// The document's passages as it is read now, in order. Ones replaced by a newer reading
+// (ADR-064) are left out.
+function currentPassagesOf(executor: DbExecutor, documentId: string) {
+  return executor
+    .select(passageColumns)
+    .from(documentChunks)
+    .where(and(eq(documentChunks.documentId, documentId), isNull(documentChunks.replacedAt)))
+    .orderBy(asc(documentChunks.position));
+}
+
+// A document opened from its workspace's list (ADR-073), to check it's the right file: the
+// same answer as for a citation, at the start and with nothing marked. The caller has already
+// found the workspace with the visibility rule (requireWorkspace), so a document in a
+// workspace the person can't see never gets here; one in another workspace is "not found".
+export async function openDocument(executor: DbExecutor, workspace: { id: string; name: string }, documentId: string): Promise<OpenedSource> {
+  const [found] = await executor
+    .select({ id: documents.id, name: documents.name, mimeType: documents.mimeType, status: documents.status })
+    .from(documents)
+    .where(and(eq(documents.id, documentId), eq(documents.workspaceId, workspace.id)));
+  if (!found) throw new NotFoundError("Document not found", "DOCUMENT_NOT_FOUND");
+  // Until it's read there is nothing to show but the file, which Download already gives.
+  if (found.status !== "ready") throw new BusinessRuleError("This document can be opened once Atlas has read it", "DOCUMENT_NOT_READY");
+
+  return {
+    chunkId: null,
+    citedIds: [],
+    document: { id: found.id, name: found.name, mimeType: found.mimeType, workspace: { id: workspace.id, name: workspace.name } },
+    passages: await currentPassagesOf(executor, found.id),
   };
 }
 

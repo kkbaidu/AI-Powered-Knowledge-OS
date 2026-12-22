@@ -20,13 +20,14 @@ function loadPdfjs() {
 }
 
 // A cited passage in its document (ADR-040): the PDF page itself, the image with what Atlas
-// read from it (ADR-055), or the document's text.
+// read from it (ADR-055), or the document's text. Opened from the Documents page (ADR-073),
+// nothing is cited: it opens at the start, with nothing marked.
 export function DocumentView({ api, orgId, source }: { api: Api; orgId: string; source: OpenedSource }) {
   const cited = source.passages.find((p) => p.id === source.chunkId);
   const { document: doc } = source;
   const file = `/organizations/${orgId}/workspaces/${doc.workspace.id}/documents/${doc.id}/content`;
-  if (doc.mimeType === "application/pdf" && cited) {
-    return <PdfView api={api} file={file} passage={cited.content} startPage={cited.page ?? 1} />;
+  if (doc.mimeType === "application/pdf") {
+    return <PdfView api={api} file={file} passage={cited?.content ?? null} startPage={cited?.page ?? 1} />;
   }
   if (isImageType(doc.mimeType)) return <ImageView api={api} file={file} source={source} />;
   if (isSheetType(doc.mimeType)) return <SheetView source={source} />;
@@ -66,7 +67,9 @@ function ImageView({ api, file, source }: { api: Api; file: string; source: Open
         {url && <img src={url} alt={`${source.document.name}, as uploaded`} onError={() => setFailed(true)} />}
         {failed && <p className="viewer-note">The image could not be shown. What Atlas read from it is below, and the file can be downloaded.</p>}
       </figure>
-      <p className="image-reading-note">What Atlas read from the image. The passage used in the answer is marked.</p>
+      <p className="image-reading-note">
+        {source.chunkId ? "What Atlas read from the image. The passage used in the answer is marked." : "What Atlas read from the image."}
+      </p>
       {/* Not scrolled to the passage: the picture is what to check it against, and the reading is short. */}
       <ReadingView source={source} scrollToCited={false} />
     </div>
@@ -153,7 +156,8 @@ const plain = (cell: string) => cell.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/
 
 /* ───────────── PDF: the real page, with the passage marked ───────────── */
 
-function PdfView({ api, file, passage, startPage }: { api: Api; file: string; passage: string; startPage: number }) {
+// passage: null when nothing is cited, so nothing is marked.
+function PdfView({ api, file, passage, startPage }: { api: Api; file: string; passage: string | null; startPage: number }) {
   const [pdf, setPdf] = useState<PdfDocument | null>(null);
   const [failed, setFailed] = useState(false);
   const [page, setPage] = useState(startPage);
@@ -177,7 +181,9 @@ function PdfView({ api, file, passage, startPage }: { api: Api; file: string; pa
     };
   }, [api, file]);
 
-  if (failed) return <p className="viewer-note">The PDF could not be shown. The passage is in the panel, and the file can be downloaded.</p>;
+  if (failed) {
+    return <p className="viewer-note">{passage === null ? "The PDF could not be shown. The file can be downloaded." : "The PDF could not be shown. The passage is in the panel, and the file can be downloaded."}</p>;
+  }
   if (!pdf) return <p className="viewer-note thinking">Opening the PDF…</p>;
 
   const pages = pdf.numPages;
@@ -193,13 +199,13 @@ function PdfView({ api, file, passage, startPage }: { api: Api; file: string; pa
         <button type="button" className="icon-btn" onClick={() => setPage((p) => p + 1)} disabled={page >= pages} aria-label="Next page">
           <ChevronRightIcon />
         </button>
-        {page !== startPage && (
+        {passage !== null && page !== startPage && (
           <button type="button" className="text-link quiet" onClick={() => setPage(startPage)}>
             Back to the passage
           </button>
         )}
       </div>
-      <PdfPage key={page} pdf={pdf} number={page} passage={passage} cited={page === startPage} />
+      <PdfPage key={page} pdf={pdf} number={page} passage={passage ?? ""} cited={passage !== null && page === startPage} />
     </div>
   );
 }

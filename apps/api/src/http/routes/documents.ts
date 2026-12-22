@@ -12,6 +12,7 @@ import {
 import { isSyncedDocument } from "../../connectors/driveConnections.js";
 import { reprocessDocument, reprocessOutdated } from "../../documents/reprocess.js";
 import { parseFileName } from "../../documents/fileTypes.js";
+import { openDocument } from "../../documents/sources.js";
 import type { RateLimiter } from "../../infra/rateLimiter.js";
 import { datesRouter } from "./dates.js";
 import type { CalendarDeps } from "../../dates/googleSync.js";
@@ -109,6 +110,15 @@ export function documentsRouter(deps: DocumentDeps & { rateLimiter?: RateLimiter
     "/:documentId/dates",
     datesRouter({ db, ...(deps.rateLimiter ? { rateLimiter: deps.rateLimiter } : {}), ...(deps.calendar ? { calendar: deps.calendar } : {}) }),
   );
+
+  // The document's passages for the viewer, opened from the list (ADR-073). The same answer
+  // as a citation's source (ADR-040), with nothing marked. requireWorkspace has already
+  // applied the visibility rule, so a private workspace's document is a 404 here too.
+  router.get("/:documentId/passages", async (req, res) => {
+    const opened = await openDocument(db, getWorkspace(res), documentId(req));
+    res.set("Cache-Control", "private, no-store");
+    res.status(200).json({ success: true, data: opened });
+  });
 
   router.get("/:documentId/content", async (req, res) => {
     const document = await loadDocument(req, getWorkspace(res).id);

@@ -717,9 +717,26 @@ select.field { appearance: none; padding-right: 2.2rem; cursor: pointer;
 .doc-row.is-processing .doc-status svg, .doc-row.is-uploaded .doc-status svg, .doc-row.is-uploading .doc-status svg { animation: breathe 1.6s ease-in-out infinite; }
 .doc-actions { display: flex; gap: 0.15rem; min-width: 4rem; justify-content: flex-end; }
 .doc-actions .icon-btn, .doc-actions .icon-spacer { width: 2rem; height: 2rem; }
+/* The name opens the document (ADR-073): the name as it was, a link only on hover. */
+.doc-open {
+  justify-self: start; max-width: 100%; padding: 0; border: 0; border-radius: var(--r-xs); background: none; cursor: pointer;
+  font: inherit; font-weight: 500; font-size: 0.92rem; color: var(--ink); text-align: left;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 0.2em; transition: text-decoration-color 150ms ease-out;
+}
+.doc-open:disabled { cursor: default; }
 @media (hover: hover) and (pointer: fine) {
   .doc-actions .danger:not(:disabled):hover { color: var(--danger); background: var(--danger-bg); }
+  .doc-open:not(:disabled):hover { text-decoration-color: var(--faint); }
 }
+
+/* A document opened from the list: the source viewer, across the main column. */
+.chat-bar .title.doc-title { display: flex; align-items: baseline; gap: 0.55rem; }
+.doc-viewer { flex: 1; min-height: 0; overflow: auto; background: var(--rail); }
+.doc-viewer .pdf { padding-top: 0; }
+.doc-viewer .pdf-page { max-width: 52rem; }
+.doc-viewer > .viewer-note { margin-inline: auto; padding-inline: 1.5rem; }
+.viewer-notice { margin: 0.75rem auto; width: calc(100% - 2 * var(--gutter)); max-width: var(--measure); }
 
 /* ---------- Dates from a document (ADR-057) ---------- */
 .dates-page .fine { margin: 0; font-size: 0.82rem; color: var(--muted); text-wrap: pretty; }
@@ -796,6 +813,8 @@ select.field { appearance: none; padding-right: 2.2rem; cursor: pointer;
   .chat-bar { padding: 0 0.4rem; }
   .chat-bar .mobile { display: inline-grid; }
   .chat-bar .title { text-align: center; }
+  .chat-bar .title.doc-title { justify-content: center; }
+  .chat-bar .doc-title .where { display: none; }
   .thread { padding-top: 1.5rem; }
   .reply { grid-template-columns: minmax(0, 1fr); }
   .reply .logo { display: none; }

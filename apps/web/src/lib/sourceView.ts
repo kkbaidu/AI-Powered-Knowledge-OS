@@ -9,8 +9,8 @@ export interface Passage {
 }
 
 export interface OpenedSource {
-  chunkId: string; // the cited passage
-  citedIds: string[]; // every passage to mark: more than one when the document was read again since (ADR-064)
+  chunkId: string | null; // the cited passage; null when opened from the Documents page, at the start (ADR-073)
+  citedIds: string[]; // every passage to mark: more than one when the document was read again since (ADR-064); none from the Documents page
   document: { id: string; name: string; mimeType: string; workspace: { id: string; name: string } };
   passages: Passage[];
 }

@@ -61,6 +61,19 @@ describe("readingBlocks", () => {
   });
 });
 
+describe("a document opened from its workspace, with nothing cited (ADR-073)", () => {
+  it("prints the whole document in order and marks nothing", () => {
+    const blocks = readingBlocks([passage("p0", "First paragraph.\n\nEnds with the overlap."), passage("p1", "Ends with the overlap.\n\nSecond paragraph."), passage("p2", "Topic | Limit\nGuests | 2 a day", "Rules")]);
+    expect(blocks.map((b) => b.heading)).toEqual(["Refunds", null, "Rules"]);
+    expect(blocks.flatMap((b) => [...b.segments.map((s) => s.cited), ...(b.table?.rows.map((r) => r.cited) ?? [])])).not.toContain(true);
+    expect(blocks[1]!.segments[0]!.text).toBe("Second paragraph.");
+  });
+
+  it("marks nothing on a PDF page when there's no passage to find", () => {
+    expect(markedItems(["Refunds are approved by finance."], "").size).toBe(0);
+  });
+});
+
 describe("tables in documents", () => {
   const head = "| Topic | Limit |\n| --- | --- |";
 
