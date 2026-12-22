@@ -53,9 +53,9 @@ word count because it is usually a name, and names are what meaning misses.
 
 ## Known limitations
 
-- **2 table questions still lose first place**, to passages with every word of the question
-  ("viewer", "cited", "passage", "PDF", "page"). A long question whose words are all common in
-  the documents isn't telling; the rule doesn't know that yet.
+- **2 table questions still lost first place**, to passages with every word of the question.
+  [ADR-070](070-every-passage-that-answers.md) found that those passages answer the question
+  too: the labels named only one passage.
 - **The rules were tuned on these questions.** The table questions were written before ADR-063's
   fix, not for this one, but expect somewhat less on others.
 - **Lowercase names in spreadsheets.** Spreadsheet rows have no vectors of their own (ADR-063),

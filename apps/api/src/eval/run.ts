@@ -95,8 +95,9 @@ async function main() {
     // 2. Every label must still point at some chunk.
     const matches = (question: EvalQuestion, chunk: { document: string; content: string }) =>
       question.relevant.some((l) => l.document === chunk.document && chunk.content.toLowerCase().includes(l.contains.toLowerCase()));
-    const broken = QUESTIONS.filter((qn) => qn.relevant.length > 0 && !chunks.some((c) => matches(qn, c)));
-    if (broken.length > 0) throw new Error(`Labels match no chunk: ${broken.map((qn) => qn.id).join(", ")}`);
+    // Every label, not just one per question: a question can accept several passages.
+    const broken = QUESTIONS.flatMap((qn) => qn.relevant.filter((l) => !chunks.some((c) => matches({ ...qn, relevant: [l] }, c))).map((l) => `${qn.id} (${l.contains})`));
+    if (broken.length > 0) throw new Error(`Labels match no chunk: ${broken.join(", ")}`);
 
     // 3. Retrieval: the same question through vectors alone, keywords alone, and hybrid.
     const rows = [];
@@ -162,7 +163,7 @@ async function main() {
     let answers;
     if (args.answers) {
       const chatModel = createGeminiChat({ apiKey });
-      const cases: (AnswerCase & { id: string; answer: string; grounding?: string; error?: string })[] = [];
+      const cases: (AnswerCase & { id: string; answer: string; grounding?: string; error?: string; citedSources?: unknown[] })[] = [];
       for (const [i, qn] of QUESTIONS.entries()) {
         if (i > 0) await sleep(Number(args.pause)); // stay inside free-tier requests per minute
         const conversation = await insertConversation(db, { organizationId: orgId, userId: owner.userId, workspaceId: workspace.id, title: qn.id });
@@ -194,6 +195,8 @@ async function main() {
           cited: cited.length,
           citedRelevant: citedChunks.filter((c) => matches(qn, c)).length,
           answer,
+          // What each citation points to, so an extra one can be read and judged.
+          citedSources: cited.map((n, i) => ({ n, relevant: matches(qn, citedChunks[i]!), document: citedChunks[i]!.document, text: citedChunks[i]!.content })),
           ...(error ? { error } : {}),
         });
         process.stdout.write(error ? "x" : ".");
