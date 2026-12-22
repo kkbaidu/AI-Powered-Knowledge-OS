@@ -60,9 +60,8 @@ It runs twice, once among 4 other documents and once among every ADR.
 
 ## Known limitations
 
-- **Table questions still lose first place to the keyword half.** On ADR-063's 25 table
-  questions, meaning alone puts the right passage first 80% of the time; hybrid 60%. All are
-  in the top 8, which the model reads. This change doesn't address it.
+- **Table questions still lost first place to the keyword half**: 60% first, against 80% by
+  meaning alone. [ADR-069](069-topic-words-beside-meaning.md) brought it to 76%.
 - **The names were chosen to be hard but are made up**, as are the questions. Rules compared on
   the same questions do somewhat worse on others.
 - **Names in lower case get no pair.** Meaning found them here; a document full of similar rows
