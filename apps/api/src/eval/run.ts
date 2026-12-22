@@ -4,6 +4,7 @@
 //   pnpm --filter @atlas/api eval              retrieval only (embeddings are cached)
 //   pnpm --filter @atlas/api eval --answers    also asks the chat model every question
 //   pnpm --filter @atlas/api eval --json out.json
+//   pnpm --filter @atlas/api eval --explain    why keywords put a question below meaning alone
 //
 // It builds a throwaway organization, uploads the docs, processes them like the worker,
 // runs every question, prints the scores and deletes the organization again.
@@ -33,6 +34,7 @@ import { createMemoryStorage } from "../test/storage.js";
 import { tenantFixtures } from "../test/tenants.js";
 import { createWorkspace } from "../workspaces/workspaces.service.js";
 import { cacheEmbeddings } from "./cachedEmbeddings.js";
+import { explainWords } from "./explain.js";
 import {
   answerScores,
   cutoffTable,
@@ -44,13 +46,14 @@ import {
 import { EXCLUDED, QUESTIONS, type EvalQuestion } from "./questions.js";
 
 const TOP_K = 8; // what chat gives the model
+const worse = (hybrid: number | null, meaning: number | null) => meaning !== null && (hybrid === null || hybrid > meaning);
 const CUTOFFS = [0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7];
 const REPO = new URL("../../../../", import.meta.url);
 // fileURLToPath, not URL.pathname: the latter keeps %20 for spaces in folder names.
 const CACHE = fileURLToPath(new URL("../../.eval-cache/embeddings.jsonl", import.meta.url));
 
 const { values: args } = parseArgs({
-  options: { answers: { type: "boolean", default: false }, json: { type: "string" }, pause: { type: "string", default: "4000" } },
+  options: { answers: { type: "boolean", default: false }, explain: { type: "boolean", default: false }, json: { type: "string" }, pause: { type: "string", default: "4000" } },
 });
 
 async function main() {
@@ -115,6 +118,10 @@ async function main() {
         relevantDistance: byMeaning.find(relevant)?.distance ?? null,
         nearestDistance: byMeaning[0]?.distance ?? null,
         top: hybrid.slice(0, 3).map((r) => `${r.document.name} > ${r.section?.split(" > ").at(-1) ?? ""}`),
+        // Keywords made it worse than meaning alone: what the passage ranked first matched.
+        ...(args.explain && worse(firstRelevantRank(hybrid, relevant), firstRelevantRank(byMeaning.slice(0, TOP_K), relevant)) && hybrid[0]
+          ? { question: qn.question, first: `${hybrid[0].document.name} (${hybrid[0].matchedBy.join("+")})`, words: await explainWords(pool, workspace.id, qn.question, hybrid[0].chunkId) }
+          : {}),
       });
     }
     const answerable = rows.filter((r) => r.kind !== "unanswerable");
@@ -129,6 +136,7 @@ async function main() {
     );
     console.log("\nRetrieval (answerable questions, top 8):");
     console.table(Object.fromEntries(Object.entries(retrieval).map(([k, s]) => [k, { n: s.questions, "hit@1": s.hitAt[1], "hit@3": s.hitAt[3], "hit@8": s.hitAt[8], MRR: s.mrr }])));
+    for (const r of rows.filter((r) => "words" in r)) console.log(`Worse than meaning alone: ${r.id}, ${JSON.stringify(r.rank)}\n  ${r.question}\n  first: ${r.first}\n  ${r.words}`);
     const misses = answerable.filter((r) => r.rank.hybrid === null || r.rank.hybrid > 3);
     if (misses.length > 0) {
       console.log("Not in the hybrid top 3:");
