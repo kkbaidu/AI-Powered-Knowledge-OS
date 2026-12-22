@@ -267,6 +267,7 @@ Decisions and the reasoning behind them:
 - [ADR-067 No values from addresses in logs or traces](docs/adr/067-no-values-from-addresses-in-logs.md)
 - [ADR-068 Names in questions](docs/adr/068-names-in-questions.md)
 - [ADR-069 Topic words beside meaning](docs/adr/069-topic-words-beside-meaning.md)
+- [ADR-070 Every passage that answers](docs/adr/070-every-passage-that-answers.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions
