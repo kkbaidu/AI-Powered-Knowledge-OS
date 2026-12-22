@@ -6,7 +6,7 @@ import type { EmbeddingProvider } from "../ai/embeddings.js";
 import { createApp } from "../app.js";
 import { config } from "../config.js";
 import { createDb } from "../db/client.js";
-import { chunkRowVectors, documents } from "../db/schema/index.js";
+import { chunkRowVectors, documentChunks, documents } from "../db/schema/index.js";
 import { seedPermissions } from "../db/seed-permissions.js";
 import { uploadDocument } from "../documents/documents.service.js";
 import { processDocument } from "../ingestion/processDocument.js";
@@ -204,6 +204,23 @@ describe("search", () => {
       expect(res.body.data.mode).toBe("keyword");
       expect(texts(res)).toEqual([REFUNDS]);
     }
+  });
+
+  it("ranks the passage with a full name above one that merely shares a rare ordinary word", async () => {
+    const { owner, orgId, open } = await setup();
+    // Each name is in every passage of the directory; only one passage has the two together.
+    const named: Record<number, string> = { 5: "Akosua Mensah", 10: "Kofi Ofori", 40: "Akosua Ofori", 60: "Akosua Boateng", 65: "Yaw Ofori" };
+    const rows = Array.from({ length: 81 }, (_, i) => `| ${named[i] ?? `Person ${i}`} | Paralegal | Accra, 3rd floor | ${2100 + i} |`);
+    const directory = await addDocument(open, owner.userId, ["| Name | Role | Office | Extension |", "|---|---|---|---|", ...rows].join("\n"), "md");
+    const parcels = "Leave parcels at the front desk."; // "desk" is in no other passage
+    await addDocument(open, owner.userId, parcels);
+    const passages = await db.select().from(documentChunks).where(eq(documentChunks.documentId, directory.id));
+    expect(passages.filter((p) => p.content.includes("Akosua") && p.content.includes("Ofori"))).toHaveLength(3);
+
+    const res = await find(appWith({}), owner.token, orgId, { query: "What is Akosua Ofori's desk extension?" });
+    expect(res.body.data.mode).toBe("keyword");
+    expect(texts(res)[0]).toContain("| Akosua Ofori |");
+    expect(texts(res)).toContain(parcels); // still found, just not first
   });
 
   it("falls back to keywords that find a question typed as a sentence, most matching words first", async () => {

@@ -41,13 +41,9 @@ import {
   retrievalScores,
   type AnswerCase,
 } from "./metrics.js";
-import { QUESTIONS, type EvalQuestion } from "./questions.js";
+import { EXCLUDED, QUESTIONS, type EvalQuestion } from "./questions.js";
 
 const TOP_K = 8; // what chat gives the model
-// Documents that quote the questions or their answers. Indexing them would leak the answer
-// key into the corpus (the first run after ADR-015 was written found it ranked above the
-// real passages).
-export const EXCLUDED = new Set(["015-evaluation.md"]);
 const CUTOFFS = [0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7];
 const REPO = new URL("../../../../", import.meta.url);
 // fileURLToPath, not URL.pathname: the latter keeps %20 for spaces in folder names.
