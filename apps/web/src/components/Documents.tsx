@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { ApiError, type Api } from "@/lib/api";
 import { relativeTime } from "@/lib/agentSteps";
-import { ACCEPT, failureText, fileKind, fileProblem, formatSize, inProgress, STATUS_LABEL, toReadAgain } from "@/lib/documents";
+import { ACCEPT, failureText, fileKind, fileProblem, formatSize, inProgress, openBlocker, openFailure, STATUS_LABEL, toReadAgain, type OpenFailure } from "@/lib/documents";
 import type { DriveReturn } from "@/lib/drive";
+import type { OpenedSource } from "@/lib/sourceView";
 import type { AtlasDocument, Organization, OrgMember, Person, Workspace } from "@/lib/types";
 import { DatesPage } from "./Dates";
+import { DocumentView } from "./DocumentView";
 import { DriveSection } from "./DriveSection";
 import {
   AlertIcon,
@@ -32,6 +34,7 @@ type Screen =
   | { kind: "workspace"; workspaceId: string }
   | { kind: "settings"; workspaceId: string }
   | { kind: "dates"; workspaceId: string; document: AtlasDocument } // dates read from one document (ADR-057)
+  | { kind: "document"; workspaceId: string; document: AtlasDocument } // the document itself, in the viewer (ADR-073)
   | { kind: "new" };
 
 // A file on its way up, or one that was refused before or during the upload.
@@ -58,7 +61,8 @@ export function useDocuments(api: Api, org: Organization | null) {
   const [refresh, setRefresh] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const base = org ? `/organizations/${org.id}/workspaces` : null;
-  const workspaceId = screen.kind === "workspace" || screen.kind === "settings" || screen.kind === "dates" ? screen.workspaceId : null;
+  const workspaceId =
+    screen.kind === "workspace" || screen.kind === "settings" || screen.kind === "dates" || screen.kind === "document" ? screen.workspaceId : null;
   const docsPath = base && workspaceId && screen.kind === "workspace" ? `${base}/${workspaceId}/documents` : null;
 
   const load = useCallback(async () => {
@@ -152,10 +156,11 @@ export function useDocuments(api: Api, org: Organization | null) {
     }
   }
 
+  // From the list, or from the document open in the viewer.
   async function download(doc: AtlasDocument) {
-    if (!docsPath) return;
+    if (!base || !workspaceId) return;
     // A link cannot carry the access token, so fetch the file and hand it to the browser.
-    const res = await api.request(`${docsPath}/${doc.id}/content`).catch(() => null);
+    const res = await api.request(`${base}/${workspaceId}/documents/${doc.id}/content`).catch(() => null);
     if (!res?.ok) return setNotice("The file could not be downloaded.");
     const url = URL.createObjectURL(await res.blob());
     const a = Object.assign(document.createElement("a"), { href: url, download: doc.name });
@@ -270,6 +275,13 @@ export function useDocuments(api: Api, org: Organization | null) {
       go({ kind: "dates", workspaceId, document });
     },
     datesPath: (workspaceId: string, documentId: string) => `${base}/${workspaceId}/documents/${documentId}/dates`,
+    // Not while a file is on its way up: its row would be lost from the list (as for Settings).
+    openDocument: (workspaceId: string, document: AtlasDocument) => {
+      if (!uploads.some((u) => u.problem === null)) go({ kind: "document", workspaceId, document });
+    },
+    // Back to the list as it was: it's fetched again, but not emptied meanwhile.
+    closeDocument: (workspaceId: string) => go({ kind: "workspace", workspaceId }),
+    passagesPath: (workspaceId: string, documentId: string) => `${base}/${workspaceId}/documents/${documentId}/passages`,
     changeWorkspace,
     loadPeople,
     setMember,
@@ -412,6 +424,10 @@ export function DocumentsMain({ state, org, onOpenNav }: { state: DocumentsState
         <DatesPage key={screen.document.id} api={state.api} path={state.datesPath(workspace.id, screen.document.id)} document={screen.document} />
       </main>
     );
+  }
+
+  if (workspace && screen.kind === "document") {
+    return <DocumentPage key={screen.document.id} state={state} orgId={org.id} workspace={workspace} document={screen.document} onOpenNav={onOpenNav} />;
   }
 
   if (workspace) return <WorkspacePage key={workspace.id} state={state} org={org} workspace={workspace} bar={bar} />;
@@ -624,12 +640,27 @@ function ReadAgainButton({ onClick, label = "Read again", className = "btn btn-s
 function DocumentRow({ doc, canDelete, canRetry, state, workspaceId }: { doc: AtlasDocument; canDelete: boolean; canRetry: boolean; state: DocumentsState; workspaceId: string }) {
   const icon =
     doc.rereading ? <WaitingIcon /> : doc.status === "ready" ? <CheckIcon /> : doc.status === "failed" ? <AlertIcon /> : <WaitingIcon />;
+  const blocker = openBlocker(doc);
   return (
     <li className={`doc-row is-${doc.rereading ? "processing" : doc.status}`}>
       <span className="doc-name">
         {doc.origin === "agent" ? <NoteIcon /> : <DocumentIcon size={16} />}
         <span>
-          <b title={doc.name}>{doc.name}</b>
+          {/* The name opens the document, as in a file manager (ADR-073). */}
+          {blocker ? (
+            <b title={doc.name}>{doc.name}</b>
+          ) : (
+            <button
+              type="button"
+              className="doc-open"
+              onClick={() => state.openDocument(workspaceId, doc)}
+              disabled={state.uploading}
+              aria-label={`Open ${doc.name}`}
+              title={`Open ${doc.name}`}
+            >
+              {doc.name}
+            </button>
+          )}
           <span className="doc-facts">
             {doc.origin === "agent" && <span className="run-auto">Agent note</span>}
             {doc.origin === "google_drive" && <span className="run-auto">From Google Drive</span>}
@@ -648,6 +679,7 @@ function DocumentRow({ doc, canDelete, canRetry, state, workspaceId }: { doc: At
             </span>
           )}
           {doc.rereadFailed && !doc.rereading && <span className="doc-facts">Reading it again didn’t work. Its earlier reading is still used.</span>}
+          {blocker && <span className="doc-facts">{blocker}</span>}
         </span>
       </span>
       <span className="doc-status">
@@ -677,6 +709,86 @@ function DocumentRow({ doc, canDelete, canRetry, state, workspaceId }: { doc: At
         )}
       </span>
     </li>
+  );
+}
+
+type Opened = { state: "loading" } | { state: "open"; source: OpenedSource } | { state: OpenFailure };
+
+const FAILURE_TEXT: Record<OpenFailure, string> = {
+  gone: "This document was deleted, or you no longer have access to it.",
+  unread: "This document can be opened once Atlas has read it.",
+  failed: "The document could not be opened. Try again in a moment.",
+};
+
+// A document opened from the list (ADR-073), to be sure it's the right file before using or
+// downloading it. The viewer is the one citations open (ADR-040), here across the main column.
+function DocumentPage({
+  state,
+  orgId,
+  workspace,
+  document: doc,
+  onOpenNav,
+}: {
+  state: DocumentsState;
+  orgId: string;
+  workspace: Workspace;
+  document: AtlasDocument;
+  onOpenNav: () => void;
+}) {
+  const [opened, setOpened] = useState<Opened>({ state: "loading" });
+  const { api, closeDocument } = state;
+  const path = state.passagesPath(workspace.id, doc.id);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .json<OpenedSource>(path)
+      .then((source) => !cancelled && setOpened({ state: "open", source }))
+      .catch((err: unknown) => !cancelled && setOpened({ state: openFailure(err instanceof ApiError ? err.status : null) }));
+    return () => {
+      cancelled = true;
+    };
+  }, [api, path]);
+
+  // Escape steps back to the list, as it steps back from a source's document.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && closeDocument(workspace.id);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [closeDocument, workspace.id]);
+
+  return (
+    <main className="chat docs">
+      <header className="chat-bar">
+        <button type="button" className="icon-btn mobile" onClick={onOpenNav} aria-label="Show workspaces">
+          <MenuIcon />
+        </button>
+        <button type="button" className="icon-btn back" onClick={() => closeDocument(workspace.id)} aria-label={`Back to ${workspace.name}`} title={`Back to ${workspace.name}`}>
+          <BackIcon />
+        </button>
+        <h1 className="title doc-title">
+          <span className="name" title={doc.name}>
+            {doc.name}
+          </span>
+          <span className="where">{workspace.name}</span>
+        </h1>
+        <button type="button" className="btn btn-quiet" onClick={() => void state.download(doc)} aria-label={`Download ${doc.name}`}>
+          <DownloadIcon />
+          Download
+        </button>
+      </header>
+      {state.notice && (
+        <div className="notice viewer-notice" role="alert">
+          <AlertIcon />
+          <span>{state.notice}</span>
+        </div>
+      )}
+      <div className="doc-viewer viewer">
+        {opened.state === "loading" && <p className="viewer-note thinking">Opening the document…</p>}
+        {opened.state === "open" && <DocumentView api={api} orgId={orgId} source={opened.source} />}
+        {opened.state !== "loading" && opened.state !== "open" && <p className="viewer-note">{FAILURE_TEXT[opened.state]}</p>}
+      </div>
+    </main>
   );
 }
 

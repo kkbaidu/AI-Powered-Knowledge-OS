@@ -90,3 +90,26 @@ export function failureText(reason: AtlasDocument["failureReason"]): string {
       return "Processing kept failing. The cause may have passed.";
   }
 }
+
+// Opening a document from its workspace's list (ADR-073). Only a document Atlas has read has
+// passages to show; until then, why it can't be opened, said in the row.
+export function openBlocker(doc: Pick<AtlasDocument, "status">): string | null {
+  switch (doc.status) {
+    case "ready":
+      return null;
+    case "failed":
+      return "It can’t be opened here, as Atlas couldn’t read it. Download has the original.";
+    default:
+      return "It can be opened once Atlas has read it.";
+  }
+}
+
+export type OpenFailure = "gone" | "unread" | "failed";
+
+// What the viewer says when the document doesn't open: deleted or out of sight (404), not
+// read yet after all (409, such as when it is being read again from the start), or anything else.
+export function openFailure(status: number | null): OpenFailure {
+  if (status === 404) return "gone";
+  if (status === 409) return "unread";
+  return "failed";
+}

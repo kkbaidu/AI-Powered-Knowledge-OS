@@ -53,7 +53,7 @@ export interface SheetBlock {
 const sheetName = (section: string | null) => (section ?? "").replace(/(?:, rows|^Rows) \d+–\d+ of \d+$/, "");
 
 // Passages in order, joined back into the tables they were cut from.
-export function sheetBlocks(passages: Passage[], citedId: string): SheetBlock[] {
+export function sheetBlocks(passages: Passage[], citedId: string | null): SheetBlock[] {
   const blocks: SheetBlock[] = [];
   let sheet: string | null = null;
   for (const passage of passages) {

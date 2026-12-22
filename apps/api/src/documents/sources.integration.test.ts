@@ -5,7 +5,7 @@ import type { Redis } from "ioredis";
 import { createApp } from "../app.js";
 import { config } from "../config.js";
 import { createDb } from "../db/client.js";
-import { documentChunks } from "../db/schema/index.js";
+import { documentChunks, documents } from "../db/schema/index.js";
 import { seedPermissions } from "../db/seed-permissions.js";
 import { uploadDocument } from "./documents.service.js";
 import { processDocument } from "../ingestion/processDocument.js";
@@ -100,5 +100,82 @@ describe("opening a cited source", () => {
     expect((await open(other.owner.token, other.orgId, chunks[0]!.id)).status).toBe(404);
     // Nor through the first organization's address: to a non-member it doesn't exist.
     expect((await open(other.owner.token, first.orgId, chunks[0]!.id)).status).toBe(404);
+  });
+});
+
+// From the Documents page (ADR-073): the same viewer, keyed by document within its workspace.
+const openFromList = (token: string, orgId: string, workspaceId: string, documentId: string) =>
+  request(app).get(`/api/v1/organizations/${orgId}/workspaces/${workspaceId}/documents/${documentId}/passages`).set("Authorization", `Bearer ${token}`);
+
+describe("opening a document from its workspace", () => {
+  it("returns the document and all its passages in order, with nothing cited", async () => {
+    const { orgId, open: policies, colleague, add } = await setup();
+    const { doc, chunks } = await add(policies);
+
+    // A plain member of the organization can open what's in a workspace open to everyone.
+    const res = await openFromList(colleague.token, orgId, policies.id, doc.id);
+    expect(res.status).toBe(200);
+    expect(res.headers["cache-control"]).toBe("private, no-store");
+    expect(res.body.data).toEqual({
+      chunkId: null,
+      citedIds: [],
+      document: { id: doc.id, name: doc.name, mimeType: "text/markdown", workspace: { id: policies.id, name: "Policies" } },
+      passages: chunks.map((c) => ({ id: c.id, position: c.position, section: c.section, page: c.page, content: c.content })),
+    });
+  });
+
+  it("answers 404 for a private workspace the person isn't in, the same as for nothing at all", async () => {
+    const { owner, orgId, hidden, colleague, add } = await setup();
+    const { doc } = await add(hidden);
+
+    expect((await openFromList(owner.token, orgId, hidden.id, doc.id)).status).toBe(200);
+    const refused = await openFromList(colleague.token, orgId, hidden.id, doc.id);
+    expect(refused.status).toBe(404);
+    expect(refused.body.error.code).toBe("WORKSPACE_NOT_FOUND");
+    const missing = await openFromList(colleague.token, orgId, crypto.randomUUID(), doc.id);
+    expect(missing.body.error.code).toBe("WORKSPACE_NOT_FOUND");
+  });
+
+  it("never opens a document through another workspace's address", async () => {
+    const { orgId, open: policies, hidden, colleague, add } = await setup();
+    const { doc } = await add(hidden);
+    // The colleague can see Policies, but the document is in Board: it isn't in Policies.
+    const res = await openFromList(colleague.token, orgId, policies.id, doc.id);
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe("DOCUMENT_NOT_FOUND");
+    expect((await openFromList(colleague.token, orgId, policies.id, crypto.randomUUID())).status).toBe(404);
+    expect((await openFromList(colleague.token, orgId, policies.id, "not-a-uuid")).status).toBe(404);
+  });
+
+  it("never opens another organization's document", async () => {
+    const first = await setup();
+    const { doc } = await first.add(first.open);
+    const other = await orgOwnedByNewUser("Other");
+    const theirs = await createWorkspace(db, other.orgId, other.owner.userId, { name: "Theirs", visibility: "organization" });
+    // Through their own organization and workspace: the document isn't there.
+    expect((await openFromList(other.owner.token, other.orgId, theirs.id, doc.id)).status).toBe(404);
+    // Through the first organization's address: to a non-member it doesn't exist.
+    expect((await openFromList(other.owner.token, first.orgId, first.open.id, doc.id)).status).toBe(404);
+  });
+
+  it("refuses a document Atlas hasn't read yet, or couldn't read, and says why", async () => {
+    const { owner, orgId, open: policies } = await setup();
+    const waiting = await uploadDocument({ db, storage, documentQueue: noopDocumentQueue }, policies, owner.userId, {
+      name: `${crypto.randomUUID()}.md`,
+      content: Buffer.from(HANDBOOK),
+    });
+    const res = await openFromList(owner.token, orgId, policies.id, waiting.id);
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe("DOCUMENT_NOT_READY");
+
+    await db.update(documents).set({ status: "failed", failureReason: "processing_error" }).where(eq(documents.id, waiting.id));
+    expect((await openFromList(owner.token, orgId, policies.id, waiting.id)).body.error.code).toBe("DOCUMENT_NOT_READY");
+  });
+
+  it("needs a signed-in member", async () => {
+    const { orgId, open: policies, add } = await setup();
+    const { doc } = await add(policies);
+    const res = await request(app).get(`/api/v1/organizations/${orgId}/workspaces/${policies.id}/documents/${doc.id}/passages`);
+    expect(res.status).toBe(401);
   });
 });
