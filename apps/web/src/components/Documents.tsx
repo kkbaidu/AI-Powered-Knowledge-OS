@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { ApiError, type Api } from "@/lib/api";
 import { relativeTime } from "@/lib/agentSteps";
-import { ACCEPT, failureText, fileKind, fileProblem, formatSize, inProgress, openBlocker, openFailure, STATUS_LABEL, toReadAgain, type OpenFailure } from "@/lib/documents";
+import { ACCEPT, LAYOUT_KEY, readLayout, type DocumentsLayout, failureText, fileKind, fileProblem, formatSize, inProgress, openBlocker, openFailure, STATUS_LABEL, toReadAgain, type OpenFailure } from "@/lib/documents";
 import type { DriveReturn } from "@/lib/drive";
 import type { OpenedSource } from "@/lib/sourceView";
 import type { AtlasDocument, Organization, OrgMember, Person, Workspace } from "@/lib/types";
@@ -18,6 +18,8 @@ import {
   DocumentIcon,
   DownloadIcon,
   FolderIcon,
+  GridIcon,
+  ListIcon,
   LockIcon,
   MenuIcon,
   NoteIcon,
@@ -468,6 +470,7 @@ function WorkspacePage({
   bar: (title: ReactNode, actions?: ReactNode) => ReactNode;
 }) {
   const [dragging, setDragging] = useState(false);
+  const [layout, setLayout] = useState<DocumentsLayout>(storedLayout);
   const input = useRef<HTMLInputElement | null>(null);
   const depth = useRef(0); // dragenter/leave fire for every child; count them
   const { documents, uploads } = state;
@@ -537,6 +540,8 @@ function WorkspacePage({
               <span>Archived: nothing can be added or removed</span>
             </>
           )}
+          {/* Beside the count, over the files it arranges. */}
+          {documents && documents.length > 0 && <LayoutSwitch layout={layout} onChange={(next) => (setLayout(next), storeLayout(next))} />}
         </p>
 
         {state.notice && (
@@ -610,9 +615,9 @@ function WorkspacePage({
             </p>
           )
         ) : (
-          <ul className="doc-list" aria-label="Documents">
+          <ul className={layout === "grid" ? "doc-grid" : "doc-list"} aria-label="Documents">
             {documents.map((d) => (
-              <DocumentRow key={d.id} doc={d} canDelete={canDelete} canRetry={canUpload} state={state} workspaceId={workspace.id} />
+              <DocumentItem key={d.id} layout={layout} doc={d} canDelete={canDelete} canRetry={canUpload} state={state} workspaceId={workspace.id} />
             ))}
           </ul>
         )}
@@ -627,6 +632,49 @@ function WorkspacePage({
   );
 }
 
+// The layout is this browser's preference (ADR-074). The app renders only in the browser once
+// signed in, so reading storage while rendering the page matches what the server sent.
+function storedLayout(): DocumentsLayout {
+  try {
+    return readLayout(localStorage.getItem(LAYOUT_KEY));
+  } catch {
+    return "list"; // storage refused (private mode)
+  }
+}
+
+function storeLayout(layout: DocumentsLayout) {
+  try {
+    localStorage.setItem(LAYOUT_KEY, layout);
+  } catch {
+    // Storage refused: the choice holds until the page closes.
+  }
+}
+
+// Two icon buttons, the pressed one raised, as the view switch at the top of the rail.
+function LayoutSwitch({ layout, onChange }: { layout: DocumentsLayout; onChange: (layout: DocumentsLayout) => void }) {
+  const options = [
+    { value: "list", label: "Show as a list", icon: <ListIcon /> },
+    { value: "grid", label: "Show as a grid", icon: <GridIcon /> },
+  ] as const;
+  return (
+    <span className="layout-switch" role="group" aria-label="Layout">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          className={layout === o.value ? "active" : undefined}
+          aria-pressed={layout === o.value}
+          aria-label={o.label}
+          title={o.label}
+          onClick={() => onChange(o.value)}
+        >
+          {o.icon}
+        </button>
+      ))}
+    </span>
+  );
+}
+
 // Off while the request is out, so a second click doesn't ask twice.
 function ReadAgainButton({ onClick, label = "Read again", className = "btn btn-secondary" }: { onClick: () => Promise<void>; label?: string; className?: string }) {
   const [busy, setBusy] = useState(false);
@@ -637,76 +685,142 @@ function ReadAgainButton({ onClick, label = "Read again", className = "btn btn-s
   );
 }
 
-function DocumentRow({ doc, canDelete, canRetry, state, workspaceId }: { doc: AtlasDocument; canDelete: boolean; canRetry: boolean; state: DocumentsState; workspaceId: string }) {
-  const icon =
-    doc.rereading ? <WaitingIcon /> : doc.status === "ready" ? <CheckIcon /> : doc.status === "failed" ? <AlertIcon /> : <WaitingIcon />;
+type ItemProps = { doc: AtlasDocument; canDelete: boolean; canRetry: boolean; state: DocumentsState; workspaceId: string };
+
+// One document, as a row in the list or a tile in the grid (ADR-074). Both show the same facts
+// and the same actions; only the arrangement differs.
+function DocumentItem({ layout, ...item }: ItemProps & { layout: DocumentsLayout }) {
+  return layout === "grid" ? <DocumentTile {...item} /> : <DocumentRow {...item} />;
+}
+
+const itemState = (doc: AtlasDocument) => (doc.rereading ? "processing" : doc.status);
+
+// The name opens the document, as in a file manager (ADR-073); one that isn't ready can't be.
+function DocName({ doc, state, workspaceId }: Omit<ItemProps, "canDelete" | "canRetry">) {
+  if (openBlocker(doc)) return <b title={doc.name}>{doc.name}</b>;
+  return (
+    <button
+      type="button"
+      className="doc-open"
+      onClick={() => state.openDocument(workspaceId, doc)}
+      disabled={state.uploading}
+      aria-label={`Open ${doc.name}`}
+      title={`Open ${doc.name}`}
+    >
+      {doc.name}
+    </button>
+  );
+}
+
+// A tile names the kind on its face, so its facts leave it out.
+function DocFacts({ doc, kind = true }: { doc: AtlasDocument; kind?: boolean }) {
+  return (
+    <span className="doc-facts">
+      {doc.origin === "agent" && <span className="run-auto">Agent note</span>}
+      {doc.origin === "google_drive" && <span className="run-auto">From Google Drive</span>}
+      {kind && `${fileKind(doc.mimeType)} · `}
+      {formatSize(doc.sizeBytes)} · <time dateTime={doc.createdAt}>{relativeTime(doc.createdAt)}</time>
+    </span>
+  );
+}
+
+// What went wrong, or why it can't be opened yet.
+function DocNotes({ doc, canRetry, state }: Pick<ItemProps, "doc" | "canRetry" | "state">) {
   const blocker = openBlocker(doc);
   return (
-    <li className={`doc-row is-${doc.rereading ? "processing" : doc.status}`}>
+    <>
+      {doc.status === "failed" && (
+        <span className="doc-why">
+          {failureText(doc.failureReason)}
+          {/* The other reasons are about the file itself: trying again would end the same way. */}
+          {canRetry && doc.failureReason === "processing_error" && (
+            <>
+              {" "}
+              <ReadAgainButton className="text-link" label="Try again" onClick={() => state.readAgain(doc)} />
+            </>
+          )}
+        </span>
+      )}
+      {doc.rereadFailed && !doc.rereading && <span className="doc-facts">Reading it again didn’t work. Its earlier reading is still used.</span>}
+      {blocker && <span className="doc-facts">{blocker}</span>}
+    </>
+  );
+}
+
+function DocStatus({ doc }: { doc: AtlasDocument }) {
+  const icon =
+    doc.rereading ? <WaitingIcon /> : doc.status === "ready" ? <CheckIcon /> : doc.status === "failed" ? <AlertIcon /> : <WaitingIcon />;
+  return (
+    <span className="doc-status">
+      {icon}
+      {doc.rereading ? "Reading again" : STATUS_LABEL[doc.status]}
+    </span>
+  );
+}
+
+function DocActions({ doc, canDelete, state, workspaceId }: Omit<ItemProps, "canRetry">) {
+  return (
+    <span className="doc-actions">
+      {/* Kept in place when it doesn't apply, so the columns of buttons line up. */}
+      {state.allowed.dates &&
+        (doc.status === "ready" ? (
+          <button type="button" className="icon-btn" onClick={() => state.openDates(workspaceId, doc)} aria-label={`Find dates in ${doc.name}`} title="Find dates">
+            <CalendarIcon />
+          </button>
+        ) : (
+          <span className="icon-spacer" aria-hidden="true" />
+        ))}
+      <button type="button" className="icon-btn" onClick={() => state.download(doc)} aria-label={`Download ${doc.name}`} title="Download">
+        <DownloadIcon />
+      </button>
+      {/* A synced document is removed in Drive: deleted here, it would come back. Its
+          place is kept, so the download buttons stay in one column. */}
+      {canDelete && doc.origin === "google_drive" && <span className="icon-spacer" aria-hidden="true" />}
+      {canDelete && doc.origin !== "google_drive" && (
+        <button type="button" className="icon-btn danger" onClick={() => state.remove(doc)} aria-label={`Delete ${doc.name}`} title="Delete">
+          <TrashIcon />
+        </button>
+      )}
+    </span>
+  );
+}
+
+function DocumentRow(item: ItemProps) {
+  const { doc } = item;
+  return (
+    <li className={`doc-row is-${itemState(doc)}`}>
       <span className="doc-name">
         {doc.origin === "agent" ? <NoteIcon /> : <DocumentIcon size={16} />}
         <span>
-          {/* The name opens the document, as in a file manager (ADR-073). */}
-          {blocker ? (
-            <b title={doc.name}>{doc.name}</b>
-          ) : (
-            <button
-              type="button"
-              className="doc-open"
-              onClick={() => state.openDocument(workspaceId, doc)}
-              disabled={state.uploading}
-              aria-label={`Open ${doc.name}`}
-              title={`Open ${doc.name}`}
-            >
-              {doc.name}
-            </button>
-          )}
-          <span className="doc-facts">
-            {doc.origin === "agent" && <span className="run-auto">Agent note</span>}
-            {doc.origin === "google_drive" && <span className="run-auto">From Google Drive</span>}
-            {fileKind(doc.mimeType)} · {formatSize(doc.sizeBytes)} · <time dateTime={doc.createdAt}>{relativeTime(doc.createdAt)}</time>
-          </span>
-          {doc.status === "failed" && (
-            <span className="doc-why">
-              {failureText(doc.failureReason)}
-              {/* The other reasons are about the file itself: trying again would end the same way. */}
-              {canRetry && doc.failureReason === "processing_error" && (
-                <>
-                  {" "}
-                  <ReadAgainButton className="text-link" label="Try again" onClick={() => state.readAgain(doc)} />
-                </>
-              )}
-            </span>
-          )}
-          {doc.rereadFailed && !doc.rereading && <span className="doc-facts">Reading it again didn’t work. Its earlier reading is still used.</span>}
-          {blocker && <span className="doc-facts">{blocker}</span>}
+          <DocName {...item} />
+          <DocFacts doc={doc} />
+          <DocNotes {...item} />
         </span>
       </span>
-      <span className="doc-status">
-        {icon}
-        {doc.rereading ? "Reading again" : STATUS_LABEL[doc.status]}
+      <DocStatus doc={doc} />
+      <DocActions {...item} />
+    </li>
+  );
+}
+
+// A tile: the kind of file large enough to tell a spreadsheet from a PDF across the room, then
+// the name on up to two lines. The whole tile opens the document; its buttons sit above that.
+function DocumentTile(item: ItemProps) {
+  const { doc } = item;
+  return (
+    <li className={`doc-tile is-${itemState(doc)}`}>
+      <span className="tile-face" aria-hidden="true">
+        {doc.origin === "agent" ? <NoteIcon size={30} /> : <DocumentIcon size={30} />}
+        <span>{fileKind(doc.mimeType)}</span>
       </span>
-      <span className="doc-actions">
-        {/* Kept in place when it doesn't apply, so the columns of buttons line up. */}
-        {state.allowed.dates &&
-          (doc.status === "ready" ? (
-            <button type="button" className="icon-btn" onClick={() => state.openDates(workspaceId, doc)} aria-label={`Find dates in ${doc.name}`} title="Find dates">
-              <CalendarIcon />
-            </button>
-          ) : (
-            <span className="icon-spacer" aria-hidden="true" />
-          ))}
-        <button type="button" className="icon-btn" onClick={() => state.download(doc)} aria-label={`Download ${doc.name}`} title="Download">
-          <DownloadIcon />
-        </button>
-        {/* A synced document is removed in Drive: deleted here, it would come back. Its
-            place is kept, so the download buttons stay in one column. */}
-        {canDelete && doc.origin === "google_drive" && <span className="icon-spacer" aria-hidden="true" />}
-        {canDelete && doc.origin !== "google_drive" && (
-          <button type="button" className="icon-btn danger" onClick={() => state.remove(doc)} aria-label={`Delete ${doc.name}`} title="Delete">
-            <TrashIcon />
-          </button>
-        )}
+      <span className="tile-body">
+        <DocName {...item} />
+        <DocFacts doc={doc} kind={false} />
+        <DocNotes {...item} />
+      </span>
+      <span className="tile-foot">
+        <DocStatus doc={doc} />
+        <DocActions {...item} />
       </span>
     </li>
   );

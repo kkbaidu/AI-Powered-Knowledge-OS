@@ -113,3 +113,12 @@ export function openFailure(status: number | null): OpenFailure {
   if (status === 409) return "unread";
   return "failed";
 }
+
+// How a workspace's documents are shown (ADR-074): rows, or tiles to tell files apart at a
+// glance. A preference of this browser, the same in every workspace; not part of the address,
+// as a shared link should open the way the reader likes to see it.
+export type DocumentsLayout = "list" | "grid";
+export const LAYOUT_KEY = "atlas.documentsLayout";
+
+// Anything stored that isn't a layout (an old value, someone's edit) is the list, as before.
+export const readLayout = (stored: string | null): DocumentsLayout => (stored === "grid" ? "grid" : "list");

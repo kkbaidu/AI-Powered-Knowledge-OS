@@ -271,6 +271,7 @@ Decisions and the reasoning behind them:
 - [ADR-071 A second judge for the labels](docs/adr/071-a-second-judge-for-the-labels.md)
 - [ADR-072 An address for every screen](docs/adr/072-an-address-for-every-screen.md)
 - [ADR-073 Opening a document from its list](docs/adr/073-opening-a-document-from-its-list.md)
+- [ADR-074 Documents as a grid](docs/adr/074-documents-as-a-grid.md)
 - [Architecture diagrams](docs/architecture/)
 
 ## API conventions
